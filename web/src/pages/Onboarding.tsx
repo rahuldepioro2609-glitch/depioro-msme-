@@ -1,0 +1,85 @@
+import { useState } from "react";
+import { post } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { useMeta } from "../lib/hooks";
+import type { Business } from "../lib/types";
+import { Button, Card, Field, Input, Select, errorText } from "../components/ui";
+
+const CATEGORIES = ["Kirana / General Store", "Medical / Pharmacy", "Clothing & Fashion", "Electronics & Mobile", "Hardware & Sanitary", "Restaurant / Food", "Salon & Beauty", "Wholesale / Distributor", "Manufacturing", "Services", "Other"];
+
+export function OnboardingPage() {
+  const { setBusiness, logout, user } = useAuth();
+  const { data: meta } = useMeta();
+  const [form, setForm] = useState({ name: "", ownerName: user?.name ?? "", category: CATEGORIES[0], city: "", stateCode: "08", gstin: "", upiId: "" });
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      setBusiness(await post<Business>("/business", form));
+    } catch (err) {
+      setError(errorText(err));
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center p-4">
+      <Card className="w-full max-w-lg p-6 sm:p-8">
+        <div className="mb-6 flex items-center gap-3">
+          <img src="/favicon.svg" alt="" className="size-10" />
+          <div>
+            <h1 className="text-xl font-bold">Set up your business</h1>
+            <p className="text-sm text-slate-500">Bas 1 minute. Ye details aapke bills aur store par dikhengi.</p>
+          </div>
+        </div>
+        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+          <Field label="Business name *" className="sm:col-span-2">
+            <Input required autoFocus placeholder="e.g. Sharma Kirana Store" value={form.name} onChange={set("name")} />
+          </Field>
+          <Field label="Your name">
+            <Input placeholder="Owner name" value={form.ownerName} onChange={set("ownerName")} />
+          </Field>
+          <Field label="Business type">
+            <Select value={form.category} onChange={set("category")}>
+              {CATEGORIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="City">
+            <Input placeholder="Jaipur" value={form.city} onChange={set("city")} />
+          </Field>
+          <Field label="State">
+            <Select value={form.stateCode} onChange={set("stateCode")}>
+              {meta?.states.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="GSTIN (optional)" hint="Without GSTIN, bills are made as non-GST">
+            <Input placeholder="08ABCDE1234F1Z5" value={form.gstin} onChange={set("gstin")} className="uppercase" maxLength={15} />
+          </Field>
+          <Field label="UPI ID (optional)" hint="Customers pay you directly">
+            <Input placeholder="yourname@okaxis" value={form.upiId} onChange={set("upiId")} />
+          </Field>
+          {error && <p className="text-sm text-red-600 sm:col-span-2">{error}</p>}
+          <div className="flex items-center justify-between gap-3 pt-2 sm:col-span-2">
+            <button type="button" onClick={logout} className="text-sm text-slate-500 hover:text-slate-800">
+              Log out
+            </button>
+            <Button type="submit" size="lg" loading={loading}>
+              Start using Depioro
+            </Button>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}

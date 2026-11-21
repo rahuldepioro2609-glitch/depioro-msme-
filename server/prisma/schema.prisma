@@ -1,0 +1,319 @@
+// Depioro: MSME business app (khata, GST billing, online store, marketing, WhatsApp/call automation)
+// All money values are stored as integer paise (₹1 = 100) to avoid rounding errors.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String    @id @default(cuid())
+  phone     String    @unique // E.164, e.g. +919876543210
+  name      String?
+  createdAt DateTime  @default(now())
+  business  Business?
+}
+
+model Otp {
+  id        String   @id @default(cuid())
+  phone     String
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  consumed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+}
+
+model Business {
+  id                String   @id @default(cuid())
+  ownerId           String   @unique
+  owner             User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name              String
+  category          String?
+  phone             String
+  email             String?
+  address           String?
+  city              String?
+  stateCode         String   @default("08") // GST state code
+  pincode           String?
+  gstin             String?
+  upiId             String?
+  invoicePrefix     String   @default("INV")
+  nextInvoiceNumber Int      @default(1)
+  invoiceTerms      String?
+  storeSlug         String   @unique
+  storeEnabled      Boolean  @default(true)
+  storeTagline      String?
+  storeDeliveryNote String?
+  brandColor        String   @default("#4f46e5")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  customers   Customer[]
+  entries     LedgerEntry[]
+  products    Product[]
+  invoices    Invoice[]
+  orders      Order[]
+  campaigns   Campaign[]
+  messages    MessageLog[]
+  automations AutomationRule[]
+}
+
+model Customer {
+  id             String    @id @default(cuid())
+  businessId     String
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name           String
+  phone          String?
+  address        String?
+  gstin          String?
+  stateCode      String?
+  tags           String[]  @default([])
+  notes          String?
+  // balance > 0 → customer owes the business ("lena hai"), balance < 0 → business owes customer ("dena hai")
+  balance        Int       @default(0)
+  publicId       String    @unique // used for the public "pay now" page
+  lastReminderAt DateTime?
+  remindersSent  Int       @default(0) // reminders since the last payment (used to escalate to a call)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  entries  LedgerEntry[]
+  invoices Invoice[]
+  messages MessageLog[]
+
+  @@index([businessId, name])
+}
+
+enum EntryType {
+  GAVE // you gave goods/money on credit → customer owes more
+  GOT // you received a payment → customer owes less
+}
+
+model LedgerEntry {
+  id         String    @id @default(cuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type       EntryType
+  amount     Int
+  note       String?
+  date       DateTime  @default(now())
+  invoiceId  String?
+  invoice    Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdAt  DateTime  @default(now())
+
+  @@index([customerId, date])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  category    String?
+  unit        String   @default("pcs")
+  price       Int // selling price in paise (before GST unless invoice says prices include tax)
+  mrp         Int?
+  hsnCode     String?
+  gstRate     Float    @default(0)
+  stock       Int? // null = stock not tracked
+  lowStockAt  Int?
+  imageUrl    String?
+  showInStore Boolean  @default(true)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  invoiceItems InvoiceItem[]
+  orderItems   OrderItem[]
+
+  @@index([businessId, name])
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+model Invoice {
+  id               String        @id @default(cuid())
+  businessId       String
+  business         Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customerId       String?
+  customer         Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  number           String
+  publicId         String        @unique
+  date             DateTime      @default(now())
+  dueDate          DateTime?
+  customerName     String
+  customerPhone    String?
+  customerAddress  String?
+  customerGstin    String?
+  placeOfSupply    String // state code
+  isInterState     Boolean       @default(false)
+  isGst            Boolean       @default(true)
+  pricesIncludeTax Boolean       @default(false)
+  subtotal         Int // taxable value
+  cgst             Int           @default(0)
+  sgst             Int           @default(0)
+  igst             Int           @default(0)
+  roundOff         Int           @default(0)
+  total            Int
+  paidAmount       Int           @default(0)
+  status           InvoiceStatus @default(UNPAID)
+  paymentMode      String?
+  notes            String?
+  orderId          String?       @unique
+  order            Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  items   InvoiceItem[]
+  entries LedgerEntry[]
+
+  @@unique([businessId, number])
+  @@index([businessId, date])
+}
+
+model InvoiceItem {
+  id           String   @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId    String?
+  product      Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  name         String
+  hsnCode      String?
+  unit         String   @default("pcs")
+  qty          Float
+  unitPrice    Int
+  gstRate      Float    @default(0)
+  taxableValue Int
+  taxAmount    Int
+  total        Int
+}
+
+enum OrderStatus {
+  NEW
+  ACCEPTED
+  READY
+  DELIVERED
+  CANCELLED
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  businessId    String
+  business      Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  number        Int
+  customerName  String
+  customerPhone String
+  address       String?
+  note          String?
+  total         Int
+  status        OrderStatus @default(NEW)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  items   OrderItem[]
+  invoice Invoice?
+
+  @@unique([businessId, number])
+  @@index([businessId, createdAt])
+}
+
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  name      String
+  qty       Float
+  price     Int
+  total     Int
+}
+
+enum Channel {
+  WHATSAPP
+  CALL
+  SMS
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  SENT
+  FAILED
+}
+
+model Campaign {
+  id          String         @id @default(cuid())
+  businessId  String
+  business    Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String
+  channel     Channel        @default(WHATSAPP)
+  message     String
+  // ALL | DUE | TAG | SELECTED
+  audience    String         @default("ALL")
+  tag         String?
+  customerIds String[]       @default([])
+  status      CampaignStatus @default(DRAFT)
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  sentCount   Int            @default(0)
+  failedCount Int            @default(0)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  messages MessageLog[]
+}
+
+model MessageLog {
+  id          String    @id @default(cuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  campaignId  String?
+  campaign    Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  channel     Channel
+  // REMINDER | INVOICE | RECEIPT | CAMPAIGN | ORDER | STOCK_ALERT
+  kind        String
+  to          String
+  body        String
+  status      String    @default("QUEUED") // QUEUED | SENT | FAILED
+  provider    String
+  providerRef String?
+  error       String?
+  automated   Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  @@index([businessId, createdAt])
+}
+
+model AutomationRule {
+  id         String    @id @default(cuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  // PAYMENT_REMINDER | INVOICE_WHATSAPP | PAYMENT_RECEIPT | ORDER_UPDATES | LOW_STOCK_ALERT
+  type       String
+  enabled    Boolean   @default(false)
+  config     Json      @default("{}")
+  lastRunAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([businessId, type])
+}

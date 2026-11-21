@@ -1,0 +1,118 @@
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../db.js";
+import { HttpError, notFound, param } from "../lib/http.js";
+import { normalizePhone } from "../lib/phone.js";
+import { onOrderPlaced } from "../services/automation.js";
+
+/** Unauthenticated endpoints used by customers: online store, shared bills and pay pages. */
+export const publicRouter = Router();
+
+const publicBusiness = {
+  id: true,
+  name: true,
+  category: true,
+  phone: true,
+  address: true,
+  city: true,
+  stateCode: true,
+  pincode: true,
+  gstin: true,
+  upiId: true,
+  storeSlug: true,
+  storeTagline: true,
+  storeDeliveryNote: true,
+  brandColor: true,
+  invoiceTerms: true,
+} as const;
+
+publicRouter.get("/store/:slug", async (req, res) => {
+  const b = await prisma.business.findUnique({ where: { storeSlug: param(req, "slug") }, select: { ...publicBusiness, storeEnabled: true } });
+  if (!b || !b.storeEnabled) throw notFound("Store");
+  const products = await prisma.product.findMany({
+    where: { businessId: b.id, active: true, showInStore: true },
+    select: { id: true, name: true, description: true, category: true, unit: true, price: true, mrp: true, gstRate: true, imageUrl: true, stock: true },
+    orderBy: [{ category: "asc" }, { name: "asc" }],
+  });
+  res.json({
+    business: b,
+    // the store shows final prices including GST
+    products: products.map((p) => ({
+      ...p,
+      price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+      inStock: p.stock == null || p.stock > 0,
+      stock: undefined,
+    })),
+  });
+});
+
+const orderSchema = z.object({
+  customerName: z.string().trim().min(2).max(80),
+  customerPhone: z.string().min(10).max(16),
+  address: z.string().trim().max(300).optional(),
+  note: z.string().trim().max(300).optional(),
+  items: z
+    .array(z.object({ productId: z.string(), qty: z.number().int().min(1).max(999) }))
+    .min(1)
+    .max(50),
+});
+
+publicRouter.post("/store/:slug/orders", async (req, res) => {
+  const b = await prisma.business.findUnique({ where: { storeSlug: param(req, "slug") } });
+  if (!b || !b.storeEnabled) throw notFound("Store");
+  const data = orderSchema.parse(req.body);
+  const phone = normalizePhone(data.customerPhone);
+
+  // simple abuse guard: max 5 orders per phone per hour per store
+  const recent = await prisma.order.count({ where: { businessId: b.id, customerPhone: phone, createdAt: { gt: new Date(Date.now() - 3600_000) } } });
+  if (recent >= 5) throw new HttpError(429, "Too many orders, please call the shop");
+
+  const products = await prisma.product.findMany({
+    where: { businessId: b.id, id: { in: data.items.map((i) => i.productId) }, active: true, showInStore: true },
+  });
+  const items = data.items.map((i) => {
+    const p = products.find((x) => x.id === i.productId);
+    if (!p) throw new HttpError(400, "A product in your cart is no longer available");
+    if (p.stock != null && p.stock < i.qty) throw new HttpError(400, `Only ${Math.max(p.stock, 0)} ${p.unit} of ${p.name} left`);
+    const price = b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price;
+    return { productId: p.id, name: p.name, qty: i.qty, price, total: price * i.qty };
+  });
+
+  const order = await prisma.$transaction(async (tx) => {
+    const last = await tx.order.findFirst({ where: { businessId: b.id }, orderBy: { number: "desc" }, select: { number: true } });
+    return tx.order.create({
+      data: {
+        businessId: b.id,
+        number: (last?.number ?? 1000) + 1,
+        customerName: data.customerName,
+        customerPhone: phone,
+        address: data.address || null,
+        note: data.note || null,
+        total: items.reduce((s, i) => s + i.total, 0),
+        items: { create: items },
+      },
+      include: { items: true },
+    });
+  });
+  onOrderPlaced(b, order);
+  res.status(201).json({ id: order.id, number: order.number, total: order.total, whatsapp: b.phone });
+});
+
+publicRouter.get("/invoices/:publicId", async (req, res) => {
+  const inv = await prisma.invoice.findUnique({
+    where: { publicId: param(req, "publicId") },
+    include: { items: true, business: { select: publicBusiness } },
+  });
+  if (!inv) throw notFound("Bill");
+  const { businessId: _b, customerId: _c, ...rest } = inv;
+  res.json(rest);
+});
+
+publicRouter.get("/pay/:publicId", async (req, res) => {
+  const c = await prisma.customer.findUnique({
+    where: { publicId: param(req, "publicId") },
+    include: { business: { select: publicBusiness } },
+  });
+  if (!c) throw notFound("Page");
+  res.json({ name: c.name, balance: Math.max(c.balance, 0), business: c.business });
+});

@@ -1,0 +1,376 @@
+import { useEffect, useState } from "react";
+import { Linking, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { API_URL, api, post, put, useApi } from "../api";
+import { useAuth, useNav } from "../context";
+import { prettyPhone, rupees, timeAgo } from "../format";
+import type { AutomationRule, Order, Product } from "../types";
+import { Badge, Button, C, Card, ErrorBox, Input, Loading, Segmented, T, s, useToast } from "../ui";
+
+async function shareStore(toast: (m: string, e?: boolean) => void) {
+  try {
+    const store = await api<{ waShare: string }>("/store");
+    await Linking.openURL(store.waShare);
+  } catch (e) {
+    toast((e as Error).message, true);
+  }
+}
+
+export function MoreScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const { business, user, logout } = useAuth();
+  const items: { icon: string; title: string; sub: string; onPress: () => void }[] = [
+    { icon: "🛒", title: "Online orders", sub: "Orders from your store link", onPress: () => nav.push({ name: "orders" }) },
+    { icon: "📦", title: "Products", sub: "Items, prices, GST and stock", onPress: () => nav.push({ name: "products" }) },
+    { icon: "📣", title: "Send offer / campaign", sub: "WhatsApp or voice call to customers", onPress: () => nav.push({ name: "campaign" }) },
+    { icon: "⚡", title: "Automation", sub: "Auto reminders, receipts, order updates", onPress: () => nav.push({ name: "automation" }) },
+    { icon: "🏪", title: "Share my online store", sub: `/s/${business?.storeSlug}`, onPress: () => shareStore(toast) },
+  ];
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+      <Text style={[s.h1, { marginBottom: 16 }]}>More</Text>
+      <Card style={{ marginBottom: 16 }}>
+        <T bold size={16}>
+          {business?.name}
+        </T>
+        <T muted>{prettyPhone(user?.phone)}</T>
+        {business?.gstin && (
+          <T muted size={12} style={{ marginTop: 2 }}>
+            GSTIN {business.gstin}
+          </T>
+        )}
+      </Card>
+      <Card style={{ paddingVertical: 4 }}>
+        {items.map((it, i) => (
+          <Pressable key={it.title} onPress={it.onPress} style={({ pressed }) => [s.row, { gap: 14, paddingVertical: 14, opacity: pressed ? 0.6 : 1, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9" }]}>
+            <Text style={{ fontSize: 22 }}>{it.icon}</Text>
+            <View style={{ flex: 1 }}>
+              <T bold>{it.title}</T>
+              <T muted size={12}>
+                {it.sub}
+              </T>
+            </View>
+            <T muted>›</T>
+          </Pressable>
+        ))}
+      </Card>
+      <T muted size={12} style={{ marginTop: 16, textAlign: "center" }}>
+        GST reports, poster maker and full settings are in the Depioro web app.
+      </T>
+      <T muted size={11} style={{ marginTop: 4, textAlign: "center" }}>
+        Server: {API_URL}
+      </T>
+      <Button title="Log out" variant="secondary" onPress={logout} style={{ marginTop: 16 }} />
+    </ScrollView>
+  );
+}
+
+const ORDER_STATUS: Record<Order["status"], { text: string; color: string; bg: string; next?: Order["status"] }> = {
+  NEW: { text: "New", color: C.amber, bg: C.amberSoft, next: "ACCEPTED" },
+  ACCEPTED: { text: "Accepted", color: "#1d4ed8", bg: "#eff6ff", next: "READY" },
+  READY: { text: "Ready", color: C.brand, bg: C.brandSoft, next: "DELIVERED" },
+  DELIVERED: { text: "Delivered", color: C.got, bg: "#ecfdf5" },
+  CANCELLED: { text: "Cancelled", color: C.muted, bg: "#f1f5f9" },
+};
+
+export function OrdersScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const { data, loading, error, reload } = useApi<Order[]>("/orders", nav.version);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function act(o: Order, kind: "next" | "bill") {
+    setBusy(o.id + kind);
+    try {
+      if (kind === "next") {
+        const next = ORDER_STATUS[o.status].next!;
+        await put(`/orders/${o.id}/status`, { status: next });
+        toast(`Order ${ORDER_STATUS[next].text.toLowerCase()}, customer notified`);
+      } else {
+        const inv = await post<{ id: string; number: string }>(`/orders/${o.id}/invoice`, { paid: true });
+        toast(`Bill ${inv.number} created`);
+      }
+      nav.refresh();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+      <Text style={s.h1}>Online orders</Text>
+      {data.length === 0 && <T muted>No orders yet. Share your store link on WhatsApp to get orders.</T>}
+      {data.map((o) => {
+        const st = ORDER_STATUS[o.status];
+        return (
+          <Card key={o.id}>
+            <View style={s.between}>
+              <View style={[s.row, { gap: 8 }]}>
+                <T bold size={16}>
+                  #{o.number}
+                </T>
+                <Badge text={st.text} color={st.color} bg={st.bg} />
+              </View>
+              <T bold size={16}>
+                {rupees(o.total)}
+              </T>
+            </View>
+            <T style={{ marginTop: 6 }} bold>
+              {o.customerName}
+            </T>
+            <T muted size={12}>
+              {prettyPhone(o.customerPhone)} · {timeAgo(o.createdAt)}
+            </T>
+            {o.address && (
+              <T muted size={12}>
+                📍 {o.address}
+              </T>
+            )}
+            <View style={{ marginTop: 8 }}>
+              {o.items.map((it) => (
+                <T key={it.id} size={13}>
+                  {it.qty} × {it.name}
+                </T>
+              ))}
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+              {st.next && <Button small title={`Mark ${ORDER_STATUS[st.next].text.toLowerCase()}`} loading={busy === o.id + "next"} onPress={() => act(o, "next")} />}
+              {o.invoice ? (
+                <Button small variant="secondary" title={`Bill ${o.invoice.number}`} onPress={() => nav.push({ name: "bill", id: o.invoice!.id })} />
+              ) : (
+                o.status !== "CANCELLED" && <Button small variant="secondary" title="Create bill" loading={busy === o.id + "bill"} onPress={() => act(o, "bill")} />
+              )}
+              <Button small variant="ghost" title="Chat" onPress={() => Linking.openURL(`https://wa.me/${o.customerPhone.replace(/\D/g, "")}`)} />
+            </View>
+          </Card>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+export function ProductsScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const [q, setQ] = useState("");
+  const { data, loading, error, reload } = useApi<Product[]>(`/products?q=${encodeURIComponent(q)}`, nav.version);
+  const [adding, setAdding] = useState(false);
+  const [f, setF] = useState({ name: "", price: "", gstRate: "0", stock: "" });
+  async function add() {
+    try {
+      await post("/products", { name: f.name, price: Math.round(Number(f.price) * 100), gstRate: Number(f.gstRate), stock: f.stock ? Number(f.stock) : null });
+      toast("Product added");
+      setF({ name: "", price: "", gstRate: "0", stock: "" });
+      setAdding(false);
+      nav.refresh();
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+  }
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+      <View style={[s.between, { marginBottom: 12 }]}>
+        <Text style={s.h1}>Products</Text>
+        <Button small title={adding ? "Close" : "+ Add"} variant={adding ? "secondary" : "primary"} onPress={() => setAdding(!adding)} />
+      </View>
+      {adding && (
+        <Card style={{ marginBottom: 12 }}>
+          <Input label="Name" value={f.name} onChangeText={(name) => setF({ ...f, name })} />
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Input label="Price ₹ (before GST)" keyboardType="decimal-pad" value={f.price} onChangeText={(price) => setF({ ...f, price })} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Input label="Stock" keyboardType="number-pad" value={f.stock} onChangeText={(stock) => setF({ ...f, stock })} />
+            </View>
+          </View>
+          <T muted size={12} style={{ marginBottom: 6 }}>
+            GST rate
+          </T>
+          <Segmented
+            value={f.gstRate}
+            onChange={(gstRate) => setF({ ...f, gstRate })}
+            options={[
+              ["0", "0%"],
+              ["5", "5%"],
+              ["18", "18%"],
+              ["40", "40%"],
+            ]}
+          />
+          <Button title="Save product" onPress={add} disabled={!f.name || !f.price} style={{ marginTop: 12 }} />
+        </Card>
+      )}
+      <TextInput placeholder="🔍  Search products" placeholderTextColor={C.faint} value={q} onChangeText={setQ} style={[s.input, { marginBottom: 12 }]} />
+      {error && <ErrorBox message={error} onRetry={reload} />}
+      <Card style={{ paddingVertical: 4 }}>
+        {(data ?? []).map((p, i) => (
+          <View key={p.id} style={[s.between, { paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9" }]}>
+            <View style={{ flex: 1 }}>
+              <T bold>{p.name}</T>
+              <T muted size={12}>
+                GST {p.gstRate}% {p.stock != null ? `· Stock ${p.stock}` : ""}
+              </T>
+            </View>
+            <T bold>
+              {rupees(p.price)}/{p.unit}
+            </T>
+          </View>
+        ))}
+      </Card>
+    </ScrollView>
+  );
+}
+
+export function CampaignScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const { data: templates } = useApi<{ id: string; title: string; message: string }[]>("/campaigns/templates");
+  const [message, setMessage] = useState("");
+  const [name, setName] = useState("");
+  const [channel, setChannel] = useState<"WHATSAPP" | "CALL">("WHATSAPP");
+  const [audience, setAudience] = useState<"ALL" | "DUE">("ALL");
+  const [preview, setPreview] = useState<{ count: number; sample: string | null } | null>(null);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (message.length < 5) return setPreview(null);
+    const t = setTimeout(() => {
+      post<{ count: number; sample: string | null }>("/campaigns/preview", { message, audience, channel })
+        .then(setPreview)
+        .catch(() => setPreview(null));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [message, audience, channel]);
+
+  async function send() {
+    setSending(true);
+    try {
+      const c = await post<{ sentCount: number; failedCount: number }>("/campaigns", { name: name || "Mobile campaign", message, channel, audience, sendNow: true });
+      toast(`Sent to ${c.sentCount} customers ✅`);
+      nav.pop();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
+      <Text style={[s.h1, { marginBottom: 12 }]}>Send offer</Text>
+      <T muted size={12} style={{ marginBottom: 8 }}>
+        Templates
+      </T>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+        {templates?.map((t) => (
+          <Pressable
+            key={t.id}
+            onPress={() => {
+              setMessage(t.message);
+              setName(t.title);
+            }}
+            style={{ borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: "#fff" }}
+          >
+            <T size={13}>{t.title}</T>
+          </Pressable>
+        ))}
+      </View>
+      <T muted size={12} style={{ marginBottom: 6 }}>
+        Send via
+      </T>
+      <Segmented
+        value={channel}
+        onChange={setChannel}
+        options={[
+          ["WHATSAPP", "WhatsApp"],
+          ["CALL", "Voice call"],
+        ]}
+      />
+      <View style={{ height: 12 }} />
+      <T muted size={12} style={{ marginBottom: 6 }}>
+        Send to
+      </T>
+      <Segmented
+        value={audience}
+        onChange={setAudience}
+        options={[
+          ["ALL", "All customers"],
+          ["DUE", "With dues"],
+        ]}
+      />
+      <View style={{ height: 12 }} />
+      <Input label="Message ({name}, {business}, {balance}, {store})" value={message} onChangeText={setMessage} multiline style={{ minHeight: 120, textAlignVertical: "top" }} />
+      {preview && (
+        <Card style={{ backgroundColor: "#e7fbe9", borderColor: "#c6f0cc", marginBottom: 12 }}>
+          <T bold size={12} style={{ marginBottom: 4 }}>
+            {preview.count} customers · preview
+          </T>
+          <T size={13}>{preview.sample}</T>
+        </Card>
+      )}
+      <Button title={`Send now to ${preview?.count ?? 0}`} onPress={send} loading={sending} disabled={!preview?.count} />
+    </ScrollView>
+  );
+}
+
+export function AutomationScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const { data, error, reload, setData } = useApi<{ rules: AutomationRule[]; providers: { whatsapp: string; voice: string } }>("/automations", nav.version);
+  const [running, setRunning] = useState(false);
+
+  async function toggle(rule: AutomationRule, enabled: boolean) {
+    setData((d) => (d ? { ...d, rules: d.rules.map((r) => (r.id === rule.id ? { ...r, enabled } : r)) } : d));
+    try {
+      await put(`/automations/${rule.type}`, { enabled });
+    } catch (e) {
+      toast((e as Error).message, true);
+      reload();
+    }
+  }
+  async function runNow() {
+    setRunning(true);
+    try {
+      const r = await post<{ checked: number; whatsapp: number; calls: number }>("/automations/PAYMENT_REMINDER/run");
+      toast(`${r.checked} checked: ${r.whatsapp} WhatsApp, ${r.calls} calls`);
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  const testMode = data.providers.whatsapp === "mock" || data.providers.voice === "mock";
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}>
+      <Text style={s.h1}>Automation</Text>
+      {testMode && (
+        <Card style={{ backgroundColor: C.amberSoft, borderColor: "#fde68a" }}>
+          <T size={13} style={{ color: C.amber }}>
+            Test mode: WhatsApp ({data.providers.whatsapp}) and calls ({data.providers.voice}) are logged, not delivered. Add API keys in server/.env to go live.
+          </T>
+        </Card>
+      )}
+      {data.rules.map((r) => (
+        <Card key={r.id}>
+          <View style={[s.between, { gap: 12 }]}>
+            <View style={{ flex: 1 }}>
+              <T bold>{r.title}</T>
+              <T muted size={12} style={{ marginTop: 2 }}>
+                {r.description}
+              </T>
+            </View>
+            <Switch value={r.enabled} onValueChange={(v) => toggle(r, v)} trackColor={{ true: C.brand, false: "#cbd5e1" }} thumbColor="#fff" />
+          </View>
+          {r.type === "PAYMENT_REMINDER" && <Button small variant="secondary" title="Run reminders now" loading={running} onPress={runNow} style={{ marginTop: 12, alignSelf: "flex-start" }} />}
+        </Card>
+      ))}
+    </ScrollView>
+  );
+}

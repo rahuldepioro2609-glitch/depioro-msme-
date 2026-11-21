@@ -1,0 +1,99 @@
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../db.js";
+import { biz } from "../lib/auth.js";
+import { GSTIN_REGEX, STATES } from "../lib/gst.js";
+import { HttpError } from "../lib/http.js";
+import { publicId, slugify } from "../lib/ids.js";
+import { normalizePhone } from "../lib/phone.js";
+import { optional } from "../lib/validate.js";
+import { listRules } from "../services/automation.js";
+
+export const businessRouter = Router();
+
+const stateCode = z.string().refine((c) => STATES.some((s) => s.code === c), "Invalid state");
+
+const businessSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  ownerName: z.string().trim().max(60).optional(),
+  category: optional(z.string().max(60)),
+  phone: z.string().optional(),
+  email: optional(z.string().email().max(120)),
+  address: optional(z.string().max(300)),
+  city: optional(z.string().max(60)),
+  stateCode: stateCode.default("08"),
+  pincode: optional(z.string().regex(/^\d{6}$/, "Pincode must be 6 digits")),
+  gstin: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().toUpperCase() || null : v),
+    z.string().regex(GSTIN_REGEX, "Invalid GSTIN (15 characters, e.g. 08ABCDE1234F1Z5)").nullable().optional(),
+  ),
+  upiId: optional(z.string().regex(/^[\w.\-]{2,}@[a-zA-Z]{2,}$/, "Invalid UPI ID (example: name@okaxis)")),
+  invoicePrefix: z.string().trim().min(1).max(10).optional(),
+  invoiceTerms: optional(z.string().max(500)),
+  storeSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9-]{3,40}$/, "Store link can use a-z, 0-9 and -")
+    .optional(),
+  storeEnabled: z.boolean().optional(),
+  storeTagline: optional(z.string().max(120)),
+  storeDeliveryNote: optional(z.string().max(300)),
+  brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+});
+
+async function uniqueSlug(base: string, excludeId?: string) {
+  let slug = slugify(base);
+  for (let i = 0; i < 5; i++) {
+    const taken = await prisma.business.findFirst({ where: { storeSlug: slug, NOT: excludeId ? { id: excludeId } : undefined } });
+    if (!taken) return slug;
+    slug = `${slugify(base)}-${publicId(4)}`;
+  }
+  return `${slugify(base)}-${publicId(8)}`;
+}
+
+/** Onboarding: create the business profile for the logged-in user. */
+businessRouter.post("/", async (req, res) => {
+  if (req.business) throw new HttpError(409, "Business already exists");
+  const data = businessSchema.parse(req.body);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId } });
+  const { ownerName, ...rest } = data;
+  if (ownerName) await prisma.user.update({ where: { id: user.id }, data: { name: ownerName } });
+
+  const business = await prisma.business.create({
+    data: {
+      ...rest,
+      // GSTIN's first two digits are the state code
+      stateCode: rest.gstin ? rest.gstin.slice(0, 2) : rest.stateCode,
+      phone: rest.phone ? normalizePhone(rest.phone) : user.phone,
+      ownerId: user.id,
+      storeSlug: await uniqueSlug(rest.storeSlug ?? rest.name),
+      invoicePrefix: rest.invoicePrefix ?? (rest.name.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() || "INV"),
+    },
+  });
+  await listRules(business.id); // create default automation rules
+  res.status(201).json(business);
+});
+
+businessRouter.get("/", (req, res) => {
+  res.json(biz(req));
+});
+
+businessRouter.put("/", async (req, res) => {
+  const current = biz(req);
+  const { ownerName, ...data } = businessSchema.partial().parse(req.body);
+  if (ownerName) await prisma.user.update({ where: { id: req.userId }, data: { name: ownerName } });
+  if (data.storeSlug && data.storeSlug !== current.storeSlug) {
+    const taken = await prisma.business.findFirst({ where: { storeSlug: data.storeSlug, NOT: { id: current.id } } });
+    if (taken) throw new HttpError(409, "This store link is already taken");
+  }
+  const updated = await prisma.business.update({
+    where: { id: current.id },
+    data: {
+      ...data,
+      ...(data.gstin ? { stateCode: data.gstin.slice(0, 2) } : {}),
+      ...(data.phone ? { phone: normalizePhone(data.phone) } : {}),
+    },
+  });
+  res.json(updated);
+});

@@ -1,0 +1,237 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { CheckCircle2, MessageCircle, Minus, Package, Phone, Plus, Search, ShoppingCart, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useParams } from "react-router-dom";
+import { Button, Field, Input, Spinner, Textarea, cx, errorText } from "../../components/ui";
+import { api, post } from "../../lib/api";
+import { prettyPhone, rupees } from "../../lib/format";
+
+interface StoreProduct {
+  id: string;
+  name: string;
+  description: string | null;
+  category: string | null;
+  unit: string;
+  price: number;
+  mrp: number | null;
+  imageUrl: string | null;
+  inStock: boolean;
+}
+interface StoreData {
+  business: { name: string; phone: string; address: string | null; city: string | null; storeTagline: string | null; storeDeliveryNote: string | null; brandColor: string; category: string | null };
+  products: StoreProduct[];
+}
+
+export function PublicStorePage() {
+  const { slug } = useParams();
+  const { data, isLoading, error } = useQuery({ queryKey: ["public-store", slug], queryFn: () => api<StoreData>(`/public/store/${slug}`), retry: false });
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [q, setQ] = useState("");
+  const [category, setCategory] = useState("");
+  const [checkout, setCheckout] = useState(false);
+  const [placed, setPlaced] = useState<{ number: number; total: number } | null>(null);
+  const [form, setForm] = useState({ customerName: "", customerPhone: "", address: "", note: "" });
+
+  const categories = useMemo(() => [...new Set(data?.products.map((p) => p.category).filter(Boolean) as string[])], [data]);
+  const visible = data?.products.filter((p) => (!category || p.category === category) && p.name.toLowerCase().includes(q.toLowerCase())) ?? [];
+  const items = Object.entries(cart).filter(([, n]) => n > 0);
+  const count = items.reduce((s, [, n]) => s + n, 0);
+  const total = items.reduce((s, [id, n]) => s + (data?.products.find((p) => p.id === id)?.price ?? 0) * n, 0);
+  const add = (id: string, d: number) => setCart((c) => ({ ...c, [id]: Math.max(0, (c[id] ?? 0) + d) }));
+
+  const order = useMutation({
+    mutationFn: () => post<{ number: number; total: number }>(`/public/store/${slug}/orders`, { ...form, items: items.map(([productId, qty]) => ({ productId, qty })) }),
+    onSuccess: (o) => {
+      setPlaced(o);
+      setCart({});
+      setCheckout(false);
+    },
+  });
+
+  if (isLoading) return <Spinner className="min-h-screen" />;
+  if (error || !data)
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
+        <Package className="size-10 text-slate-300" />
+        <p className="mt-3 font-semibold">This store is not available</p>
+        <p className="text-sm text-slate-500">Please check the link or contact the shop.</p>
+      </div>
+    );
+  const b = data.business;
+  const color = b.brandColor;
+
+  if (placed)
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-sm text-center">
+          <CheckCircle2 className="mx-auto size-16" style={{ color }} />
+          <h1 className="mt-4 text-2xl font-bold">Order placed!</h1>
+          <p className="mt-1 text-slate-600">
+            Order #{placed.number} · {rupees(placed.total)}
+          </p>
+          <p className="mt-3 text-sm text-slate-500">{b.name} will confirm your order on WhatsApp shortly.</p>
+          <a href={`https://wa.me/${b.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Namaste, maine order #${placed.number} place kiya hai.`)}`} target="_blank" rel="noreferrer" className="mt-6 block">
+            <Button variant="whatsapp" size="lg" className="w-full">
+              <MessageCircle className="size-5" /> Chat with shop
+            </Button>
+          </a>
+          <button onClick={() => setPlaced(null)} className="mt-4 text-sm font-medium text-slate-500 hover:text-slate-800">
+            Continue shopping
+          </button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="min-h-screen pb-28">
+      <header className="px-4 pb-8 pt-8 text-white" style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}>
+        <div className="mx-auto max-w-5xl">
+          <p className="text-xs font-semibold uppercase tracking-wider text-white/70">{b.category}</p>
+          <h1 className="mt-1 text-3xl font-extrabold">{b.name}</h1>
+          {b.storeTagline && <p className="mt-1 text-white/85">{b.storeTagline}</p>}
+          <div className="mt-4 flex flex-wrap gap-2 text-sm">
+            <a href={`tel:${b.phone}`} className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">
+              <Phone className="size-3.5" /> {prettyPhone(b.phone)}
+            </a>
+            <a href={`https://wa.me/${b.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">
+              <MessageCircle className="size-3.5" /> WhatsApp
+            </a>
+            {(b.address || b.city) && <span className="rounded-full bg-white/15 px-3 py-1.5">{[b.address, b.city].filter(Boolean).join(", ")}</span>}
+          </div>
+          {b.storeDeliveryNote && <p className="mt-3 inline-block rounded-lg bg-white/90 px-3 py-1.5 text-sm font-medium text-slate-800">🛵 {b.storeDeliveryNote}</p>}
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-5xl px-4">
+        <div className="sticky top-0 z-10 -mx-4 bg-[#f6f7fb]/95 px-4 py-3 backdrop-blur">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <Input placeholder="Search products" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
+          </div>
+          {categories.length > 1 && (
+            <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+              {["", ...categories].map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setCategory(c)}
+                  className={cx("whitespace-nowrap rounded-full border px-3 py-1 text-sm font-medium", category === c ? "border-transparent text-white" : "border-slate-200 bg-white text-slate-600")}
+                  style={category === c ? { background: color } : undefined}
+                >
+                  {c || "All"}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {visible.map((p) => {
+            const n = cart[p.id] ?? 0;
+            return (
+              <div key={p.id} className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <div className="flex aspect-square items-center justify-center bg-slate-50">
+                  {p.imageUrl ? <img src={p.imageUrl} alt={p.name} className="size-full object-cover" /> : <Package className="size-10 text-slate-300" />}
+                </div>
+                <div className="flex flex-1 flex-col p-3">
+                  <p className="line-clamp-2 text-sm font-medium">{p.name}</p>
+                  <p className="text-xs text-slate-500">per {p.unit}</p>
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="font-bold">{rupees(p.price)}</span>
+                    {p.mrp && p.mrp > p.price && <span className="text-xs text-slate-400 line-through">{rupees(p.mrp)}</span>}
+                  </div>
+                  <div className="mt-auto pt-3">
+                    {!p.inStock ? (
+                      <p className="rounded-xl bg-slate-100 py-2 text-center text-xs font-medium text-slate-500">Out of stock</p>
+                    ) : n === 0 ? (
+                      <button onClick={() => add(p.id, 1)} className="w-full rounded-xl py-2 text-sm font-semibold text-white" style={{ background: color }}>
+                        Add
+                      </button>
+                    ) : (
+                      <div className="flex items-center justify-between rounded-xl text-white" style={{ background: color }}>
+                        <button onClick={() => add(p.id, -1)} className="p-2" aria-label="Decrease">
+                          <Minus className="size-4" />
+                        </button>
+                        <span className="text-sm font-bold">{n}</span>
+                        <button onClick={() => add(p.id, 1)} className="p-2" aria-label="Increase">
+                          <Plus className="size-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {visible.length === 0 && <p className="py-12 text-center text-sm text-slate-500">No products found</p>}
+        <p className="py-8 text-center text-xs text-slate-400">Powered by Depioro</p>
+      </div>
+
+      {count > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-20 p-4">
+          <button onClick={() => setCheckout(true)} className="mx-auto flex w-full max-w-md items-center justify-between rounded-2xl px-5 py-4 text-white shadow-xl" style={{ background: color }}>
+            <span className="flex items-center gap-2 font-semibold">
+              <ShoppingCart className="size-5" /> {count} items
+            </span>
+            <span className="font-bold">{rupees(total)} · Checkout →</span>
+          </button>
+        </div>
+      )}
+
+      {checkout && (
+        <div className="fixed inset-0 z-30 flex items-end justify-center bg-slate-900/40 sm:items-center" onClick={() => setCheckout(false)}>
+          <div className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-md sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-bold">Your order</h2>
+              <button onClick={() => setCheckout(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100" aria-label="Close">
+                <X className="size-5" />
+              </button>
+            </div>
+            <ul className="mb-4 space-y-2 text-sm">
+              {items.map(([id, n]) => {
+                const p = data.products.find((x) => x.id === id)!;
+                return (
+                  <li key={id} className="flex justify-between">
+                    <span>
+                      {n} × {p.name}
+                    </span>
+                    <span className="font-medium">{rupees(p.price * n)}</span>
+                  </li>
+                );
+              })}
+              <li className="flex justify-between border-t border-slate-100 pt-2 text-base font-bold">
+                <span>Total</span>
+                <span>{rupees(total)}</span>
+              </li>
+            </ul>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                order.mutate();
+              }}
+              className="space-y-3"
+            >
+              <Field label="Your name">
+                <Input required value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} />
+              </Field>
+              <Field label="Mobile (WhatsApp)">
+                <Input required inputMode="numeric" maxLength={10} value={form.customerPhone} onChange={(e) => setForm({ ...form, customerPhone: e.target.value.replace(/\D/g, "") })} />
+              </Field>
+              <Field label="Delivery address">
+                <Textarea value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="min-h-16" />
+              </Field>
+              <Field label="Note for shop (optional)">
+                <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              </Field>
+              {order.error && <p className="text-sm text-red-600">{errorText(order.error)}</p>}
+              <button type="submit" disabled={order.isPending} className="w-full rounded-xl py-3 font-semibold text-white disabled:opacity-60" style={{ background: color }}>
+                {order.isPending ? "Placing order…" : `Place order · ${rupees(total)}`}
+              </button>
+              <p className="text-center text-xs text-slate-500">Pay on delivery or via UPI. Order updates come on WhatsApp.</p>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

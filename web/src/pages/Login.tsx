@@ -1,0 +1,150 @@
+import { ArrowLeft, BookOpen, FileText, MessageCircle, PhoneCall, Store } from "lucide-react";
+import { useState } from "react";
+import { post } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import type { Business, User } from "../lib/types";
+import { Button, Field, Input, errorText } from "../components/ui";
+
+const FEATURES = [
+  { icon: BookOpen, title: "Digital Khata", text: "Udhaar aur jama ka poora hisaab" },
+  { icon: FileText, title: "GST Billing", text: "Professional GST bills in seconds" },
+  { icon: Store, title: "Online Dukaan", text: "Apna store link, orders on WhatsApp" },
+  { icon: MessageCircle, title: "WhatsApp Automation", text: "Auto reminders, bills & offers" },
+  { icon: PhoneCall, title: "Auto Reminder Calls", text: "Hindi voice calls for pending dues" },
+];
+
+export function LoginPage() {
+  const { login } = useAuth();
+  const [step, setStep] = useState<"phone" | "otp">("phone");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [devOtp, setDevOtp] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function requestOtp(e?: React.FormEvent) {
+    e?.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const res = await post<{ devOtp?: string }>("/auth/otp/request", { phone });
+      setDevOtp(res.devOtp);
+      setStep("otp");
+      setCode("");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function verify(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const res = await post<{ token: string; user: User; business: Business | null }>("/auth/otp/verify", { phone, code });
+      login(res.token, res.user, res.business);
+    } catch (err) {
+      setError(errorText(err));
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="grid min-h-screen lg:grid-cols-2">
+      <div className="relative hidden overflow-hidden bg-gradient-to-br from-brand-700 via-brand-600 to-violet-600 p-12 text-white lg:flex lg:flex-col">
+        <div className="flex items-center gap-3">
+          <div className="flex size-11 items-center justify-center rounded-2xl bg-white/15 text-xl font-black">D</div>
+          <span className="text-2xl font-extrabold tracking-tight">Depioro</span>
+        </div>
+        <div className="my-auto max-w-md">
+          <h1 className="text-4xl font-extrabold leading-tight">Apna dhanda, ab digital.</h1>
+          <p className="mt-3 text-lg text-white/80">Khata, GST bills, online dukaan aur WhatsApp marketing, sab ek app mein.</p>
+          <div className="mt-10 space-y-4">
+            {FEATURES.map((f) => (
+              <div key={f.title} className="flex items-center gap-4">
+                <div className="flex size-11 items-center justify-center rounded-xl bg-white/15">
+                  <f.icon className="size-5" />
+                </div>
+                <div>
+                  <p className="font-semibold">{f.title}</p>
+                  <p className="text-sm text-white/70">{f.text}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="absolute -bottom-24 -right-24 size-96 rounded-full bg-white/10" />
+      </div>
+
+      <div className="flex items-center justify-center p-6">
+        <div className="w-full max-w-sm">
+          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
+            <img src="/favicon.svg" alt="" className="size-10" />
+            <span className="text-2xl font-extrabold tracking-tight">Depioro</span>
+          </div>
+
+          {step === "phone" ? (
+            <form onSubmit={requestOtp} className="space-y-5">
+              <div>
+                <h2 className="text-2xl font-bold">Login / Sign up</h2>
+                <p className="mt-1 text-sm text-slate-500">Apna mobile number daalein, hum OTP bhejenge.</p>
+              </div>
+              <Field label="Mobile number" error={error}>
+                <div className="flex">
+                  <span className="flex items-center rounded-l-xl border border-r-0 border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-600">+91</span>
+                  <Input
+                    autoFocus
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="98765 43210"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                    className="rounded-l-none text-base tracking-wide"
+                  />
+                </div>
+              </Field>
+              <Button type="submit" size="lg" className="w-full" loading={loading} disabled={phone.length !== 10}>
+                Get OTP
+              </Button>
+              <p className="text-center text-xs text-slate-400">Demo account: 9999999999</p>
+            </form>
+          ) : (
+            <form onSubmit={verify} className="space-y-5">
+              <button type="button" onClick={() => setStep("phone")} className="flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800">
+                <ArrowLeft className="size-4" /> Change number
+              </button>
+              <div>
+                <h2 className="text-2xl font-bold">Enter OTP</h2>
+                <p className="mt-1 text-sm text-slate-500">6-digit code sent to +91 {phone}</p>
+              </div>
+              {devOtp && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  Development mode: your OTP is <b className="font-mono tracking-widest">{devOtp}</b>
+                </div>
+              )}
+              <Field error={error}>
+                <Input
+                  autoFocus
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="••••••"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  className="text-center font-mono text-2xl tracking-[0.5em]"
+                />
+              </Field>
+              <Button type="submit" size="lg" className="w-full" loading={loading} disabled={code.length !== 6}>
+                Verify & continue
+              </Button>
+              <button type="button" onClick={() => requestOtp()} className="w-full text-center text-sm font-medium text-brand-600 hover:underline">
+                Resend OTP
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

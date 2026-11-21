@@ -1,0 +1,115 @@
+import { useMutation } from "@tanstack/react-query";
+import { LogOut } from "lucide-react";
+import { useState } from "react";
+import { Button, Card, Field, Input, PageHeader, Select, Textarea, errorText, useToast } from "../components/ui";
+import { put } from "../lib/api";
+import { useAuth, useBusiness } from "../lib/auth";
+import { useMeta } from "../lib/hooks";
+import type { Business } from "../lib/types";
+
+export function SettingsPage() {
+  const business = useBusiness();
+  const { setBusiness, logout, user } = useAuth();
+  const { data: meta } = useMeta();
+  const toast = useToast();
+  const [f, setF] = useState({
+    name: business.name,
+    ownerName: user?.name ?? "",
+    category: business.category ?? "",
+    phone: business.phone.replace(/^\+91/, ""),
+    email: business.email ?? "",
+    address: business.address ?? "",
+    city: business.city ?? "",
+    stateCode: business.stateCode,
+    pincode: business.pincode ?? "",
+    gstin: business.gstin ?? "",
+    upiId: business.upiId ?? "",
+    invoicePrefix: business.invoicePrefix,
+    invoiceTerms: business.invoiceTerms ?? "",
+  });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const save = useMutation({
+    mutationFn: () => put<Business>("/business", f),
+    onSuccess: (b) => {
+      setBusiness(b);
+      toast("Settings saved");
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+
+  return (
+    <>
+      <PageHeader
+        title="Settings"
+        subtitle="Business profile shown on bills, store and WhatsApp messages"
+        actions={
+          <Button variant="secondary" onClick={logout}>
+            <LogOut className="size-4" /> Log out
+          </Button>
+        }
+      />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <Card className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
+          <h2 className="font-semibold sm:col-span-2">Business</h2>
+          <Field label="Business name">
+            <Input required value={f.name} onChange={set("name")} />
+          </Field>
+          <Field label="Owner name">
+            <Input value={f.ownerName} onChange={set("ownerName")} />
+          </Field>
+          <Field label="Business type">
+            <Input value={f.category} onChange={set("category")} />
+          </Field>
+          <Field label="Business mobile" hint="Owner alerts (new orders, low stock) come here">
+            <Input value={f.phone} onChange={set("phone")} />
+          </Field>
+          <Field label="Email">
+            <Input type="email" value={f.email} onChange={set("email")} />
+          </Field>
+          <Field label="UPI ID" hint="Used for pay links and QR codes">
+            <Input value={f.upiId} onChange={set("upiId")} placeholder="name@okaxis" />
+          </Field>
+          <Field label="Address" className="sm:col-span-2">
+            <Input value={f.address} onChange={set("address")} />
+          </Field>
+          <Field label="City">
+            <Input value={f.city} onChange={set("city")} />
+          </Field>
+          <Field label="Pincode">
+            <Input inputMode="numeric" maxLength={6} value={f.pincode} onChange={set("pincode")} />
+          </Field>
+
+          <h2 className="mt-4 font-semibold sm:col-span-2">GST & invoicing</h2>
+          <Field label="GSTIN" hint="State is picked from GSTIN automatically">
+            <Input value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} placeholder="08ABCDE1234F1Z5" />
+          </Field>
+          <Field label="State">
+            <Select value={f.stateCode} onChange={set("stateCode")} disabled={f.gstin.length === 15}>
+              {meta?.states.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.code} · {s.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Invoice number prefix" hint={`Next bill: ${f.invoicePrefix}-0001 style`}>
+            <Input value={f.invoicePrefix} maxLength={10} onChange={(e) => setF({ ...f, invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })} />
+          </Field>
+          <Field label="Terms printed on bills" className="sm:col-span-2">
+            <Textarea value={f.invoiceTerms} onChange={set("invoiceTerms")} className="min-h-16" />
+          </Field>
+          <div className="sm:col-span-2">
+            <Button type="submit" loading={save.isPending}>
+              Save settings
+            </Button>
+          </div>
+        </Card>
+      </form>
+    </>
+  );
+}
