@@ -1,5 +1,6 @@
 import type { Business, Campaign, Customer, Invoice, Order, Product } from "@prisma/client";
 import { prisma } from "../db.js";
+import { istDate, istHour, sendDailyReport } from "./dailyReport.js";
 import { send, sendWhatsApp } from "./notify.js";
 import {
   invoiceText,
@@ -12,7 +13,7 @@ import {
   reminderText,
 } from "./templates.js";
 
-export type RuleType = "PAYMENT_REMINDER" | "INVOICE_WHATSAPP" | "PAYMENT_RECEIPT" | "ORDER_UPDATES" | "LOW_STOCK_ALERT";
+export type RuleType = "PAYMENT_REMINDER" | "INVOICE_WHATSAPP" | "PAYMENT_RECEIPT" | "ORDER_UPDATES" | "LOW_STOCK_ALERT" | "DAILY_REPORT";
 
 export interface ReminderConfig {
   minDue: number; // paise
@@ -47,6 +48,11 @@ export const RULES: Record<RuleType, { title: string; description: string; defau
     title: "Low stock alert",
     description: "You get a WhatsApp alert when a product's stock falls below its alert level.",
     defaults: {},
+  },
+  DAILY_REPORT: {
+    title: "Daily report on WhatsApp",
+    description: "Every morning you get yesterday's sales, payments, dues, new orders, Google reviews to reply and upcoming festivals on WhatsApp.",
+    defaults: { hour: 9 },
   },
 };
 
@@ -244,7 +250,18 @@ export async function runScheduledAutomations() {
   const due = await prisma.campaign.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: new Date() } } });
   for (const c of due) await sendCampaign(c.id);
 
-  if (!isBusinessHoursIST()) return { campaigns: due.length, reminders: "skipped (outside 9am–8pm IST)" };
+  // morning WhatsApp report: once per IST day, at or after the owner's chosen hour
+  const reportRules = await prisma.automationRule.findMany({ where: { type: "DAILY_REPORT", enabled: true }, include: { business: true } });
+  let reports = 0;
+  for (const r of reportRules) {
+    const hour = Number((r.config as { hour?: number }).hour ?? 9);
+    if (istHour() < hour || (r.lastRunAt && istDate(r.lastRunAt) === istDate())) continue;
+    await sendDailyReport(r.business, true);
+    await prisma.automationRule.update({ where: { id: r.id }, data: { lastRunAt: new Date() } });
+    reports++;
+  }
+
+  if (!isBusinessHoursIST()) return { campaigns: due.length, dailyReports: reports, reminders: "skipped (outside 9am–8pm IST)" };
 
   const rules = await prisma.automationRule.findMany({
     where: { type: "PAYMENT_REMINDER", enabled: true },
@@ -252,5 +269,5 @@ export async function runScheduledAutomations() {
   });
   const results = [];
   for (const r of rules) results.push({ business: r.business.name, ...(await runPaymentReminders(r.business)) });
-  return { campaigns: due.length, reminders: results };
+  return { campaigns: due.length, dailyReports: reports, reminders: results };
 }

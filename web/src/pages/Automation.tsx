@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, FileText, MessageCircle, PackageSearch, PhoneCall, Play, Receipt, ShoppingBag } from "lucide-react";
+import { BellRing, CalendarDays, FileText, MessageCircle, PackageSearch, PhoneCall, Play, Receipt, ShoppingBag } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Toggle, cx, errorText, useToast } from "../components/ui";
 import { api, post, put } from "../lib/api";
 import { dateIN, prettyPhone, timeAgo, toRupeeInput, toPaise } from "../lib/format";
 import type { AutomationRule, MessageLog } from "../lib/types";
 
-const ICONS = { PAYMENT_REMINDER: BellRing, INVOICE_WHATSAPP: FileText, PAYMENT_RECEIPT: Receipt, ORDER_UPDATES: ShoppingBag, LOW_STOCK_ALERT: PackageSearch };
+const ICONS = { PAYMENT_REMINDER: BellRing, INVOICE_WHATSAPP: FileText, PAYMENT_RECEIPT: Receipt, ORDER_UPDATES: ShoppingBag, LOW_STOCK_ALERT: PackageSearch, DAILY_REPORT: CalendarDays };
 
 export function AutomationPage() {
   const qc = useQueryClient();

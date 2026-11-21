@@ -51,9 +51,13 @@ model Business {
   storeEnabled      Boolean  @default(true)
   storeTagline      String?
   storeDeliveryNote String?
-  brandColor        String   @default("#4f46e5")
+  brandColor        String   @default("#059669")
   // Depioro AI marketing
   googlePlaceId     String?
+  googleLat         Float?
+  googleLng         Float?
+  googleCategory    String? // e.g. "Grocery store" (from Google)
+  googleMapsUrl     String?
   metaPageId        String? // Facebook Page id for auto-posting
   metaIgUserId      String? // Instagram business account id
   metaAccessToken   String? // Page access token (never returned by the API)
@@ -72,6 +76,9 @@ model Business {
   posts       SocialPost[]
   audits      GoogleAudit[]
   aiChats     AiChatMessage[]
+  reviews     GoogleReview[]
+  keywords    KeywordRank[]
+  competitors CompetitorSnapshot[]
 }
 
 model Customer {
@@ -387,6 +394,65 @@ model AiChatMessage {
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   role       String // user | assistant
   content    String
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
+}
+
+enum ReplyStatus {
+  PENDING // no reply yet
+  DRAFTED // AI reply ready, owner hasn't posted it
+  REPLIED // posted on Google
+}
+
+/// Google reviews inbox (synced from Google or added by the owner) with AI reply drafts.
+model GoogleReview {
+  id          String      @id @default(cuid())
+  businessId  String
+  business    Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  source      String // GOOGLE | MANUAL
+  externalKey String // dedupe key for synced reviews
+  author      String
+  rating      Int
+  text        String      @default("")
+  reviewedAt  DateTime?
+  reviewUrl   String?
+  reply       String?
+  replyStatus ReplyStatus @default(PENDING)
+  repliedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@unique([businessId, externalKey])
+  @@index([businessId, replyStatus])
+}
+
+/// A search keyword and where the business ranks for it on Google Maps.
+model KeywordRank {
+  id         String    @id @default(cuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  keyword    String
+  popularity String    @default("MEDIUM") // AI estimate: HIGH | MEDIUM | LOW
+  rank       Int? // 1-20, null = not in the top 20
+  topResults Json? // top 3 businesses for this search
+  sample     Boolean   @default(false) // demo data (no Google key)
+  checkedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([businessId, keyword])
+}
+
+/// Nearby competitors on Google and the AI's comparison.
+model CompetitorSnapshot {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  query      String
+  you        Json // { name, rating, reviewCount, photoCount }
+  rows       Json // competitors
+  insights   Json // { strengths[], weaknesses[], actions[] }
+  sample     Boolean  @default(false)
   createdAt  DateTime @default(now())
 
   @@index([businessId, createdAt])

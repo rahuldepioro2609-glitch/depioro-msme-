@@ -14,6 +14,7 @@ export interface ProfileFacts {
   hasDescription: boolean;
   latestReviewDays: number | null; // days since the newest review
   postsLast30Days: number; // social posts published via Depioro
+  replyRate: number | null; // share of tracked reviews that got a reply (0-1), null = no reviews tracked
 }
 
 const tier = (value: number, steps: [number, number][]) => steps.find(([min]) => value >= min)?.[1] ?? 0;
@@ -23,17 +24,24 @@ export function scoreProfile(f: ProfileFacts): { score: number; breakdown: Score
   const breakdown: ScoreItem[] = [
     {
       key: "rating",
-      label: "Star rating",
+      label: "Google rating",
       max: 20,
       points: f.rating == null ? 0 : tier(f.rating, [[4.5, 20], [4.2, 16], [4.0, 12], [3.5, 7], [0, 3]]),
       tip: "Happy customers se review maangein (bill ke saath review link bhejein)",
     },
     {
       key: "reviews",
-      label: "Number of reviews",
-      max: 20,
-      points: tier(f.reviewCount, [[200, 20], [100, 17], [50, 14], [20, 10], [5, 5], [1, 2]]),
+      label: "Lifetime Google reviews",
+      max: 15,
+      points: tier(f.reviewCount, [[200, 15], [100, 13], [50, 10], [20, 7], [5, 4], [1, 1]]),
       tip: "Har hafte 5 naye Google reviews ka target rakhein",
+    },
+    {
+      key: "replies",
+      label: "Reviews replied",
+      max: 8,
+      points: f.replyRate == null ? 0 : Math.round(f.replyRate * 8),
+      tip: "Har review ka reply karein (Reviews tab mein 'Reply with AI')",
     },
     {
       key: "photos",
@@ -43,12 +51,12 @@ export function scoreProfile(f: ProfileFacts): { score: number; breakdown: Score
       tip: "Dukaan, products aur team ki kam se kam 20 achhi photos daalein",
     },
     { key: "hours", label: "Opening hours", max: 10, points: f.hasHours ? 10 : 0, tip: "Dukaan khulne-band hone ka samay add karein" },
-    { key: "phone", label: "Phone number", max: 8, points: f.hasPhone ? 8 : 0, tip: "Phone / WhatsApp number add karein" },
+    { key: "phone", label: "Phone number", max: 7, points: f.hasPhone ? 7 : 0, tip: "Phone / WhatsApp number add karein" },
     { key: "website", label: "Website / store link", max: 7, points: f.hasWebsite ? 7 : 0, tip: "Website mein apna Depioro store link daalein" },
     { key: "description", label: "Business description", max: 5, points: f.hasDescription ? 5 : 0, tip: "Business description likhein (kya bechte hain, area, delivery)" },
     {
       key: "freshness",
-      label: "Recent reviews",
+      label: "Recent reviews (30 days)",
       max: 5,
       points: f.latestReviewDays == null ? 0 : f.latestReviewDays <= 30 ? 5 : f.latestReviewDays <= 90 ? 3 : 1,
       tip: "Pichhle 30 din mein naye reviews aate rahein",
@@ -56,10 +64,12 @@ export function scoreProfile(f: ProfileFacts): { score: number; breakdown: Score
     {
       key: "posts",
       label: "Regular posting",
-      max: 10,
-      points: tier(f.postsLast30Days, [[8, 10], [4, 7], [1, 4]]),
-      tip: "Hafte mein 2 baar post karein (Depioro AI Studio se)",
+      max: 8,
+      points: tier(f.postsLast30Days, [[8, 8], [4, 6], [1, 3]]),
+      tip: "Hafte mein 2 baar post karein (Depioro AI posts se)",
     },
   ];
   return { score: breakdown.reduce((s, x) => s + x.points, 0), breakdown };
 }
+
+export const scoreLabel = (s: number) => (s >= 75 ? "Good" : s >= 50 ? "Average" : "Poor");

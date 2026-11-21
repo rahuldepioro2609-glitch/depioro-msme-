@@ -1,0 +1,225 @@
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../db.js";
+import { biz } from "../lib/auth.js";
+import { upcomingFestivals } from "../lib/festivals.js";
+import { HttpError, notFound, param } from "../lib/http.js";
+import { publicId } from "../lib/ids.js";
+import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } from "../providers/places.js";
+import { competitorInsights, keywordIdeas, reviewReplies, type Lang } from "../services/ai.js";
+import { buildDailyReport, sendDailyReport } from "../services/dailyReport.js";
+import { scoreLabel } from "../services/googleScore.js";
+import { syncGoogle } from "../services/reviews.js";
+import { sampleCompetitors, sampleRank } from "../services/sampleGoogle.js";
+
+/** Dhanda-style growth tools: overview, reviews inbox, competitors, keyword ranks, daily report. */
+export const growthRouter = Router();
+
+const langOf = (b: { aiLanguage: string }): Lang => (["hinglish", "hindi", "english"].includes(b.aiLanguage) ? (b.aiLanguage as Lang) : "hinglish");
+const categoryOf = (b: { googleCategory: string | null; category: string | null }) =>
+  (b.googleCategory ?? b.category ?? "shop").replace(/\s*\/.*$/, "").replace(/kirana/i, "kirana store").trim();
+
+// ---------------------------------------------------------------- overview (AI home)
+
+growthRouter.get("/overview", async (req, res) => {
+  const b = biz(req);
+  const monthAgo = new Date(Date.now() - 30 * 86400_000);
+  const [audits, reviewsTotal, reviewsPending, avgRating, keywords, snapshot, posts, report] = await Promise.all([
+    prisma.googleAudit.findMany({ where: { businessId: b.id }, orderBy: { createdAt: "desc" }, take: 2 }),
+    prisma.googleReview.count({ where: { businessId: b.id } }),
+    prisma.googleReview.count({ where: { businessId: b.id, replyStatus: { not: "REPLIED" } } }),
+    prisma.googleReview.aggregate({ where: { businessId: b.id }, _avg: { rating: true } }),
+    prisma.keywordRank.findMany({ where: { businessId: b.id } }),
+    prisma.competitorSnapshot.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }),
+    prisma.socialPost.count({ where: { businessId: b.id, status: "PUBLISHED", publishedAt: { gte: monthAgo } } }),
+    prisma.automationRule.findUnique({ where: { businessId_type: { businessId: b.id, type: "DAILY_REPORT" } } }),
+  ]);
+  const latest = audits[0] ?? null;
+  const rows = (snapshot?.rows as unknown as CompetitorRow[] | undefined) ?? [];
+  const you = snapshot?.you as { rating: number | null; reviewCount: number } | undefined;
+  const ratingRank = you ? 1 + rows.filter((r) => (r.rating ?? 0) > (you.rating ?? 0)).length : null;
+  res.json({
+    google: latest
+      ? { score: latest.score, label: scoreLabel(latest.score), change: audits[1] ? latest.score - audits[1].score : null, checkedAt: latest.createdAt, breakdown: latest.breakdown, profile: latest.profile }
+      : null,
+    reviews: { total: reviewsTotal, pending: reviewsPending, avgRating: avgRating._avg.rating },
+    keywords: { total: keywords.length, top3: keywords.filter((k) => k.rank != null && k.rank <= 3).length, checked: keywords.filter((k) => k.checkedAt).length },
+    competitors: snapshot ? { count: rows.length, ratingRank, sample: snapshot.sample, checkedAt: snapshot.createdAt } : null,
+    postsLast30Days: posts,
+    nextFestival: upcomingFestivals(60)[0] ?? null,
+    dailyReport: { enabled: report?.enabled ?? false, hour: (report?.config as { hour?: number } | null)?.hour ?? 9 },
+    google_connected: Boolean(b.googlePlaceId),
+    placesEnabled: placesEnabled(),
+  });
+});
+
+// ---------------------------------------------------------------- reviews inbox
+
+growthRouter.get("/reviews", async (req, res) => {
+  const b = biz(req);
+  const { status } = z.object({ status: z.enum(["PENDING", "DRAFTED", "REPLIED"]).optional() }).parse(req.query);
+  const [reviews, counts] = await Promise.all([
+    prisma.googleReview.findMany({
+      where: { businessId: b.id, ...(status ? { replyStatus: status } : {}) },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 200,
+    }),
+    prisma.googleReview.groupBy({ by: ["replyStatus"], where: { businessId: b.id }, _count: true }),
+  ]);
+  res.json({
+    reviews,
+    counts: Object.fromEntries(counts.map((c) => [c.replyStatus, c._count])),
+    mapsUrl: b.googleMapsUrl,
+    canSync: placesEnabled() && Boolean(b.googlePlaceId),
+  });
+});
+
+growthRouter.post("/reviews/sync", async (req, res) => {
+  const b = biz(req);
+  const { added } = await syncGoogle(b);
+  res.json({ added });
+});
+
+growthRouter.post("/reviews", async (req, res) => {
+  const b = biz(req);
+  const data = z
+    .object({ author: z.string().trim().min(1).max(60), rating: z.number().int().min(1).max(5), text: z.string().trim().max(2000).default(""), reviewedAt: z.coerce.date().optional() })
+    .parse(req.body);
+  const review = await prisma.googleReview.create({ data: { ...data, businessId: b.id, source: "MANUAL", externalKey: `manual-${publicId(10)}` } });
+  res.status(201).json(review);
+});
+
+/** AI reply drafts for one review or every unanswered review (max 10 at a time). */
+growthRouter.post("/reviews/draft", async (req, res) => {
+  const b = biz(req);
+  const { ids } = z.object({ ids: z.array(z.string()).max(10).optional() }).parse(req.body ?? {});
+  const targets = await prisma.googleReview.findMany({
+    where: { businessId: b.id, ...(ids?.length ? { id: { in: ids } } : { replyStatus: "PENDING" }) },
+    orderBy: { createdAt: "desc" },
+    take: 10,
+  });
+  if (!targets.length) return res.json({ drafted: 0 });
+  const replies = await reviewReplies(b, targets.map((r) => ({ author: r.author, rating: r.rating, text: r.text })), langOf(b));
+  await prisma.$transaction(
+    targets.map((r, i) =>
+      prisma.googleReview.update({ where: { id: r.id }, data: { reply: replies[i] || r.reply, replyStatus: r.replyStatus === "REPLIED" ? "REPLIED" : "DRAFTED" } }),
+    ),
+  );
+  res.json({ drafted: targets.length });
+});
+
+growthRouter.put("/reviews/:id", async (req, res) => {
+  const b = biz(req);
+  const r = await prisma.googleReview.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!r) throw notFound("Review");
+  const data = z.object({ reply: z.string().max(4000).optional(), replyStatus: z.enum(["PENDING", "DRAFTED", "REPLIED"]).optional() }).parse(req.body);
+  res.json(
+    await prisma.googleReview.update({
+      where: { id: r.id },
+      data: { ...data, repliedAt: data.replyStatus === "REPLIED" ? new Date() : data.replyStatus ? null : undefined },
+    }),
+  );
+});
+
+growthRouter.delete("/reviews/:id", async (req, res) => {
+  const b = biz(req);
+  const r = await prisma.googleReview.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!r) throw notFound("Review");
+  await prisma.googleReview.delete({ where: { id: r.id } });
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- competitors
+
+growthRouter.get("/competitors", async (req, res) => {
+  const b = biz(req);
+  res.json({ snapshot: await prisma.competitorSnapshot.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }), placesEnabled: placesEnabled(), defaultQuery: `${categoryOf(b)} ${b.city ?? ""}`.trim() });
+});
+
+growthRouter.post("/competitors/analyze", async (req, res) => {
+  const b = biz(req);
+  const { query } = z.object({ query: z.string().trim().min(3).max(120).optional() }).parse(req.body ?? {});
+  const q = query ?? `${categoryOf(b)} ${b.city ?? ""}`.trim();
+  const audit = await prisma.googleAudit.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } });
+  const profile = audit?.profile as { name?: string; rating?: number | null; reviewCount?: number; photoCount?: number } | undefined;
+  const you = { name: profile?.name ?? b.name, rating: profile?.rating ?? null, reviewCount: profile?.reviewCount ?? 0, photoCount: profile?.photoCount ?? 0 };
+
+  const sample = !placesEnabled();
+  const center = b.googleLat != null && b.googleLng != null ? { lat: b.googleLat, lng: b.googleLng } : null;
+  const rows = sample ? sampleCompetitors(categoryOf(b), b.city ?? "your city") : await findCompetitors(q, center, b.googlePlaceId);
+  if (!rows.length) throw new HttpError(404, "No competitors found for this search. Try a different category or city.");
+  const insights = await competitorInsights(b, you, rows, langOf(b));
+  const snapshot = await prisma.competitorSnapshot.create({
+    data: { businessId: b.id, query: q, you: you as object, rows: rows as unknown as object[], insights: insights as object, sample },
+  });
+  res.status(201).json(snapshot);
+});
+
+// ---------------------------------------------------------------- keyword ranks
+
+growthRouter.get("/keywords", async (req, res) => {
+  const b = biz(req);
+  res.json({
+    keywords: await prisma.keywordRank.findMany({ where: { businessId: b.id }, orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }] }),
+    placesEnabled: placesEnabled(),
+    googleConnected: Boolean(b.googlePlaceId),
+  });
+});
+
+growthRouter.post("/keywords/suggest", async (req, res) => {
+  const b = biz(req);
+  const ideas = await keywordIdeas(b, categoryOf(b), b.city ?? "India", 8);
+  for (const k of ideas) {
+    await prisma.keywordRank.upsert({
+      where: { businessId_keyword: { businessId: b.id, keyword: k.keyword } },
+      update: { popularity: k.popularity },
+      create: { businessId: b.id, keyword: k.keyword, popularity: k.popularity },
+    });
+  }
+  res.json({ added: ideas.length });
+});
+
+growthRouter.post("/keywords", async (req, res) => {
+  const b = biz(req);
+  const { keyword } = z.object({ keyword: z.string().trim().toLowerCase().min(3).max(80) }).parse(req.body);
+  const count = await prisma.keywordRank.count({ where: { businessId: b.id } });
+  if (count >= 20) throw new HttpError(400, "You can track up to 20 keywords");
+  res.status(201).json(
+    await prisma.keywordRank.upsert({ where: { businessId_keyword: { businessId: b.id, keyword } }, update: {}, create: { businessId: b.id, keyword, popularity: "MEDIUM" } }),
+  );
+});
+
+growthRouter.delete("/keywords/:id", async (req, res) => {
+  const b = biz(req);
+  const k = await prisma.keywordRank.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!k) throw notFound("Keyword");
+  await prisma.keywordRank.delete({ where: { id: k.id } });
+  res.json({ ok: true });
+});
+
+/** Check where the shop ranks on Google Maps for each tracked keyword (each check is one Google search). */
+growthRouter.post("/keywords/check", async (req, res) => {
+  const b = biz(req);
+  const sample = !placesEnabled();
+  if (!sample && !b.googlePlaceId) throw new HttpError(400, "First find your business in the Google Score tab");
+  const keywords = await prisma.keywordRank.findMany({ where: { businessId: b.id }, take: 10, orderBy: { checkedAt: { sort: "asc", nulls: "first" } } });
+  if (!keywords.length) throw new HttpError(400, "Add keywords first");
+  const center = b.googleLat != null && b.googleLng != null ? { lat: b.googleLat, lng: b.googleLng } : null;
+  for (const k of keywords) {
+    const r = sample ? sampleRank(k.keyword) : await rankForKeyword(k.keyword, center, b.googlePlaceId!);
+    await prisma.keywordRank.update({ where: { id: k.id }, data: { rank: r.rank, topResults: r.top, sample, checkedAt: new Date() } });
+  }
+  res.json({ checked: keywords.length, sample });
+});
+
+// ---------------------------------------------------------------- daily WhatsApp report
+
+growthRouter.get("/report/preview", async (req, res) => {
+  res.json({ text: await buildDailyReport(biz(req)) });
+});
+
+growthRouter.post("/report/send", async (req, res) => {
+  const msg = await sendDailyReport(biz(req), false);
+  if (msg.status === "FAILED") throw new HttpError(502, `Could not send: ${msg.error}`);
+  res.json(msg);
+});

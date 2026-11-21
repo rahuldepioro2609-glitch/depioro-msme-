@@ -10,7 +10,8 @@ import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
-import { placeDetails, placesEnabled, searchPlaces } from "../providers/places.js";
+import { placesEnabled, searchPlaces } from "../providers/places.js";
+import { replyRate, syncGoogle } from "../services/reviews.js";
 import { socialLive } from "../providers/social.js";
 import { aiStatus, chatReply, generatePosts, googleAdvice, reviewReplies, type Lang } from "../services/ai.js";
 import { scoreProfile, type ProfileFacts } from "../services/googleScore.js";
@@ -190,12 +191,13 @@ aiRouter.post("/google/audit", async (req, res) => {
   let facts: ProfileFacts;
   let reviews: { author: string; rating: number; text: string; when?: string }[] = [];
   if (body.placeId) {
-    const details = await placeDetails(body.placeId);
-    facts = { ...details.facts, postsLast30Days };
+    // remember the listing, then pull its details + latest reviews into the inbox
+    const linked = await prisma.business.update({ where: { id: b.id }, data: { googlePlaceId: body.placeId } });
+    const { details } = await syncGoogle(linked);
+    facts = { ...details.facts, postsLast30Days, replyRate: await replyRate(b.id) };
     reviews = details.reviews;
-    await prisma.business.update({ where: { id: b.id }, data: { googlePlaceId: body.placeId } });
   } else {
-    facts = { ...body.manual!, postsLast30Days };
+    facts = { ...body.manual!, postsLast30Days, replyRate: await replyRate(b.id) };
   }
   const language = langOf(b, body.language);
   const { score, breakdown } = scoreProfile(facts);

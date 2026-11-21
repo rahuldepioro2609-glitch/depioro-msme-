@@ -99,6 +99,7 @@ automationsRouter.put("/:type", async (req, res) => {
           channel: z.enum(["WHATSAPP", "CALL"]).optional(),
           callAfter: z.number().int().min(0).max(10).optional(),
           notifyOwner: z.boolean().optional(),
+          hour: z.number().int().min(5).max(22).optional(),
         })
         .optional(),
     })

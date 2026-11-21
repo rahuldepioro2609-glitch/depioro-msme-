@@ -10,6 +10,7 @@ import { aiRouter, UPLOAD_DIR } from "./routes/ai.js";
 import { authRouter } from "./routes/auth.js";
 import { businessRouter } from "./routes/business.js";
 import { customersRouter } from "./routes/customers.js";
+import { growthRouter } from "./routes/growth.js";
 import { invoicesRouter } from "./routes/invoices.js";
 import { automationsRouter, campaignsRouter, messagesRouter, storeRouter } from "./routes/marketing.js";
 import { ordersRouter } from "./routes/orders.js";
@@ -60,6 +61,7 @@ export function createApp() {
   app.use("/api/messages", ...authed, messagesRouter);
   app.use("/api/reports", ...authed, reportsRouter);
   app.use("/api/ai", ...authed, aiRouter);
+  app.use("/api/ai", ...authed, growthRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

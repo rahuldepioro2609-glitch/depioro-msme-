@@ -228,7 +228,7 @@ function AiCard() {
   const { data: google } = useQuery({ queryKey: ["ai-google"], queryFn: () => api<{ latest: { score: number } | null }>("/ai/google") });
   const next = festivals?.[0];
   return (
-    <div className="mt-4 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 via-brand-600 to-violet-600 p-5 text-white">
+    <div className="mt-4 overflow-hidden rounded-2xl bg-night-gradient p-5 text-white">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
         <div className="flex items-center gap-3 lg:w-64">
           <div className="flex size-11 items-center justify-center rounded-xl bg-white/15">

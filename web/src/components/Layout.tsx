@@ -21,6 +21,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { initials } from "../lib/format";
+import { Logo } from "./Logo";
 import { cx } from "./ui";
 
 const NAV = [
@@ -72,7 +73,7 @@ export function Layout() {
           {n.badge === "orders" && newOrders > 0 && (
             <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{newOrders}</span>
           )}
-          {n.badge === "ai" && <span className="rounded-full bg-gradient-to-r from-brand-600 to-violet-600 px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>}
+          {n.badge === "ai" && <span className="rounded-full bg-brand-gradient px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>}
         </NavLink>
       ))}
     </nav>
@@ -80,12 +81,9 @@ export function Layout() {
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-3 pb-5 pt-1">
-        <img src="/favicon.svg" alt="" className="size-9" />
-        <div>
-          <p className="text-lg font-extrabold leading-tight tracking-tight">Depioro</p>
-          <p className="text-[11px] font-medium text-slate-500">Business app for MSMEs</p>
-        </div>
+      <div className="px-3 pb-5 pt-1">
+        <Logo size="md" />
+        <p className="mt-1 text-[11px] font-medium text-slate-500">Business & AI marketing app</p>
       </div>
       {nav}
       <div className="mt-auto space-y-3 pt-6">
@@ -121,7 +119,7 @@ export function Layout() {
         <button onClick={() => setOpen(true)} className="-ml-1 rounded-lg p-1.5 hover:bg-slate-100" aria-label="Menu">
           <Menu className="size-5" />
         </button>
-        <img src="/favicon.svg" alt="" className="size-7" />
+        <Logo size="sm" markOnly />
         <p className="truncate font-bold">{business.name}</p>
       </header>
 

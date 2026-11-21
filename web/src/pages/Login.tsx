@@ -1,4 +1,5 @@
-import { ArrowLeft, BookOpen, FileText, MessageCircle, PhoneCall, Store } from "lucide-react";
+import { ArrowLeft, BookOpen, FileText, MessageCircle, PhoneCall, Sparkles, Store } from "lucide-react";
+import { Logo } from "../components/Logo";
 import { useState } from "react";
 import { post } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -6,6 +7,7 @@ import type { Business, User } from "../lib/types";
 import { Button, Field, Input, errorText } from "../components/ui";
 
 const FEATURES = [
+  { icon: Sparkles, title: "Depioro AI", text: "Google score, AI posts, reviews & competitors" },
   { icon: BookOpen, title: "Digital Khata", text: "Udhaar aur jama ka poora hisaab" },
   { icon: FileText, title: "GST Billing", text: "Professional GST bills in seconds" },
   { icon: Store, title: "Online Dukaan", text: "Apna store link, orders on WhatsApp" },
@@ -53,18 +55,18 @@ export function LoginPage() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
-      <div className="relative hidden overflow-hidden bg-gradient-to-br from-brand-700 via-brand-600 to-violet-600 p-12 text-white lg:flex lg:flex-col">
-        <div className="flex items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-2xl bg-white/15 text-xl font-black">D</div>
-          <span className="text-2xl font-extrabold tracking-tight">Depioro</span>
-        </div>
+      <div className="bg-night-gradient relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col">
+        <Logo size="lg" light />
         <div className="my-auto max-w-md">
-          <h1 className="text-4xl font-extrabold leading-tight">Apna dhanda, ab digital.</h1>
+          <p className="mb-4 inline-flex rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white/80">Business + AI marketing app</p>
+          <h1 className="text-4xl font-extrabold leading-tight">
+            Apna dhanda, ab <span className="text-brand-gradient">digital.</span>
+          </h1>
           <p className="mt-3 text-lg text-white/80">Khata, GST bills, online dukaan aur WhatsApp marketing, sab ek app mein.</p>
           <div className="mt-10 space-y-4">
             {FEATURES.map((f) => (
               <div key={f.title} className="flex items-center gap-4">
-                <div className="flex size-11 items-center justify-center rounded-xl bg-white/15">
+                <div className="flex size-11 items-center justify-center rounded-xl bg-white/10 text-teal-accent">
                   <f.icon className="size-5" />
                 </div>
                 <div>
@@ -80,9 +82,8 @@ export function LoginPage() {
 
       <div className="flex items-center justify-center p-6">
         <div className="w-full max-w-sm">
-          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
-            <img src="/favicon.svg" alt="" className="size-10" />
-            <span className="text-2xl font-extrabold tracking-tight">Depioro</span>
+          <div className="mb-8 lg:hidden">
+            <Logo size="lg" />
           </div>
 
           {step === "phone" ? (

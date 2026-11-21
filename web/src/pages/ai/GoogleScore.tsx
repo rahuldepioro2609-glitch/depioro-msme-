@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Copy, ExternalLink, MapPin, MessageSquareReply, RefreshCw, Search, Star } from "lucide-react";
+import { AlertCircle, CheckCircle2, Copy, ExternalLink, MapPin, MessageSquareReply, RefreshCw, Search, Star, XCircle } from "lucide-react";
+import { ScoreGauge } from "../../components/ScoreGauge";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, Toggle, cx, errorText, useToast } from "../../components/ui";
 import { api, post } from "../../lib/api";
@@ -44,7 +45,7 @@ export function GoogleTab({ status }: { status: AiStatus }) {
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="flex flex-col items-center p-6 text-center">
-          <ScoreRing score={a.score} />
+          <ScoreGauge score={a.score} />
           <Badge color={v.color} className="mt-3">
             {v.label}
           </Badge>
@@ -76,25 +77,36 @@ export function GoogleTab({ status }: { status: AiStatus }) {
         </Card>
 
         <Card className="p-5 lg:col-span-2">
-          <h2 className="mb-3 font-semibold">Score breakdown</h2>
-          <ul className="space-y-3">
-            {a.breakdown.map((b) => (
-              <li key={b.key}>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-1.5 text-slate-700">
-                    {b.points === b.max && <CheckCircle2 className="size-3.5 text-emerald-600" aria-label="complete" />}
-                    {b.label}
-                  </span>
-                  <span className="font-semibold text-slate-700">
-                    {b.points}/{b.max}
-                  </span>
-                </div>
-                <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100" role="meter" aria-valuenow={b.points} aria-valuemax={b.max} aria-label={b.label}>
-                  <div className="h-full rounded-full bg-brand-600" style={{ width: `${(b.points / b.max) * 100}%` }} />
-                </div>
-                {b.points < b.max && <p className="mt-0.5 text-xs text-slate-500">{b.tip}</p>}
-              </li>
-            ))}
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Detailed report</h2>
+            <span className="text-xs text-slate-500">
+              {a.breakdown.filter((b) => b.points === b.max).length}/{a.breakdown.length} checks passed
+            </span>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {a.breakdown.map((b) => {
+              const state = b.points === b.max ? "done" : b.points > 0 ? "partial" : "missing";
+              return (
+                <li key={b.key} className="flex items-start gap-3 py-2.5">
+                  {state === "done" ? (
+                    <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-label="Done" />
+                  ) : state === "partial" ? (
+                    <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-500" aria-label="Partly done" />
+                  ) : (
+                    <XCircle className="mt-0.5 size-5 shrink-0 text-red-500" aria-label="Missing" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="font-medium text-slate-800">{b.label}</span>
+                      <span className="shrink-0 text-xs font-semibold text-slate-500">
+                        {b.points}/{b.max} pts
+                      </span>
+                    </div>
+                    {state !== "done" && <p className="mt-0.5 text-xs text-slate-500">{b.tip}</p>}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </Card>
       </div>
@@ -132,23 +144,6 @@ export function GoogleTab({ status }: { status: AiStatus }) {
 
       <ReplyHelper aiMode={status.mode} />
     </div>
-  );
-}
-
-function ScoreRing({ score }: { score: number }) {
-  const r = 52;
-  const c = 2 * Math.PI * r;
-  return (
-    <svg viewBox="0 0 120 120" className="size-36" role="img" aria-label={`Google profile score ${score} out of 100`}>
-      <circle cx="60" cy="60" r={r} fill="none" stroke="#e2e8f0" strokeWidth="10" />
-      <circle cx="60" cy="60" r={r} fill="none" stroke="#4f46e5" strokeWidth="10" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - score / 100)} transform="rotate(-90 60 60)" />
-      <text x="60" y="58" textAnchor="middle" className="fill-slate-900 text-[30px] font-extrabold">
-        {score}
-      </text>
-      <text x="60" y="78" textAnchor="middle" className="fill-slate-500 text-[11px]">
-        out of 100
-      </text>
-    </svg>
   );
 }
 

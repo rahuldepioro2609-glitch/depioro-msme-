@@ -165,7 +165,7 @@ export interface MessageLog {
 
 export interface AutomationRule {
   id: string;
-  type: "PAYMENT_REMINDER" | "INVOICE_WHATSAPP" | "PAYMENT_RECEIPT" | "ORDER_UPDATES" | "LOW_STOCK_ALERT";
+  type: "PAYMENT_REMINDER" | "INVOICE_WHATSAPP" | "PAYMENT_RECEIPT" | "ORDER_UPDATES" | "LOW_STOCK_ALERT" | "DAILY_REPORT";
   enabled: boolean;
   title: string;
   description: string;
@@ -246,6 +246,63 @@ export interface AiChatMessage {
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+}
+
+export interface ReviewItem {
+  id: string;
+  source: "GOOGLE" | "MANUAL";
+  author: string;
+  rating: number;
+  text: string;
+  reviewedAt: string | null;
+  reviewUrl: string | null;
+  reply: string | null;
+  replyStatus: "PENDING" | "DRAFTED" | "REPLIED";
+  repliedAt: string | null;
+  createdAt: string;
+}
+
+export interface KeywordItem {
+  id: string;
+  keyword: string;
+  popularity: "HIGH" | "MEDIUM" | "LOW";
+  rank: number | null;
+  topResults: string[] | null;
+  sample: boolean;
+  checkedAt: string | null;
+}
+
+export interface CompetitorRowT {
+  placeId: string;
+  name: string;
+  address: string;
+  rating: number | null;
+  reviewCount: number;
+  photoCount: number;
+  distanceKm: number | null;
+  mapsUrl: string | null;
+}
+
+export interface CompetitorSnapshotT {
+  id: string;
+  query: string;
+  you: { name: string; rating: number | null; reviewCount: number; photoCount: number };
+  rows: CompetitorRowT[];
+  insights: { summary: string; strengths: string[]; weaknesses: string[]; actions: { title: string; how: string }[] };
+  sample: boolean;
+  createdAt: string;
+}
+
+export interface AiOverview {
+  google: { score: number; label: string; change: number | null; checkedAt: string; breakdown: ScoreItem[]; profile: GoogleAudit["profile"] } | null;
+  reviews: { total: number; pending: number; avgRating: number | null };
+  keywords: { total: number; top3: number; checked: number };
+  competitors: { count: number; ratingRank: number | null; sample: boolean; checkedAt: string } | null;
+  postsLast30Days: number;
+  nextFestival: Festival | null;
+  dailyReport: { enabled: boolean; hour: number };
+  google_connected: boolean;
+  placesEnabled: boolean;
 }
 
 export interface Meta {

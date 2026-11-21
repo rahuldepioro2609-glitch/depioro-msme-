@@ -3,6 +3,7 @@ import { post } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useMeta } from "../lib/hooks";
 import type { Business } from "../lib/types";
+import { Logo } from "../components/Logo";
 import { Button, Card, Field, Input, Select, errorText } from "../components/ui";
 
 const CATEGORIES = ["Kirana / General Store", "Medical / Pharmacy", "Clothing & Fashion", "Electronics & Mobile", "Hardware & Sanitary", "Restaurant / Food", "Salon & Beauty", "Wholesale / Distributor", "Manufacturing", "Services", "Other"];
@@ -31,7 +32,7 @@ export function OnboardingPage() {
     <div className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-lg p-6 sm:p-8">
         <div className="mb-6 flex items-center gap-3">
-          <img src="/favicon.svg" alt="" className="size-10" />
+          <Logo size="md" markOnly />
           <div>
             <h1 className="text-xl font-bold">Set up your business</h1>
             <p className="text-sm text-slate-500">Bas 1 minute. Ye details aapke bills aur store par dikhengi.</p>

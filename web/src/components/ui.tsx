@@ -16,7 +16,7 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "success" | "whatsapp";
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-brand-600 text-white hover:bg-brand-700 shadow-sm",
+  primary: "bg-ink-900 text-white hover:bg-black shadow-sm",
   secondary: "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 shadow-sm",
   ghost: "text-slate-600 hover:bg-slate-100",
   danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm",
@@ -38,7 +38,7 @@ export function Button({
       {...rest}
       disabled={disabled || loading}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap",
+        "inline-flex items-center justify-center gap-2 rounded-full font-semibold transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap",
         size === "sm" ? "px-3 py-1.5 text-sm" : size === "lg" ? "px-5 py-3 text-base" : "px-4 py-2.5 text-sm",
         VARIANTS[variant],
         className,

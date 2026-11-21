@@ -340,3 +340,91 @@ function mockChat(b: Business, snapshot: string, message: string): ChatAnswer {
     post: null,
   };
 }
+
+// =====================================================================
+// 4. Competitor comparison + keyword ideas
+// =====================================================================
+
+export interface CompetitorFacts {
+  name: string;
+  rating: number | null;
+  reviewCount: number;
+  photoCount: number;
+}
+
+const CompetitorInsights = z.object({
+  summary: z.string().describe("2 sentences comparing the shop with nearby competitors"),
+  strengths: z.array(z.string()).describe("2-4 things the shop does better than competitors, based only on the numbers given"),
+  weaknesses: z.array(z.string()).describe("2-4 things competitors do better, based only on the numbers given"),
+  actions: z.array(z.object({ title: z.string(), how: z.string() })).describe("3-4 concrete steps to beat these competitors on Google Maps"),
+});
+export type CompetitorInsights = z.infer<typeof CompetitorInsights>;
+
+const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+
+export async function competitorInsights(b: Business, you: CompetitorFacts, rows: CompetitorFacts[], language: Lang): Promise<CompetitorInsights> {
+  if (!aiLive()) {
+    const r = avg(rows.map((x) => x.rating ?? 0).filter(Boolean));
+    const rc = Math.round(avg(rows.map((x) => x.reviewCount)));
+    const pc = Math.round(avg(rows.map((x) => x.photoCount)));
+    const strengths: string[] = [];
+    const weaknesses: string[] = [];
+    (you.rating ?? 0) >= r ? strengths.push(`Aapki rating (${you.rating ?? "-"}) area ke average ${r.toFixed(1)} se behtar hai`) : weaknesses.push(`Aapki rating (${you.rating ?? "-"}) area ke average ${r.toFixed(1)} se kam hai`);
+    you.reviewCount >= rc ? strengths.push(`Aapke paas ${you.reviewCount} reviews hain, average ${rc} se zyada`) : weaknesses.push(`Competitors ke paas average ${rc} reviews hain, aapke sirf ${you.reviewCount}`);
+    you.photoCount >= pc ? strengths.push(`Photos achhi sankhya mein hain (${you.photoCount})`) : weaknesses.push(`Competitors average ${pc} photos rakhte hain, aapke ${you.photoCount}`);
+    return {
+      summary: `Aapke paas ${rows.length} competitors mile. ${weaknesses.length > strengths.length ? "Kuch cheezon mein aap peeche hain, par sudhaar aasaan hai." : "Aap kaafi achhi position mein hain, isse banaye rakhein."}`,
+      strengths,
+      weaknesses,
+      actions: [
+        { title: "Har customer se review maangein", how: "Bill ke WhatsApp message ke saath Google review link bhejein." },
+        { title: "Har hafte 3 nayi photos daalein", how: "Naye stock, dukaan aur team ki photos Google profile par upload karein." },
+        { title: "Har review ka reply karein", how: "Depioro AI ke Reviews tab se ek click mein reply likhein." },
+      ],
+    };
+  }
+  return structured(b.id, CompetitorInsights, {
+    system:
+      "You are Depioro AI, a local-SEO coach for small Indian businesses. Compare the shop with nearby competitors on Google Maps using only the numbers given. " +
+      "Be specific and encouraging; never suggest fake reviews or copying competitors' content.",
+    prompt: [businessContext(b), "Your shop:", JSON.stringify(you), "Nearby competitors:", JSON.stringify(rows), LANG_RULE[language]].join("\n"),
+  });
+}
+
+const KeywordIdeas = z.object({
+  keywords: z.array(
+    z.object({
+      keyword: z.string().describe("A search phrase customers type into Google Maps, e.g. 'kirana store near me'"),
+      popularity: z.enum(["HIGH", "MEDIUM", "LOW"]).describe("Your estimate of how often people search this"),
+    }),
+  ),
+});
+export type KeywordIdea = z.infer<typeof KeywordIdeas>["keywords"][number];
+
+export async function keywordIdeas(b: Business, category: string, area: string, count: number): Promise<KeywordIdea[]> {
+  if (!aiLive()) {
+    const c = category.toLowerCase();
+    return [
+      { keyword: `${c} near me`, popularity: "HIGH" as const },
+      { keyword: `best ${c} in ${area}`, popularity: "HIGH" as const },
+      { keyword: `${c} ${area}`, popularity: "MEDIUM" as const },
+      { keyword: `${c} home delivery ${area}`, popularity: "MEDIUM" as const },
+      { keyword: `${c} open now`, popularity: "MEDIUM" as const },
+      { keyword: `cheap ${c} near me`, popularity: "LOW" as const },
+    ]
+      .map((k) => ({ ...k, keyword: k.keyword.toLowerCase() }))
+      .slice(0, count);
+  }
+  const out = await structured(b.id, KeywordIdeas, {
+    system:
+      "You are Depioro AI, a local-SEO expert for India. Suggest the Google Maps search phrases real customers type to find a business like this one. " +
+      "Mostly English or Hinglish as typed on phones, short (2-6 words), include 'near me' and area/city variants, no brand names of other businesses.",
+    prompt: `${businessContext(b)}\nGoogle category: ${category}\nArea: ${area}\nSuggest ${count} keywords, most important first.`,
+    effort: "low",
+  });
+  const seen = new Set<string>();
+  return out.keywords
+    .map((k) => ({ ...k, keyword: k.keyword.trim().toLowerCase().slice(0, 80) }))
+    .filter((k) => k.keyword && !seen.has(k.keyword) && seen.add(k.keyword))
+    .slice(0, count);
+}

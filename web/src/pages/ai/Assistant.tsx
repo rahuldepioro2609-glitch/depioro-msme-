@@ -63,7 +63,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
     <Card className="flex h-[calc(100vh-260px)] min-h-[480px] flex-col">
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
         <div className="flex items-center gap-2">
-          <div className="flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-violet-600 text-white">
+          <div className="flex size-8 items-center justify-center rounded-full bg-brand-gradient text-white">
             <Sparkles className="size-4" />
           </div>
           <div>
