@@ -20,6 +20,7 @@ export function MoreScreen() {
   const toast = useToast();
   const { business, user, logout } = useAuth();
   const items: { icon: string; title: string; sub: string; onPress: () => void }[] = [
+    { icon: "✨", title: "AI posts & festival calendar", sub: "AI writes festival / offer posts", onPress: () => nav.push({ name: "aiPosts" }) },
     { icon: "🛒", title: "Online orders", sub: "Orders from your store link", onPress: () => nav.push({ name: "orders" }) },
     { icon: "📦", title: "Products", sub: "Items, prices, GST and stock", onPress: () => nav.push({ name: "products" }) },
     { icon: "📣", title: "Send offer / campaign", sub: "WhatsApp or voice call to customers", onPress: () => nav.push({ name: "campaign" }) },

@@ -52,6 +52,12 @@ model Business {
   storeTagline      String?
   storeDeliveryNote String?
   brandColor        String   @default("#4f46e5")
+  // Depioro AI marketing
+  googlePlaceId     String?
+  metaPageId        String? // Facebook Page id for auto-posting
+  metaIgUserId      String? // Instagram business account id
+  metaAccessToken   String? // Page access token (never returned by the API)
+  aiLanguage        String   @default("hinglish") // hinglish | hindi | english
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -63,6 +69,9 @@ model Business {
   campaigns   Campaign[]
   messages    MessageLog[]
   automations AutomationRule[]
+  posts       SocialPost[]
+  audits      GoogleAudit[]
+  aiChats     AiChatMessage[]
 }
 
 model Customer {
@@ -316,4 +325,69 @@ model AutomationRule {
   updatedAt  DateTime  @updatedAt
 
   @@unique([businessId, type])
+}
+
+// ---------- Depioro AI marketing ----------
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  FAILED
+}
+
+/// An AI-written social media post (caption + poster design) for Facebook / Instagram / WhatsApp status.
+model SocialPost {
+  id          String     @id @default(cuid())
+  businessId  String
+  business    Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  kind        String // FESTIVAL | OFFER | PRODUCT | GREETING | TIP | OTHER
+  occasion    String? // e.g. "Diwali"
+  language    String     @default("hinglish")
+  caption     String
+  hashtags    String[]   @default([])
+  headline    String // poster headline
+  subtext     String // poster supporting line
+  badge       String? // poster badge, e.g. "FLAT 20% OFF"
+  theme       String     @default("festive")
+  imagePath   String? // rendered poster PNG, served from /uploads
+  channels    String[]   @default([]) // FACEBOOK | INSTAGRAM
+  status      PostStatus @default(DRAFT)
+  scheduledAt DateTime?
+  publishedAt DateTime?
+  results     Json? // per-channel publish results
+  aiGenerated Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([businessId, createdAt])
+}
+
+/// A Google Business Profile health check ("Google score") and the AI's advice.
+model GoogleAudit {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  source     String // PLACES (live Google data) | MANUAL (owner filled the checklist)
+  placeId    String?
+  profile    Json // the facts the score is based on
+  score      Int
+  breakdown  Json // [{ key, label, points, max, tip }]
+  actions    Json // AI action plan [{ title, why, how, impact }]
+  reviews    Json? // recent reviews with AI reply drafts
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
+}
+
+/// Depioro AI assistant chat history.
+model AiChatMessage {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  role       String // user | assistant
+  content    String
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
 }

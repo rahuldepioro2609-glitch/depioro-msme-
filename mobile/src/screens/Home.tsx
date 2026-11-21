@@ -107,6 +107,19 @@ export function HomeScreen() {
             <Action label="Share store" icon="📣" color={C.whatsapp} onPress={shareStore} />
           </View>
 
+          <Pressable onPress={() => nav.setTab("ai")} style={({ pressed }) => [{ marginTop: 16, borderRadius: 18, padding: 16, backgroundColor: C.brand, opacity: pressed ? 0.9 : 1 }]}>
+            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 16 }}>✨ Depioro AI</Text>
+            <Text style={{ color: "#ffffffcc", marginTop: 4, fontSize: 13 }}>Poochhiye: "Is mahine kitni sale hui?" ya "Diwali ka post banao"</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+              <Pressable onPress={() => nav.push({ name: "aiPosts" })} style={{ backgroundColor: "#ffffff26", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}>
+                <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }}>AI posts</Text>
+              </Pressable>
+              <Pressable onPress={() => nav.setTab("ai")} style={{ backgroundColor: "#ffffff26", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}>
+                <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }}>Ask AI</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+
           {data.lowStock.length > 0 && (
             <Card style={{ marginTop: 16, backgroundColor: C.amberSoft, borderColor: "#fde68a" }}>
               <T bold style={{ color: C.amber, marginBottom: 6 }}>

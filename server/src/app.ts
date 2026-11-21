@@ -6,6 +6,7 @@ import { config } from "./config.js";
 import { requireAuth, requireBusiness } from "./lib/auth.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler } from "./lib/http.js";
+import { aiRouter, UPLOAD_DIR } from "./routes/ai.js";
 import { authRouter } from "./routes/auth.js";
 import { businessRouter } from "./routes/business.js";
 import { customersRouter } from "./routes/customers.js";
@@ -19,7 +20,8 @@ import { reportsRouter } from "./routes/reports.js";
 export function createApp() {
   const app = express();
   app.set("trust proxy", 1);
-  app.use(helmet());
+  // posters in /uploads are shown by the web/mobile apps and fetched by Facebook/Instagram
+  app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(
     cors({
       origin: (origin, cb) => {
@@ -31,8 +33,9 @@ export function createApp() {
       },
     }),
   );
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "6mb" })); // poster images are uploaded as data URLs
   if (!config.isProd) app.use(morgan("dev"));
+  app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "7d", fallthrough: false }));
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, name: "depioro-api" });
@@ -56,6 +59,7 @@ export function createApp() {
   app.use("/api/automations", ...authed, automationsRouter);
   app.use("/api/messages", ...authed, messagesRouter);
   app.use("/api/reports", ...authed, reportsRouter);
+  app.use("/api/ai", ...authed, aiRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

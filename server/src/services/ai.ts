@@ -1,0 +1,342 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import type { Business } from "@prisma/client";
+import * as z from "zod/v4";
+import { aiLive, config } from "../config.js";
+import { HttpError } from "../lib/http.js";
+import { links } from "./templates.js";
+
+/**
+ * Depioro AI: all Claude calls live here.
+ * - Claude (claude-opus-5-5) with structured outputs when ANTHROPIC_API_KEY is set
+ * - built-in templates otherwise ("test mode"), so every screen works without a key
+ */
+
+export type Lang = "hinglish" | "hindi" | "english";
+const LANG_RULE: Record<Lang, string> = {
+  hinglish: "Write in Hinglish: conversational Hindi in Roman script mixed with simple English, the way Indian shop owners text customers.",
+  hindi: "Write in simple Hindi using Devanagari script. Keep brand names and prices as they are.",
+  english: "Write in simple Indian English.",
+};
+
+let client: Anthropic | null = null;
+const getClient = () => (client ??= new Anthropic());
+
+export const aiStatus = () => ({ mode: aiLive() ? "claude" : "mock", model: config.ai.model });
+
+// ---------- cost guard: simple per-business hourly limit ----------
+const usage = new Map<string, number[]>();
+function checkQuota(businessId: string) {
+  const hourAgo = Date.now() - 3600_000;
+  const calls = (usage.get(businessId) ?? []).filter((t) => t > hourAgo);
+  if (calls.length >= config.ai.maxCallsPerHour) throw new HttpError(429, "AI limit reached for this hour. Please try again later.");
+  calls.push(Date.now());
+  usage.set(businessId, calls);
+}
+
+const businessContext = (b: Business) =>
+  [
+    `Business: ${b.name}`,
+    b.category ? `Type: ${b.category}` : null,
+    b.city ? `City: ${b.city}` : null,
+    `Phone/WhatsApp: ${b.phone}`,
+    `Online store: ${links.store(b)}`,
+    b.storeTagline ? `Tagline: ${b.storeTagline}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+/** One structured Claude call. Refusals and truncation become friendly errors. */
+async function structured<S extends z.ZodType>(
+  businessId: string,
+  schema: S,
+  opts: { system: string; prompt: string; effort?: "low" | "medium" | "high"; history?: Anthropic.Beta.BetaMessageParam[] },
+): Promise<z.infer<S>> {
+  checkQuota(businessId);
+  try {
+    const res = await getClient().beta.messages.parse({
+      model: config.ai.model,
+      max_tokens: 16000,
+      // if a safety classifier declines, the API retries on a suitable fallback model in the same call
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: opts.effort ?? "medium", format: betaZodOutputFormat(schema) },
+      system: opts.system,
+      messages: [...(opts.history ?? []), { role: "user", content: opts.prompt }],
+    });
+    if (res.stop_reason === "refusal") throw new HttpError(422, "Depioro AI couldn't help with this request. Please rephrase it.");
+    if (res.stop_reason === "max_tokens") throw new HttpError(502, "Depioro AI's answer was too long. Please ask for less at once.");
+    if (!res.parsed_output) throw new HttpError(502, "Depioro AI gave an unexpected answer. Please try again.");
+    return res.parsed_output as z.infer<S>;
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    if (err instanceof Anthropic.AuthenticationError) throw new HttpError(503, "AI key is invalid. Check ANTHROPIC_API_KEY in server/.env");
+    if (err instanceof Anthropic.RateLimitError) throw new HttpError(429, "AI is busy right now. Please try again in a minute.");
+    if (err instanceof Anthropic.APIConnectionError) throw new HttpError(503, "Could not reach the AI service. Check the internet connection.");
+    if (err instanceof Anthropic.APIError) {
+      console.error("[ai]", err.status, err.message);
+      throw new HttpError(502, "Depioro AI had a problem. Please try again.");
+    }
+    throw err;
+  }
+}
+
+// =====================================================================
+// 1. Social posts (caption + poster text)
+// =====================================================================
+
+const THEMES = ["festive", "royal", "fresh", "night"] as const;
+
+const PostIdea = z.object({
+  caption: z.string().describe("Facebook/Instagram caption, 3-6 short lines with a few emojis and a clear call to action"),
+  hashtags: z.array(z.string()).describe("5-8 hashtags including the # sign, mix of local and festival tags"),
+  headline: z.string().describe("Poster headline, max 40 characters"),
+  subtext: z.string().describe("Poster supporting line, max 90 characters"),
+  badge: z.string().describe("Short offer badge in capitals, max 18 characters, e.g. FLAT 20% OFF. Empty string if not an offer"),
+  theme: z.enum(THEMES).describe("Poster colour theme: festive (orange-red), royal (indigo-violet), fresh (green), night (dark)"),
+});
+const PostIdeas = z.object({ ideas: z.array(PostIdea) });
+export type PostIdea = z.infer<typeof PostIdea>;
+
+export interface PostRequest {
+  kind: "FESTIVAL" | "OFFER" | "PRODUCT" | "GREETING" | "TIP" | "OTHER";
+  occasion?: string | null;
+  topic?: string | null;
+  products?: { name: string; price: number; mrp: number | null }[];
+  language: Lang;
+  count: number;
+}
+
+const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+
+export async function generatePosts(b: Business, req: PostRequest): Promise<PostIdea[]> {
+  if (!aiLive()) return mockPosts(b, req);
+  const productLines = req.products?.length
+    ? "Products to feature:\n" + req.products.map((p) => `- ${p.name}: ${rs(p.price)}${p.mrp && p.mrp > p.price ? ` (MRP ${rs(p.mrp)})` : ""}`).join("\n")
+    : "";
+  const out = await structured(b.id, PostIdeas, {
+    system:
+      "You are Depioro AI, a social media marketer for small Indian local businesses (kirana, retail, salons, restaurants, services). " +
+      "You write warm, honest, festive posts that bring customers to the shop. Never invent discounts, prices or claims the owner did not give; " +
+      "if no offer is given, write a greeting or general invitation instead and leave the badge empty. Keep posts respectful of all communities.",
+    prompt: [
+      businessContext(b),
+      `Post type: ${req.kind}`,
+      req.occasion ? `Occasion: ${req.occasion}` : null,
+      req.topic ? `Owner's note: ${req.topic}` : null,
+      productLines || null,
+      LANG_RULE[req.language],
+      `Write ${req.count} different post options. Each caption should end with how to order: WhatsApp ${b.phone} or the online store link.`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  });
+  return out.ideas.slice(0, req.count).map(cleanIdea);
+}
+
+function cleanIdea(i: PostIdea): PostIdea {
+  return {
+    ...i,
+    headline: i.headline.slice(0, 50),
+    subtext: i.subtext.slice(0, 110),
+    badge: i.badge.slice(0, 22),
+    hashtags: i.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`).replace(/\s+/g, "")).slice(0, 10),
+  };
+}
+
+function mockPosts(b: Business, req: PostRequest): PostIdea[] {
+  const occ = req.occasion ?? (req.kind === "OFFER" ? "Special Offer" : req.kind === "PRODUCT" ? "New Arrival" : "Aaj ka din");
+  const store = links.store(b);
+  const tag = `#${b.name.replace(/[^A-Za-z0-9]/g, "")}`;
+  const product = req.products?.[0];
+  const offer = req.topic?.match(/\d+\s?%/)?.[0];
+  const hindi = req.language === "hindi";
+  const english = req.language === "english";
+  const ideas: PostIdea[] = [
+    {
+      caption: hindi
+        ? `✨ ${occ} की हार्दिक शुभकामनाएं! ✨\n${b.name} की तरफ़ से आपको और आपके परिवार को ढेर सारी खुशियां।\n🛍️ ऑर्डर करें: ${store}\n📞 WhatsApp: ${b.phone}`
+        : english
+          ? `✨ Happy ${occ}! ✨\nWarm wishes from all of us at ${b.name}.\n🛍️ Order online: ${store}\n📞 WhatsApp: ${b.phone}`
+          : `✨ ${occ} ki dher saari shubhkamnayein! ✨\n${b.name} ki taraf se aapko aur aapke parivaar ko khushiyon bhara tyohaar.\n🛍️ Ghar baithe order karein: ${store}\n📞 WhatsApp: ${b.phone}`,
+      hashtags: [tag, `#${occ.replace(/[^A-Za-z]/g, "")}`, "#ShopLocal", "#VocalForLocal", "#India"],
+      headline: hindi ? `${occ} की शुभकामनाएं` : `Happy ${occ}`,
+      subtext: english ? `Warm wishes from ${b.name}` : `${b.name} ki taraf se shubhkamnayein`,
+      badge: "",
+      theme: "festive",
+    },
+    {
+      caption: product
+        ? `🆕 ${product.name} ab sirf ${rs(product.price)} mein${product.mrp && product.mrp > product.price ? ` (MRP ${rs(product.mrp)})` : ""}!\nStock limited hai, aaj hi mangwayein.\n🛒 ${store}\n📞 ${b.phone}`
+        : `🎉 ${occ} special!\n${b.name} par aaiye aur dekhiye hamare naye products.${offer ? ` Sabhi products par ${offer} chhoot!` : ""}\n🛒 Order: ${store}\n📞 ${b.phone}`,
+      hashtags: [tag, "#Offer", "#Sale", "#ShopLocal", `#${(b.city ?? "India").replace(/\s/g, "")}`],
+      headline: product ? product.name.slice(0, 40) : `${occ} Special`,
+      subtext: product ? `Sirf ${rs(product.price)} mein. Aaj hi order karein!` : "Naye products, best daam. Aaj hi visit karein!",
+      badge: offer ? `FLAT ${offer.replace(/\s/g, "")} OFF` : product?.mrp && product.mrp > product.price ? `SAVE ${rs(product.mrp - product.price)}` : "",
+      theme: "royal",
+    },
+    {
+      caption: `🙏 Namaste!\n${b.name} mein aapka swagat hai. Quality saaman, sahi daam aur ghar tak delivery.\n📲 WhatsApp karein: ${b.phone}\n🛍️ ${store}`,
+      hashtags: [tag, "#LocalBusiness", "#HomeDelivery", "#ShopLocal", "#Trust"],
+      headline: "Aapki apni dukaan",
+      subtext: "Quality saaman · Sahi daam · Ghar tak delivery",
+      badge: "",
+      theme: "fresh",
+    },
+  ];
+  return ideas.slice(0, req.count);
+}
+
+// =====================================================================
+// 2. Google profile advice + review replies
+// =====================================================================
+
+const ActionPlan = z.object({
+  summary: z.string().describe("2-3 sentence plain-language verdict on the profile for the owner"),
+  actions: z.array(
+    z.object({
+      title: z.string().describe("Short action, e.g. 'Upload 10 new shop photos'"),
+      why: z.string().describe("One sentence on why it brings more customers"),
+      how: z.string().describe("Concrete steps the owner can do from their phone today"),
+      impact: z.enum(["HIGH", "MEDIUM", "LOW"]),
+    }),
+  ),
+});
+export type ActionPlan = z.infer<typeof ActionPlan>;
+
+export interface ScoreItem {
+  key: string;
+  label: string;
+  points: number;
+  max: number;
+  tip: string;
+}
+
+export async function googleAdvice(b: Business, profile: Record<string, unknown>, breakdown: ScoreItem[], language: Lang): Promise<ActionPlan> {
+  const weak = breakdown.filter((x) => x.points < x.max).sort((a, b2) => b2.max - b2.points - (a.max - a.points));
+  if (!aiLive()) {
+    return {
+      summary: `Aapka Google profile ${breakdown.reduce((s, x) => s + x.points, 0)}/100 par hai. Neeche diye kaam karne se Google Maps par aapki dukaan zyada logon ko dikhegi.`,
+      actions: weak.slice(0, 5).map((x) => ({
+        title: x.tip,
+        why: `${x.label} se Google aapki dukaan ko upar dikhata hai (abhi ${x.points}/${x.max}).`,
+        how: "Google Maps app → Aapka business profile → Edit profile mein ye update karein.",
+        impact: x.max - x.points >= 10 ? "HIGH" : x.max - x.points >= 5 ? "MEDIUM" : "LOW",
+      })),
+    };
+  }
+  return structured(b.id, ActionPlan, {
+    system:
+      "You are Depioro AI, a local-SEO coach for small Indian businesses on Google Maps (Google Business Profile). " +
+      "Give practical, honest advice a non-technical shop owner can follow on a phone. Never suggest fake reviews, review gating, or keyword stuffing.",
+    prompt: [
+      businessContext(b),
+      "Profile facts (JSON):",
+      JSON.stringify(profile),
+      "Score breakdown (JSON):",
+      JSON.stringify(breakdown),
+      LANG_RULE[language],
+      "Write a short summary and 4-6 prioritised actions, biggest score gain first.",
+    ].join("\n"),
+  });
+}
+
+const Replies = z.object({ replies: z.array(z.object({ index: z.number().int(), reply: z.string() })) });
+
+export async function reviewReplies(b: Business, reviews: { author: string; rating: number; text: string }[], language: Lang) {
+  if (!reviews.length) return [];
+  if (!aiLive()) {
+    return reviews.map((r) =>
+      r.rating >= 4
+        ? `Bahut bahut dhanyavaad ${r.author} ji! 🙏 Aapka vishwas hi hamari taakat hai. Phir se ${b.name} aaiyega!`
+        : `${r.author} ji, aapke feedback ke liye dhanyavaad. Hamein afsos hai ki anubhav accha nahi raha. Kripya ${b.phone} par baat karein, hum zaroor theek karenge. 🙏`,
+    );
+  }
+  const out = await structured(b.id, Replies, {
+    system:
+      "You are Depioro AI. Write short, polite public replies from a small Indian business owner to Google reviews. " +
+      "Thank happy customers by name; for unhappy ones apologise, don't argue, and invite them to call. 1-3 sentences each, no hashtags.",
+    prompt: [
+      businessContext(b),
+      LANG_RULE[language],
+      "Reviews:",
+      ...reviews.map((r, i) => `[${i}] ${r.author} (${r.rating}★): ${r.text || "(no text)"}`),
+      "Return one reply per review using the same index.",
+    ].join("\n"),
+    effort: "low",
+  });
+  return reviews.map((_, i) => out.replies.find((r) => r.index === i)?.reply ?? "");
+}
+
+// =====================================================================
+// 3. Depioro AI assistant chat (answers from a snapshot of the business data)
+// =====================================================================
+
+const ChatAnswer = z.object({
+  reply: z.string().describe("Answer to the owner, short and practical. Use ₹ amounts and names from the data. Plain text with line breaks, no markdown tables."),
+  campaign: z
+    .object({
+      name: z.string(),
+      message: z.string().describe("WhatsApp message; may use {name}, {business}, {balance}, {store} placeholders"),
+      audience: z.enum(["ALL", "DUE"]),
+    })
+    .nullable()
+    .describe("Only when the owner asks to send/write a WhatsApp campaign or offer message; otherwise null"),
+  post: z
+    .object({ occasion: z.string(), kind: z.enum(["FESTIVAL", "OFFER", "PRODUCT", "GREETING"]) })
+    .nullable()
+    .describe("Only when the owner asks for a social media post or poster; otherwise null"),
+});
+export type ChatAnswer = z.infer<typeof ChatAnswer>;
+
+export async function chatReply(
+  b: Business,
+  snapshot: string,
+  history: { role: "user" | "assistant"; content: string }[],
+  message: string,
+  language: Lang,
+): Promise<ChatAnswer> {
+  if (!aiLive()) return mockChat(b, snapshot, message);
+  return structured(b.id, ChatAnswer, {
+    system:
+      "You are Depioro AI, the business assistant inside the Depioro app for a small Indian business owner. " +
+      "You answer questions about their sales, dues (udhaar), customers, stock, orders and marketing using ONLY the data snapshot given in the latest message; " +
+      "if the data doesn't contain the answer, say so and suggest where in the app to look. Give practical marketing ideas for Indian local businesses. " +
+      "You cannot send messages or change data yourself: when the owner wants a WhatsApp campaign, draft it in `campaign` and tell them to review and send it; " +
+      `when they want a social post, fill \`post\`. ${LANG_RULE[language]}`,
+    history: history.map((h) => ({ role: h.role, content: h.content })),
+    prompt: `Business data snapshot (as of now):\n${snapshot}\n\nOwner's message: ${message}`,
+    effort: "medium",
+  });
+}
+
+function mockChat(b: Business, snapshot: string, message: string): ChatAnswer {
+  const m = message.toLowerCase();
+  const line = (label: string) => snapshot.split("\n").find((l) => l.startsWith(label)) ?? "";
+  if (/(campaign|offer|message|bhej|whatsapp)/.test(m)) {
+    return {
+      reply: "Maine aapke customers ke liye ek WhatsApp offer message likha hai. Neeche 'Create campaign' dabakar check karein aur bhejein.",
+      campaign: {
+        name: "AI offer",
+        message: `Namaste {name} ji 🙏\n${b.name} mein is hafte special offer! Naye products aur best daam.\nOrder karein: {store}`,
+        audience: "ALL",
+      },
+      post: null,
+    };
+  }
+  if (/(post|poster|instagram|facebook)/.test(m)) {
+    return { reply: "Ye raha post ka idea. 'Create post' dabakar AI Studio mein poster aur caption banayein.", campaign: null, post: { occasion: "Weekend Sale", kind: "OFFER" } };
+  }
+  if (/(udhaar|due|baaki|pending|lena)/.test(m)) {
+    return { reply: `${line("Total to collect")}\n${line("Top dues")}\n\nTip: Automation page par 'Automatic payment reminders' on kar dein.`, campaign: null, post: null };
+  }
+  if (/(sale|sales|bikri|kamai|revenue)/.test(m)) {
+    return { reply: `${line("Sales today")}\n${line("Sales last 30 days")}\n${line("Top products (30 days)")}`, campaign: null, post: null };
+  }
+  return {
+    reply:
+      "Main Depioro AI hoon (abhi test mode mein). Aap mujhse pooch sakte hain:\n• Is mahine kitni sale hui?\n• Kis ka udhaar baaki hai?\n• Customers ke liye offer message likho\n• Diwali ka post banao\n\nAsli AI jawab ke liye server/.env mein ANTHROPIC_API_KEY daalein.",
+    campaign: null,
+    post: null,
+  };
+}

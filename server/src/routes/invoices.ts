@@ -6,6 +6,7 @@ import { biz } from "../lib/auth.js";
 import { calcInvoice, GST_RATES } from "../lib/gst.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional, optionalPhone, paise } from "../lib/validate.js";
 import { waLink } from "../providers/whatsapp.js";
 import { onInvoiceCreated, onPaymentReceived, onStockChanged } from "../services/automation.js";
@@ -186,7 +187,7 @@ invoicesRouter.get("/:id", async (req, res) => {
   const b = biz(req);
   const inv = await findInvoice(b.id, param(req, "id"));
   const text = invoiceText(b, inv);
-  res.json({ invoice: inv, business: b, shareLink: links.invoice(inv), waLink: inv.customerPhone ? waLink(inv.customerPhone, text) : null, shareText: text });
+  res.json({ invoice: inv, business: publicBusiness(b), shareLink: links.invoice(inv), waLink: inv.customerPhone ? waLink(inv.customerPhone, text) : null, shareText: text });
 });
 
 invoicesRouter.post("/:id/payments", async (req, res) => {

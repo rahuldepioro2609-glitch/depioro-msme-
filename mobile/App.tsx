@@ -2,6 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthProvider, NavProvider, useAuth, useNav, type Route, type Tab } from "./src/context";
+import { AiChatScreen, AiPostsScreen } from "./src/screens/Ai";
 import { LoginScreen, OnboardingScreen } from "./src/screens/Auth";
 import { BillScreen, BillsScreen, NewBillScreen } from "./src/screens/Bills";
 import { HomeScreen } from "./src/screens/Home";
@@ -13,6 +14,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "home", label: "Home", icon: "🏠" },
   { key: "khata", label: "Khata", icon: "📒" },
   { key: "bills", label: "Bills", icon: "🧾" },
+  { key: "ai", label: "AI", icon: "✨" },
   { key: "more", label: "More", icon: "☰" },
 ];
 
@@ -24,6 +26,8 @@ const TITLES: Record<Route["name"], string> = {
   automation: "Automation",
   campaign: "Campaign",
   products: "Products",
+  aiChat: "Depioro AI",
+  aiPosts: "AI posts",
 };
 
 function renderRoute(r: Route) {
@@ -42,6 +46,10 @@ function renderRoute(r: Route) {
       return <CampaignScreen />;
     case "products":
       return <ProductsScreen />;
+    case "aiChat":
+      return <AiChatScreen />;
+    case "aiPosts":
+      return <AiPostsScreen occasion={r.occasion} />;
   }
 }
 
@@ -70,6 +78,8 @@ function Shell() {
           <KhataScreen />
         ) : tab === "bills" ? (
           <BillsScreen />
+        ) : tab === "ai" ? (
+          <AiChatScreen />
         ) : (
           <MoreScreen />
         )}

@@ -4,6 +4,7 @@ import { config } from "./config.js";
 import { prisma } from "./db.js";
 import { providers } from "./services/notify.js";
 import { runScheduledAutomations } from "./services/automation.js";
+import { publishDuePosts } from "./services/posts.js";
 
 const app = createApp();
 
@@ -18,7 +19,8 @@ cron.schedule(config.automationCron, async () => {
   running = true;
   try {
     const result = await runScheduledAutomations();
-    console.log("[scheduler]", JSON.stringify(result));
+    const posts = await publishDuePosts();
+    console.log("[scheduler]", JSON.stringify({ ...result, socialPosts: posts }));
   } catch (err) {
     console.error("[scheduler] failed", err);
   } finally {

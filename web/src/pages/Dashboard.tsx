@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, BellRing, BookOpen, FilePlus2, MessageCircle, Share2, ShoppingBag } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, BellRing, BookOpen, FilePlus2, MessageCircle, Share2, ShoppingBag, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { SalesChart } from "../components/SalesChart";
 import { Badge, Button, Card, PageHeader, Spinner, StatCard, errorText, useToast } from "../components/ui";
 import { api, post } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { rupees, timeAgo } from "../lib/format";
-import type { Customer, Invoice, LedgerEntry } from "../lib/types";
+import type { Customer, Festival, Invoice, LedgerEntry } from "../lib/types";
 
 interface Dashboard {
   toCollect: number;
@@ -108,6 +108,8 @@ export function DashboardPage() {
           </div>
         </a>
       </div>
+
+      <AiCard />
 
       <div className="mt-6 grid gap-4 lg:grid-cols-5">
         <Card className="p-5 lg:col-span-3">
@@ -218,6 +220,44 @@ export function DashboardPage() {
         </div>
       </div>
     </>
+  );
+}
+
+function AiCard() {
+  const { data: festivals } = useQuery({ queryKey: ["ai-festivals"], queryFn: () => api<Festival[]>("/ai/festivals"), staleTime: 3600_000 });
+  const { data: google } = useQuery({ queryKey: ["ai-google"], queryFn: () => api<{ latest: { score: number } | null }>("/ai/google") });
+  const next = festivals?.[0];
+  return (
+    <div className="mt-4 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 via-brand-600 to-violet-600 p-5 text-white">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <div className="flex items-center gap-3 lg:w-64">
+          <div className="flex size-11 items-center justify-center rounded-xl bg-white/15">
+            <Sparkles className="size-5" />
+          </div>
+          <div>
+            <p className="font-bold">Depioro AI</p>
+            <p className="text-xs text-white/75">Aapka AI marketing assistant</p>
+          </div>
+        </div>
+        <div className="grid flex-1 gap-3 sm:grid-cols-3">
+          <Link to={next ? `/ai?tab=posts&occasion=${encodeURIComponent(next.name)}&kind=FESTIVAL` : "/ai?tab=posts"} className="rounded-xl bg-white/10 p-3 transition hover:bg-white/20">
+            <p className="text-xs text-white/70">Next festival</p>
+            <p className="font-semibold">{next ? `${next.name} · ${next.daysLeft === 0 ? "today" : `${next.daysLeft} days`}` : "Plan posts"}</p>
+            <p className="mt-1 text-xs text-white/80">Create posts with AI →</p>
+          </Link>
+          <Link to="/ai?tab=google" className="rounded-xl bg-white/10 p-3 transition hover:bg-white/20">
+            <p className="text-xs text-white/70">Google profile score</p>
+            <p className="font-semibold">{google?.latest ? `${google.latest.score}/100` : "Not checked yet"}</p>
+            <p className="mt-1 text-xs text-white/80">{google?.latest ? "See how to improve →" : "Check now →"}</p>
+          </Link>
+          <Link to="/ai" className="rounded-xl bg-white/10 p-3 transition hover:bg-white/20">
+            <p className="text-xs text-white/70">Ask anything</p>
+            <p className="font-semibold">"Is mahine kitni sale hui?"</p>
+            <p className="mt-1 text-xs text-white/80">Open AI assistant →</p>
+          </Link>
+        </div>
+      </div>
+    </div>
   );
 }
 

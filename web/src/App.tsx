@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
+import { AiPage } from "./pages/ai/AiPage";
 import { AutomationPage } from "./pages/Automation";
 import { CustomerDetailPage } from "./pages/CustomerDetail";
 import { DashboardPage } from "./pages/Dashboard";
@@ -65,6 +66,7 @@ export function App() {
         <Route path="automation" element={<AutomationPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="ai" element={<AiPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

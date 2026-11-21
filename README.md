@@ -12,6 +12,10 @@ Depioro is one app for small Indian businesses (kirana, wholesale, retail, servi
 | **Marketing** | WhatsApp / voice broadcast campaigns (all, customers with dues, by tag), festival templates, scheduling, offer poster maker |
 | **GST reports** | Monthly rate-wise summary, B2B vs B2C split, CSV export for GSTR-1 |
 | **UPI pay page** | `/p/<id>` shows the amount due, a UPI QR and a "Pay with UPI app" button |
+| **Depioro AI: assistant** | Ask in Hinglish/Hindi/English ("is mahine kitni sale hui?", "kis ka udhaar baaki hai?"); answers from the shop's own data and drafts WhatsApp campaigns and posts |
+| **Depioro AI: posts & festival calendar** | Upcoming Indian festivals; AI writes 3 post options (caption, hashtags, poster text) and Depioro renders 1080×1080 posters; save to a library |
+| **Depioro AI: Facebook + Instagram** | Post now or schedule posts to a Facebook Page and Instagram business account |
+| **Depioro AI: Google profile score** | 100-point health score for the Google Maps listing (live via Places API or a checklist), AI action plan, AI replies to reviews, score history |
 
 ## Project layout
 
@@ -89,6 +93,17 @@ Calls read the reminder in Hindi (Amazon Polly "Aditi" voice) twice. For Indian 
 
 **Compliance (India):** commercial SMS needs DLT registration, promotional calls/messages must respect TRAI DND rules, and customers should have opted in to marketing messages. Reminder calls only run from 9 AM to 8 PM IST.
 
+## Depioro AI (Claude)
+
+Depioro AI uses Anthropic's Claude (`claude-opus-5-5` by default) through the official `@anthropic-ai/sdk`, with structured outputs so every answer comes back as validated JSON. Server-side refusal fallback is enabled (`fallbacks: "default"`): if a safety classifier declines a request, the API retries it on a suitable fallback model within the same call.
+
+- **Turn it on:** create an API key at console.anthropic.com and set `ANTHROPIC_API_KEY=` in `server/.env`, then restart the API. Without a key everything still works in **test mode** with built-in templates.
+- **Cost control:** each business is limited to `AI_MAX_CALLS_PER_HOUR` AI calls (default 60). `AI_MODEL` switches the model.
+- **Honest marketing:** prompts tell the AI never to invent discounts or prices, and never to suggest fake reviews.
+- **Google live data:** set `GOOGLE_PLACES_API_KEY` (Google Cloud, "Places API (New)") to search the listing and pull rating, reviews, photos and hours automatically.
+- **Facebook / Instagram:** set `SOCIAL_PROVIDER=meta` and a public `PUBLIC_API_URL` (Instagram downloads the poster from it); each business enters its Page ID, Instagram account ID and Page access token in Depioro AI → AI Settings. The token is stored on the server and never sent back to the app.
+- Festival dates for 2026–27 follow common Hindu calendars; Eid dates depend on moon sighting and are marked approximate. Update `server/src/lib/festivals.ts` each year.
+
 ## How the automation works
 
 - A scheduler (`AUTOMATION_CRON`, default every 15 min) sends scheduled campaigns and runs the **payment reminder** rule between 9 AM and 8 PM IST.
@@ -118,3 +133,4 @@ All routes are under `/api`. Logged-in routes need `Authorization: Bearer <token
 | Automation | `GET /automations`, `PUT /automations/:type`, `POST /automations/PAYMENT_REMINDER/run`, `GET /messages` |
 | Reports | `GET /reports/dashboard`, `GET /reports/gst?month=YYYY-MM` |
 | Public | `GET /public/store/:slug`, `POST /public/store/:slug/orders`, `GET /public/invoices/:id`, `GET /public/pay/:id` |
+| Depioro AI | `GET /ai/status`, `GET /ai/festivals`, `POST /ai/posts/generate`, `GET/POST /ai/posts`, `PUT/DELETE /ai/posts/:id`, `POST /ai/posts/:id/image`, `POST /ai/posts/:id/publish`, `PUT /ai/social`, `GET /ai/google`, `POST /ai/google/search`, `POST /ai/google/audit`, `POST /ai/google/replies`, `GET/POST/DELETE /ai/chat` |

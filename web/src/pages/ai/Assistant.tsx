@@ -1,0 +1,162 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Megaphone, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Button, Card, Spinner, cx, errorText, useToast } from "../../components/ui";
+import { api, del, post } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import type { AiChatMessage, AiStatus } from "../../lib/types";
+
+const SUGGESTIONS = ["Is mahine kitni sale hui?", "Kis ka udhaar sabse zyada baaki hai?", "Sabse zyada kya bik raha hai?", "Customers ke liye weekend offer message likho", "Agle festival ke liye kya post karun?", "Google par zyada customers kaise aayein?"];
+
+interface ChatResult {
+  message: AiChatMessage;
+  campaign: { name: string; message: string; audience: "ALL" | "DUE" } | null;
+  post: { occasion: string; kind: string } | null;
+}
+
+export function AssistantTab({ status }: { status: AiStatus }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { data: history, isLoading } = useQuery({ queryKey: ["ai-chat"], queryFn: () => api<AiChatMessage[]>("/ai/chat") });
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
+  const [actions, setActions] = useState<Record<string, Pick<ChatResult, "campaign" | "post">>>({});
+  const bottom = useRef<HTMLDivElement>(null);
+
+  const send = useMutation({
+    mutationFn: (message: string) => post<ChatResult>("/ai/chat", { message }),
+    onMutate: (m) => setPending(m),
+    onSuccess: (r) => {
+      if (r.campaign || r.post) setActions((a) => ({ ...a, [r.message.id]: { campaign: r.campaign, post: r.post } }));
+      qc.invalidateQueries({ queryKey: ["ai-chat"] });
+    },
+    onError: (e) => toast(errorText(e), "error"),
+    onSettled: () => setPending(null),
+  });
+  const clear = useMutation({ mutationFn: () => del("/ai/chat"), onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-chat"] }) });
+  const createCampaign = useMutation({
+    mutationFn: (c: NonNullable<ChatResult["campaign"]>) => post("/campaigns", { ...c, channel: "WHATSAPP" }),
+    onSuccess: () => {
+      toast("Campaign saved as draft. Review and send it in Marketing.");
+      navigate("/marketing");
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+
+  useEffect(() => {
+    // newer browsers return a Promise from scrollIntoView, so don't return it from the effect
+    void bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [history, pending]);
+
+  const submit = (m: string) => {
+    const msg = m.trim();
+    if (!msg || send.isPending) return;
+    setText("");
+    send.mutate(msg);
+  };
+
+  const messages = history ?? [];
+  return (
+    <Card className="flex h-[calc(100vh-260px)] min-h-[480px] flex-col">
+      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <div className="flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-violet-600 text-white">
+            <Sparkles className="size-4" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold">Depioro AI</p>
+            <p className="text-[11px] text-slate-500">Aapke dhande ka data dekh kar jawab deta hai</p>
+          </div>
+        </div>
+        {messages.length > 0 && (
+          <button onClick={() => confirm("Clear the chat?") && clear.mutate()} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Clear chat">
+            <Trash2 className="size-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        {isLoading ? (
+          <Spinner />
+        ) : messages.length === 0 && !pending ? (
+          <div className="flex h-full flex-col items-center justify-center text-center">
+            <Sparkles className="size-10 text-brand-500" />
+            <p className="mt-2 font-semibold">Namaste{user?.name ? ` ${user.name.split(" ")[0]}` : ""}! Main Depioro AI hoon.</p>
+            <p className="mt-1 max-w-sm text-sm text-slate-500">Sale, udhaar, stock ya marketing ke baare mein kuch bhi poochhiye.</p>
+            {status.mode === "mock" && <p className="mt-2 text-xs text-amber-700">Test mode: add ANTHROPIC_API_KEY on the server for real AI answers.</p>}
+          </div>
+        ) : (
+          messages.map((m) => (
+            <div key={m.id} className={cx("flex", m.role === "user" ? "justify-end" : "justify-start")}>
+              <div className={cx("max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm", m.role === "user" ? "rounded-br-md bg-brand-600 text-white" : "rounded-bl-md bg-slate-100 text-slate-800")}>
+                <p className="whitespace-pre-line">{m.content}</p>
+                {actions[m.id]?.campaign && (
+                  <div className="mt-2 rounded-xl bg-white p-2.5 text-slate-700">
+                    <p className="text-xs font-semibold text-brand-700">WhatsApp campaign draft · {actions[m.id].campaign!.audience === "DUE" ? "customers with dues" : "all customers"}</p>
+                    <p className="mt-1 whitespace-pre-line text-xs">{actions[m.id].campaign!.message}</p>
+                    <Button size="sm" className="mt-2" onClick={() => createCampaign.mutate(actions[m.id].campaign!)} loading={createCampaign.isPending}>
+                      <Megaphone className="size-3.5" /> Create campaign
+                    </Button>
+                  </div>
+                )}
+                {actions[m.id]?.post && (
+                  <Button size="sm" className="mt-2" onClick={() => navigate(`/ai?tab=posts&occasion=${encodeURIComponent(actions[m.id].post!.occasion)}&kind=${actions[m.id].post!.kind}`)}>
+                    <Wand2 className="size-3.5" /> Create post: {actions[m.id].post!.occasion}
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+        {pending && (
+          <>
+            <div className="flex justify-end">
+              <div className="max-w-[85%] rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2.5 text-sm text-white">{pending}</div>
+            </div>
+            <div className="flex justify-start">
+              <div className="rounded-2xl rounded-bl-md bg-slate-100 px-4 py-3 text-sm text-slate-500">
+                <span className="inline-flex gap-1">
+                  <span className="size-1.5 animate-bounce rounded-full bg-slate-400" />
+                  <span className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:150ms]" />
+                  <span className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:300ms]" />
+                </span>
+              </div>
+            </div>
+          </>
+        )}
+        <div ref={bottom} />
+      </div>
+
+      <div className="border-t border-slate-100 p-3">
+        <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} onClick={() => submit(s)} disabled={send.isPending} className="shrink-0 rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:border-brand-500 hover:text-brand-700 disabled:opacity-50">
+              {s}
+            </button>
+          ))}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(text);
+          }}
+          className="flex gap-2"
+        >
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={1000}
+            placeholder="Depioro AI se poochhiye…"
+            className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100"
+          />
+          <Button type="submit" disabled={!text.trim()} loading={send.isPending} aria-label="Send">
+            <Send className="size-4" />
+          </Button>
+        </form>
+      </div>
+    </Card>
+  );
+}

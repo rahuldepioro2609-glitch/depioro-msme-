@@ -6,6 +6,7 @@ import { prisma } from "../db.js";
 import { requireAuth, signToken } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { normalizePhone } from "../lib/phone.js";
+import { publicBusiness } from "../lib/serialize.js";
 import { sms } from "../providers/sms.js";
 
 export const authRouter = Router();
@@ -61,10 +62,10 @@ authRouter.post("/otp/verify", async (req, res) => {
     create: { phone },
     include: { business: true },
   });
-  res.json({ token: signToken(user.id), user: { id: user.id, phone: user.phone, name: user.name }, business: user.business });
+  res.json({ token: signToken(user.id), user: { id: user.id, phone: user.phone, name: user.name }, business: user.business ? publicBusiness(user.business) : null });
 });
 
 authRouter.get("/me", requireAuth, async (req, res) => {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId }, include: { business: true } });
-  res.json({ user: { id: user.id, phone: user.phone, name: user.name }, business: user.business });
+  res.json({ user: { id: user.id, phone: user.phone, name: user.name }, business: user.business ? publicBusiness(user.business) : null });
 });

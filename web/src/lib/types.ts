@@ -17,6 +17,11 @@ export interface Business {
   storeTagline: string | null;
   storeDeliveryNote: string | null;
   brandColor: string;
+  aiLanguage?: "hinglish" | "hindi" | "english";
+  googlePlaceId?: string | null;
+  metaPageId?: string | null;
+  metaIgUserId?: string | null;
+  metaConnected?: boolean;
 }
 
 export interface User {
@@ -172,6 +177,75 @@ export interface AutomationRule {
     callAfter?: number;
     notifyOwner?: boolean;
   };
+}
+
+export type PosterThemeId = "festive" | "royal" | "fresh" | "night";
+
+export interface PostIdea {
+  caption: string;
+  hashtags: string[];
+  headline: string;
+  subtext: string;
+  badge: string;
+  theme: PosterThemeId;
+}
+
+export interface SocialPost extends Omit<PostIdea, "badge"> {
+  id: string;
+  kind: string;
+  occasion: string | null;
+  language: string;
+  badge: string | null;
+  imagePath: string | null;
+  channels: string[];
+  status: "DRAFT" | "SCHEDULED" | "PUBLISHED" | "FAILED";
+  scheduledAt: string | null;
+  publishedAt: string | null;
+  results: Record<string, { ok: boolean; provider: string; error?: string }> | null;
+  createdAt: string;
+}
+
+export interface Festival {
+  date: string;
+  name: string;
+  approx?: boolean;
+  idea: string;
+  theme: PosterThemeId;
+  daysLeft: number;
+}
+
+export interface AiStatus {
+  mode: "claude" | "mock";
+  model: string;
+  googlePlaces: boolean;
+  social: { provider: string; live: boolean; connected: boolean; pageId: string | null; igUserId: string | null };
+  language: "hinglish" | "hindi" | "english";
+}
+
+export interface ScoreItem {
+  key: string;
+  label: string;
+  points: number;
+  max: number;
+  tip: string;
+}
+
+export interface GoogleAudit {
+  id: string;
+  source: "PLACES" | "MANUAL";
+  profile: { name: string; address?: string | null; mapsUrl?: string | null; rating: number | null; reviewCount: number; photoCount: number };
+  score: number;
+  breakdown: ScoreItem[];
+  actions: { summary: string; actions: { title: string; why: string; how: string; impact: "HIGH" | "MEDIUM" | "LOW" }[] };
+  reviews: { author: string; rating: number; text: string; when?: string; reply: string }[] | null;
+  createdAt: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: string;
 }
 
 export interface Meta {

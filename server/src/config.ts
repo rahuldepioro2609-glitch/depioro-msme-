@@ -31,7 +31,24 @@ export const config = {
     fromNumber: env("TWILIO_FROM_NUMBER", ""),
   },
   automationCron: env("AUTOMATION_CRON", "*/15 * * * *"),
+  /** Public base URL of this API (used for poster image links that Facebook/Instagram must download). */
+  publicApiUrl: env("PUBLIC_API_URL", `http://localhost:${process.env.PORT ?? "4000"}`).replace(/\/$/, ""),
+  ai: {
+    // "auto" = use Claude when ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN is set, otherwise built-in templates
+    provider: env("AI_PROVIDER", "auto"),
+    model: env("AI_MODEL", "claude-opus-5-5"),
+    maxCallsPerHour: Number(env("AI_MAX_CALLS_PER_HOUR", "60")),
+  },
+  googlePlacesKey: env("GOOGLE_PLACES_API_KEY", ""),
+  social: {
+    // mock = posts are only logged; meta = real Facebook Page + Instagram publishing
+    provider: env("SOCIAL_PROVIDER", "mock"),
+    graphVersion: env("META_GRAPH_VERSION", "v21.0"),
+  },
 };
+
+export const aiLive = () =>
+  config.ai.provider === "claude" || (config.ai.provider === "auto" && Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN));
 
 if (config.isProd && config.jwtSecret.length < 32) {
   throw new Error("JWT_SECRET must be at least 32 characters in production");

@@ -11,6 +11,7 @@ import {
   Package,
   Settings,
   ShoppingBag,
+  Sparkles,
   Store,
   X,
   Zap,
@@ -24,6 +25,7 @@ import { cx } from "./ui";
 
 const NAV = [
   { to: "/", label: "Dashboard", icon: Home, end: true },
+  { to: "/ai", label: "Depioro AI", icon: Sparkles, badge: "ai" },
   { to: "/khata", label: "Khata", icon: BookOpen },
   { to: "/bills", label: "Bills (GST)", icon: FileText },
   { to: "/products", label: "Products", icon: Package },
@@ -35,7 +37,8 @@ const NAV = [
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
-const BOTTOM = [NAV[0], NAV[1], NAV[2], NAV[4]];
+// mobile bottom bar: Dashboard, Depioro AI, Khata, Bills
+const BOTTOM = [NAV[0], NAV[1], NAV[2], NAV[3]];
 
 export function Layout() {
   const business = useBusiness();
@@ -69,6 +72,7 @@ export function Layout() {
           {n.badge === "orders" && newOrders > 0 && (
             <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{newOrders}</span>
           )}
+          {n.badge === "ai" && <span className="rounded-full bg-gradient-to-r from-brand-600 to-violet-600 px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>}
         </NavLink>
       ))}
     </nav>
@@ -149,7 +153,7 @@ export function Layout() {
             className={({ isActive }) => cx("relative flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold", isActive ? "text-brand-600" : "text-slate-500")}
           >
             <n.icon className="size-5" />
-            {n.label.replace(" (GST)", "").replace("Online ", "")}
+            {n.label.replace(" (GST)", "").replace("Online ", "").replace("Depioro AI", "AI")}
             {n.badge === "orders" && newOrders > 0 && <span className="absolute right-[30%] top-1.5 size-2 rounded-full bg-red-500" />}
           </NavLink>
         ))}

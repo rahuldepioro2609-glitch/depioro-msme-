@@ -73,7 +73,7 @@ export function useAuth() {
 
 // ---------- Navigation (simple tabs + stack, no native dependencies) ----------
 
-export type Tab = "home" | "khata" | "bills" | "more";
+export type Tab = "home" | "khata" | "bills" | "ai" | "more";
 export type Route =
   | { name: "customer"; id: string }
   | { name: "newBill"; customerId?: string }
@@ -81,7 +81,9 @@ export type Route =
   | { name: "orders" }
   | { name: "automation" }
   | { name: "campaign" }
-  | { name: "products" };
+  | { name: "products" }
+  | { name: "aiChat" }
+  | { name: "aiPosts"; occasion?: string };
 
 interface NavState {
   tab: Tab;

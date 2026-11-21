@@ -6,6 +6,7 @@ import { GSTIN_REGEX, STATES } from "../lib/gst.js";
 import { HttpError } from "../lib/http.js";
 import { publicId, slugify } from "../lib/ids.js";
 import { normalizePhone } from "../lib/phone.js";
+import { publicBusiness } from "../lib/serialize.js";
 import { optional } from "../lib/validate.js";
 import { listRules } from "../services/automation.js";
 
@@ -72,11 +73,11 @@ businessRouter.post("/", async (req, res) => {
     },
   });
   await listRules(business.id); // create default automation rules
-  res.status(201).json(business);
+  res.status(201).json(publicBusiness(business));
 });
 
 businessRouter.get("/", (req, res) => {
-  res.json(biz(req));
+  res.json(publicBusiness(biz(req)));
 });
 
 businessRouter.put("/", async (req, res) => {
@@ -95,5 +96,5 @@ businessRouter.put("/", async (req, res) => {
       ...(data.phone ? { phone: normalizePhone(data.phone) } : {}),
     },
   });
-  res.json(updated);
+  res.json(publicBusiness(updated));
 });

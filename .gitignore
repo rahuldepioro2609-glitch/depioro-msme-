@@ -15,3 +15,6 @@ mobile/expo-env.d.ts
 
 # keep local Claude settings out of git
 .claude/settings.local.json
+
+# uploaded poster images
+server/uploads/
