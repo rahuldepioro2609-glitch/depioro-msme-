@@ -66,7 +66,7 @@ export function Countdown({ to }: { to: string }) {
   const pad = (n: number) => String(n).padStart(2, "0");
   const d = Math.floor(s / 86400);
   return (
-    <span className="rounded-full bg-red-50 px-2.5 py-1 font-mono text-sm font-bold text-red-600">
+    <span className="whitespace-nowrap rounded-full bg-red-50 px-2.5 py-1 font-mono text-sm font-bold text-red-600">
       {d > 0 ? `${d}d ` : ""}
       {pad(Math.floor((s % 86400) / 3600))}:{pad(Math.floor((s % 3600) / 60))}:{pad(s % 60)}
     </span>
@@ -291,9 +291,9 @@ export function AgentQueue() {
       )}
 
       {view === "SCHEDULED" && approval === "PENDING" && list.length > 0 && data.nextAutoPostAt && (
-        <div className="mt-4 flex items-center justify-between">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <p className="font-semibold">Review {list.length} pending posts</p>
-          <p className="flex items-center gap-2 text-sm text-slate-500">
+          <p className="flex items-center gap-2 whitespace-nowrap text-sm text-slate-500">
             {data.config.autoPost ? "Auto post in" : "Expires in"} <Countdown to={data.nextAutoPostAt} />
           </p>
         </div>
@@ -333,7 +333,7 @@ function QueueItem({ post, pending, onAccept, onReject, busy }: { post: AgentPos
               : `${pending ? "Pending" : "Approved"} for ${post.forDate ? dateIN(post.forDate) : when(post.scheduledAt!)}`}
         </p>
         {pending && (
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={onReject} disabled={busy}>
               <RefreshCw className="size-3.5" /> Reject
             </Button>

@@ -25,8 +25,12 @@ function StatusTabs<T extends string>({ value, onChange, tabs }: { value: T; onC
   return (
     <div className="grid grid-cols-3 gap-1 rounded-full bg-white p-1 text-sm font-semibold shadow-sm ring-1 ring-slate-200/70">
       {tabs.map(([k, label, Icon, count]) => (
-        <button key={k} onClick={() => onChange(k)} className={cx("flex items-center justify-center gap-1.5 rounded-full py-2", value === k ? "bg-ink-900 text-white" : "text-slate-600 hover:bg-slate-50")}>
-          <Icon className="size-4" /> {label} ({count})
+        <button
+          key={k}
+          onClick={() => onChange(k)}
+          className={cx("flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-1 py-2 text-xs sm:text-sm", value === k ? "bg-ink-900 text-white" : "text-slate-600 hover:bg-slate-50")}
+        >
+          <Icon className="hidden size-4 sm:block" /> {label} ({count})
         </button>
       ))}
     </div>
@@ -101,7 +105,7 @@ export function GooglePostsTab() {
         </div>
       )}
       <div className="sticky bottom-20 z-10 grid grid-cols-2 gap-2 lg:bottom-6">
-        <Button size="lg" className="bg-brand-gradient text-ink-900 hover:opacity-90" onClick={() => setParams({ tab: "keywords" })}>
+        <Button size="lg" variant="secondary" onClick={() => setParams({ tab: "keywords" })}>
           <SlidersHorizontal className="size-4" /> Optimise keywords
         </Button>
         <Button size="lg" onClick={() => setWriting(true)}>
@@ -255,7 +259,7 @@ export function GoogleMediaTab() {
             </option>
           ))}
         </Select>
-        <Button size="lg" className="bg-brand-gradient flex-1 text-ink-900 hover:opacity-90" onClick={() => file.current?.click()} loading={upload.isPending}>
+        <Button size="lg" className="flex-1" onClick={() => file.current?.click()} loading={upload.isPending}>
           <CloudUpload className="size-5" /> Upload media
         </Button>
         <input

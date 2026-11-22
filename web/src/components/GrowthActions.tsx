@@ -19,21 +19,19 @@ export function GrowthActionsBar() {
   };
   return (
     <>
-      <div className="pointer-events-none sticky bottom-20 z-20 mt-6 flex justify-center lg:bottom-6">
+      <div className="pointer-events-none sticky bottom-20 z-20 mt-6 flex justify-end lg:bottom-6">
         <button
           onClick={() => setOpen(true)}
-          className="bg-night-gradient pointer-events-auto flex items-center gap-3 rounded-full py-2 pl-2 pr-5 text-left text-white shadow-xl ring-1 ring-white/10 transition hover:scale-[1.02]"
+          className="bg-night-gradient pointer-events-auto flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-left text-white shadow-xl ring-1 ring-white/10 transition hover:scale-[1.02]"
+          aria-label={`Growth actions: ${data.done} of ${total} done this week`}
         >
-          <span className="bg-brand-gradient flex size-10 items-center justify-center rounded-full text-ink-900">
-            <Zap className="size-5" />
+          <span className="bg-brand-gradient flex size-8 items-center justify-center rounded-full text-ink-900">
+            <Zap className="size-4" />
           </span>
-          <span>
-            <span className="block text-sm font-bold">Growth actions</span>
-            <span className="block text-xs text-white/70">
-              {data.done} of {total} done · {total - data.done} left this week
-            </span>
+          <span className="text-xs font-bold whitespace-nowrap">
+            Growth {data.done}/{total}
           </span>
-          <ChevronRight className="size-4 text-white/60" />
+          <ChevronRight className="size-3.5 text-white/60" />
         </button>
       </div>
       <Modal open={open} onClose={() => setOpen(false)} title={`This week: ${data.done}/${total} done`}>

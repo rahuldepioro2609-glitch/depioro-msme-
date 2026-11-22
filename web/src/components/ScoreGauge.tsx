@@ -30,7 +30,7 @@ export function ScoreGauge({ score, size = 220, dark }: { score: number; size?: 
   const [mx, my] = point(s);
   const label = scoreLabel(s);
   return (
-    <svg viewBox="0 0 200 118" width={size} role="img" aria-label={`Google score ${s} out of 100, ${label}`}>
+    <svg viewBox="0 0 200 118" style={{ width: "100%", maxWidth: size, height: "auto" }} role="img" aria-label={`Google score ${s} out of 100, ${label}`}>
       {BANDS.map((b) => (
         <path key={b.from} d={arc(b.from + 0.8, b.to - 0.8, R + 14)} fill="none" stroke={b.color} strokeWidth="4" strokeLinecap="round" />
       ))}
