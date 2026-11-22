@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, MessageSquareReply, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
+import { ColumnChart } from "../../components/ColumnChart";
 import { api, del, post, put } from "../../lib/api";
 import { dateIN } from "../../lib/format";
 import type { ReviewItem } from "../../lib/types";
@@ -45,11 +46,21 @@ export function ReviewsTab() {
     onError: (e) => toast(errorText(e), "error"),
   });
 
+  const ask = useMutation({
+    mutationFn: () => post<{ sent: number }>("/ai/reviews/request", { limit: 5 }),
+    onSuccess: (r) => {
+      toast(`Review request sent to ${r.sent} customers on WhatsApp`);
+      qc.invalidateQueries({ queryKey: ["ai-growth"] });
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+
   const pending = (data?.counts.PENDING ?? 0) + (data?.counts.DRAFTED ?? 0);
   const total = (data?.counts.PENDING ?? 0) + (data?.counts.DRAFTED ?? 0) + (data?.counts.REPLIED ?? 0);
 
   return (
     <div className="space-y-4">
+      <ReviewsTrend onAsk={() => ask.mutate()} asking={ask.isPending} />
       <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3">
           <div className="flex size-11 items-center justify-center rounded-2xl bg-red-50 text-red-600">
@@ -227,5 +238,49 @@ function AddReviewModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
         </Button>
       </form>
     </Modal>
+  );
+}
+
+function ReviewsTrend({ onAsk, asking }: { onAsk: () => void; asking: boolean }) {
+  const [month, setMonth] = useState(() => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7));
+  const { data } = useQuery({
+    queryKey: ["ai-reviews-trend", month],
+    queryFn: () => api<{ weeks: { label: string; count: number; avgRating: number | null }[] }>(`/ai/reviews/trend?month=${month}`),
+  });
+  const shift = (n: number) => {
+    const [y, m] = month.split("-").map(Number);
+    setMonth(new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7));
+  };
+  const total = data?.weeks.reduce((s, w) => s + w.count, 0) ?? 0;
+  return (
+    <Card className="p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-bold">Reviews trend</h2>
+          <p className="text-xs text-slate-500">New reviews per week · {total} this month</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => shift(-1)} className="rounded-full border border-slate-200 px-2 py-1 text-sm hover:bg-slate-50" aria-label="Previous month">
+            ‹
+          </button>
+          <span className="text-sm font-semibold">{new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" })}</span>
+          <button onClick={() => shift(1)} className="rounded-full border border-slate-200 px-2 py-1 text-sm hover:bg-slate-50" aria-label="Next month">
+            ›
+          </button>
+          <Button size="sm" variant="whatsapp" onClick={onAsk} loading={asking} title="WhatsApp 5 recent customers a link to review you on Google">
+            Ask for reviews
+          </Button>
+        </div>
+      </div>
+      {data && (
+        <ColumnChart
+          ariaLabel="New Google reviews per week"
+          height={130}
+          data={data.weeks.map((w) => ({ label: w.label, tooltip: `${w.label}${w.avgRating ? ` · avg ${w.avgRating}★` : ""}`, value: w.count }))}
+          format={(v) => `${v} review${v === 1 ? "" : "s"}`}
+          emptyText="No reviews this month yet. Ask happy customers for one!"
+        />
+      )}
+    </Card>
   );
 }

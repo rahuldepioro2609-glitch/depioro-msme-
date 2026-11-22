@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { post } from "../api";
 import { useAuth } from "../context";
 import type { Business, User } from "../types";
@@ -44,12 +44,10 @@ export function LoginScreen() {
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 24 }} keyboardShouldPersistTaps="handled">
         <View style={{ alignItems: "center", marginBottom: 32 }}>
-          <View style={{ width: 64, height: 64, borderRadius: 18, backgroundColor: C.brand, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ color: "#fff", fontSize: 32, fontWeight: "900" }}>D</Text>
-          </View>
-          <Text style={[s.h1, { marginTop: 12 }]}>Depioro</Text>
+          <Image source={require("../../assets/brand/depioro-mark.png")} style={{ width: 110, height: 60 }} resizeMode="contain" />
+          <Image source={require("../../assets/brand/depioro-wordmark.png")} style={{ width: 150, height: 37, marginTop: 8 }} resizeMode="contain" />
           <T muted style={{ marginTop: 4, textAlign: "center" }}>
-            Khata · GST bills · Online dukaan · WhatsApp automation
+            Business + AI marketing app
           </T>
         </View>
 

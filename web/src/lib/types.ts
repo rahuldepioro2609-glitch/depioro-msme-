@@ -201,8 +201,11 @@ export interface SocialPost extends Omit<PostIdea, "badge"> {
   status: "DRAFT" | "SCHEDULED" | "PUBLISHED" | "FAILED";
   scheduledAt: string | null;
   publishedAt: string | null;
-  results: Record<string, { ok: boolean; provider: string; error?: string }> | null;
+  results: Record<string, { ok: boolean; provider: string; error?: string; skipped?: boolean }> | { reason: string } | null;
   createdAt: string;
+  source?: string;
+  approval?: "PENDING" | "APPROVED" | "REJECTED";
+  forDate?: string | null;
 }
 
 export interface Festival {
@@ -308,4 +311,51 @@ export interface AiOverview {
 export interface Meta {
   states: { code: string; name: string }[];
   gstRates: number[];
+}
+
+export interface AgentState {
+  config: { enabled: boolean; hour: number; daysAhead: number; autoPost: boolean; channels: string[] };
+  next: (SocialPost & { source: string; approval: string; forDate: string | null }) | null;
+  upcoming: (SocialPost & { source: string; approval: string; forDate: string | null })[];
+  pendingCount: number;
+  nextAutoPostAt: string | null;
+}
+
+export type CalendarStatus = "GENERATED" | "APPROVED" | "POSTED" | "NOT_POSTED";
+
+export interface GrowthActionT {
+  key: string;
+  title: string;
+  why: string;
+  progress: number;
+  target: number;
+  done: boolean;
+  tab: string;
+}
+
+export interface PerformanceT {
+  days: number;
+  totals: { views: number; leads: number; bills: number };
+  series: { date: string; views: number; leads: number; bills: number }[];
+}
+
+export interface GooglePostT {
+  id: string;
+  summary: string;
+  keyword: string | null;
+  source: string;
+  status: "SCHEDULED" | "POSTED" | "FAILED";
+  scheduledAt: string;
+  postedAt: string | null;
+  error: string | null;
+}
+
+export interface GoogleMediaT {
+  id: string;
+  imagePath: string;
+  category: string;
+  status: "SCHEDULED" | "UPLOADED" | "FAILED";
+  scheduledAt: string;
+  uploadedAt: string | null;
+  error: string | null;
 }

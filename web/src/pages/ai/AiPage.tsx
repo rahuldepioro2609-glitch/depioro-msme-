@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bot, House, MapPin, MessageSquareReply, Search, Settings2, Sparkles, Swords, Wand2 } from "lucide-react";
+import { Bot, FileText, House, Images, MapPin, MessageSquareReply, Search, Settings2, Sparkles, Swords, Wand2 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { Badge, PageHeader, Spinner, cx } from "../../components/ui";
 import { api } from "../../lib/api";
@@ -7,6 +7,7 @@ import type { AiStatus } from "../../lib/types";
 import { AiSettingsTab } from "./AiSettings";
 import { AssistantTab } from "./Assistant";
 import { CompetitorsTab } from "./Competitors";
+import { GoogleMediaTab, GooglePostsTab } from "./GoogleProfile";
 import { GoogleTab } from "./GoogleScore";
 import { KeywordsTab } from "./Keywords";
 import { OverviewTab } from "./Overview";
@@ -14,10 +15,12 @@ import { ReviewsTab } from "./Reviews";
 import { StudioTab } from "./Studio";
 
 const TABS = [
-  { id: "overview", label: "Overview", icon: House },
+  { id: "overview", label: "Home", icon: House },
+  { id: "reviews", label: "Review Replies", icon: MessageSquareReply },
+  { id: "posts", label: "AI Post", icon: Wand2 },
+  { id: "gposts", label: "Google Post", icon: FileText },
+  { id: "gmedia", label: "Google Media", icon: Images },
   { id: "google", label: "Google Score", icon: MapPin },
-  { id: "reviews", label: "Reviews", icon: MessageSquareReply },
-  { id: "posts", label: "AI Posts", icon: Wand2 },
   { id: "competitors", label: "Competitors", icon: Swords },
   { id: "keywords", label: "Keywords", icon: Search },
   { id: "assistant", label: "AI Assistant", icon: Bot },
@@ -68,6 +71,10 @@ export function AiPage() {
         <GoogleTab status={status} />
       ) : tab === "reviews" ? (
         <ReviewsTab />
+      ) : tab === "gposts" ? (
+        <GooglePostsTab />
+      ) : tab === "gmedia" ? (
+        <GoogleMediaTab />
       ) : tab === "competitors" ? (
         <CompetitorsTab />
       ) : tab === "keywords" ? (

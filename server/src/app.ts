@@ -6,6 +6,7 @@ import { config } from "./config.js";
 import { requireAuth, requireBusiness } from "./lib/auth.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler } from "./lib/http.js";
+import { agentRouter } from "./routes/agent.js";
 import { aiRouter, UPLOAD_DIR } from "./routes/ai.js";
 import { authRouter } from "./routes/auth.js";
 import { businessRouter } from "./routes/business.js";
@@ -62,6 +63,7 @@ export function createApp() {
   app.use("/api/reports", ...authed, reportsRouter);
   app.use("/api/ai", ...authed, aiRouter);
   app.use("/api/ai", ...authed, growthRouter);
+  app.use("/api/ai", ...authed, agentRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

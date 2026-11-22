@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Copy, Download, Facebook, Instagram, MessageCircle, Save, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AgentQueue } from "../../components/AgentPosts";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
 import { useBusiness } from "../../lib/auth";
@@ -68,6 +69,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
 
   return (
     <div className="space-y-6">
+      <AgentQueue />
       <Card className="p-5">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold">Upcoming festivals</h2>

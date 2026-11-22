@@ -6,7 +6,7 @@ import type { CompetitorRow } from "../providers/places.js";
  */
 export function sampleCompetitors(category: string, city: string): CompetitorRow[] {
   const c = category.replace(/\b\w/g, (m) => m.toUpperCase());
-  const names = [`Shree Ganesh ${c}`, `Agarwal ${c}`, `New Bharat ${c}`, `City ${c} & More`, `Jai Mata Di ${c}`, `Om Sai ${c}`];
+  const names = [`Shree Ganesh ${c}`, `Agarwal ${c}`, `New Bharat ${c}`, `City ${c} & More`, `Jai Mata Di ${c}`, `Om Sai ${c}`, `Royal ${c}`, `Balaji ${c}`, `Super ${c} Mart`];
   const stats: [number, number, number, number][] = [
     [4.6, 214, 10, 0.6],
     [4.3, 128, 10, 1.1],
@@ -14,6 +14,9 @@ export function sampleCompetitors(category: string, city: string): CompetitorRow
     [3.9, 22, 4, 2.4],
     [4.4, 95, 9, 2.9],
     [4.0, 15, 2, 3.5],
+    [4.7, 340, 10, 7.2],
+    [3.8, 44, 5, 9.6],
+    [4.2, 157, 10, 12.4],
   ];
   return names.map((name, i) => ({
     placeId: `sample-${i}`,

@@ -29,6 +29,11 @@ const publicBusiness = {
 publicRouter.get("/store/:slug", async (req, res) => {
   const b = await prisma.business.findUnique({ where: { storeSlug: param(req, "slug") }, select: { ...publicBusiness, storeEnabled: true } });
   if (!b || !b.storeEnabled) throw notFound("Store");
+  // count a store view for the performance chart (fire and forget)
+  const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  prisma.storeStat
+    .upsert({ where: { businessId_date: { businessId: b.id, date: day } }, update: { views: { increment: 1 } }, create: { businessId: b.id, date: day, views: 1 } })
+    .catch(() => {});
   const products = await prisma.product.findMany({
     where: { businessId: b.id, active: true, showInStore: true },
     select: { id: true, name: true, description: true, category: true, unit: true, price: true, mrp: true, gstRate: true, imageUrl: true, stock: true },

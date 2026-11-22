@@ -4,31 +4,29 @@
     "slug": "depioro",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/brand/icon-1024.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#4f46e5",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#f7f3ea",
+        "foregroundImage": "./assets/brand/icon-1024.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/brand/depioro-mark.png"
     },
     "plugins": [
       "expo-secure-store"
     ],
-    "primaryColor": "#4f46e5",
+    "primaryColor": "#059669",
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/brand/depioro-mark.png",
       "resizeMode": "contain",
-      "backgroundColor": "#4f46e5"
+      "backgroundColor": "#ffffff"
     }
   }
 }

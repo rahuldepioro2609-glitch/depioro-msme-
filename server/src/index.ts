@@ -4,6 +4,8 @@ import { config } from "./config.js";
 import { prisma } from "./db.js";
 import { providers } from "./services/notify.js";
 import { runScheduledAutomations } from "./services/automation.js";
+import { ensureAgentPosts } from "./services/contentAgent.js";
+import { ensureGooglePosts, publishDueGoogle } from "./services/googleQueue.js";
 import { publishDuePosts } from "./services/posts.js";
 
 const app = createApp();
@@ -19,8 +21,19 @@ cron.schedule(config.automationCron, async () => {
   running = true;
   try {
     const result = await runScheduledAutomations();
+    // content agent + Google updates: keep the next days planned, then publish what is due
+    const agentRules = await prisma.automationRule.findMany({ where: { type: { in: ["CONTENT_AGENT", "GOOGLE_POSTS"] }, enabled: true }, include: { business: true } });
+    let planned = 0;
+    for (const r of agentRules) {
+      try {
+        planned += r.type === "CONTENT_AGENT" ? await ensureAgentPosts(r.business) : await ensureGooglePosts(r.business);
+      } catch (err) {
+        console.error("[scheduler] planning failed for", r.business.name, err);
+      }
+    }
     const posts = await publishDuePosts();
-    console.log("[scheduler]", JSON.stringify({ ...result, socialPosts: posts }));
+    const google = await publishDueGoogle();
+    console.log("[scheduler]", JSON.stringify({ ...result, planned, socialPosts: posts, google }));
   } catch (err) {
     console.error("[scheduler] failed", err);
   } finally {

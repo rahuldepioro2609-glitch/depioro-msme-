@@ -1,8 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Facebook, Instagram } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, Field, Input, Select, errorText, useToast } from "../../components/ui";
-import { put } from "../../lib/api";
+import { Badge, Button, Card, Field, Input, Select, Toggle, errorText, useToast } from "../../components/ui";
+import { api, put } from "../../lib/api";
 import { useAuth, useBusiness } from "../../lib/auth";
 import type { AiStatus, Business } from "../../lib/types";
 
@@ -27,6 +27,7 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      <AgentSettings />
       <Card className="space-y-4 p-5">
         <h2 className="font-semibold">AI engine</h2>
         <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm">
@@ -92,5 +93,99 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
         </Button>
       </Card>
     </div>
+  );
+}
+
+interface RuleT {
+  type: string;
+  enabled: boolean;
+  config: { hour?: number; daysAhead?: number; autoPost?: boolean; channels?: string[]; everyDays?: number };
+}
+
+/** Content agent + Google updates schedule. */
+function AgentSettings() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data } = useQuery({ queryKey: ["automations"], queryFn: () => api<{ rules: RuleT[] }>("/automations") });
+  const save = useMutation({
+    mutationFn: ({ type, body }: { type: string; body: object }) => put(`/automations/${type}`, body),
+    onSuccess: () => ["automations", "ai-agent", "ai-calendar", "ai-gposts"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })),
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const agent = data?.rules.find((r) => r.type === "CONTENT_AGENT");
+  const gp = data?.rules.find((r) => r.type === "GOOGLE_POSTS");
+  if (!agent || !gp) return null;
+  const channels = agent.config.channels ?? [];
+  const hours = Array.from({ length: 15 }, (_, i) => i + 7);
+  return (
+    <Card className="space-y-4 p-5 lg:col-span-2">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="font-semibold">AI content agent</h2>
+          <p className="text-xs text-slate-500">Plans a social post for every day; you approve, it posts</p>
+        </div>
+        <Toggle checked={agent.enabled} onChange={(v) => save.mutate({ type: "CONTENT_AGENT", body: { enabled: v } })} />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Field label="Post time">
+          <Select value={agent.config.hour ?? 11} onChange={(e) => save.mutate({ type: "CONTENT_AGENT", body: { config: { hour: Number(e.target.value) } } })}>
+            {hours.map((h) => (
+              <option key={h} value={h}>
+                {h > 12 ? `${h - 12}:00 PM` : h === 12 ? "12:00 PM" : `${h}:00 AM`}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Plan ahead">
+          <Select value={agent.config.daysAhead ?? 3} onChange={(e) => save.mutate({ type: "CONTENT_AGENT", body: { config: { daysAhead: Number(e.target.value) } } })}>
+            {[1, 2, 3, 5, 7].map((d) => (
+              <option key={d} value={d}>
+                {d} day{d > 1 ? "s" : ""}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="If not reviewed">
+          <Select value={agent.config.autoPost === false ? "skip" : "post"} onChange={(e) => save.mutate({ type: "CONTENT_AGENT", body: { config: { autoPost: e.target.value === "post" } } })}>
+            <option value="post">Post automatically</option>
+            <option value="skip">Don't post</option>
+          </Select>
+        </Field>
+        <Field label="Post to">
+          <div className="flex gap-2 pt-2 text-sm">
+            {["FACEBOOK", "INSTAGRAM"].map((c) => (
+              <label key={c} className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-brand-600"
+                  checked={channels.includes(c)}
+                  onChange={(e) => {
+                    const next = e.target.checked ? [...channels, c] : channels.filter((x) => x !== c);
+                    if (next.length) save.mutate({ type: "CONTENT_AGENT", body: { config: { channels: next } } });
+                  }}
+                />
+                {c === "FACEBOOK" ? "Facebook" : "Instagram"}
+              </label>
+            ))}
+          </div>
+        </Field>
+      </div>
+      <div className="flex items-center justify-between border-t border-slate-100 pt-4">
+        <div>
+          <h3 className="font-semibold">Google profile updates</h3>
+          <p className="text-xs text-slate-500">AI writes keyword-based updates for your Google profile</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Select value={gp.config.everyDays ?? 2} onChange={(e) => save.mutate({ type: "GOOGLE_POSTS", body: { config: { everyDays: Number(e.target.value) } } })} className="w-36" aria-label="How often">
+            {[1, 2, 3, 7].map((d) => (
+              <option key={d} value={d}>
+                {d === 1 ? "Every day" : d === 7 ? "Every week" : `Every ${d} days`}
+              </option>
+            ))}
+          </Select>
+          <Toggle checked={gp.enabled} onChange={(v) => save.mutate({ type: "GOOGLE_POSTS", body: { enabled: v } })} />
+        </div>
+      </div>
+    </Card>
   );
 }

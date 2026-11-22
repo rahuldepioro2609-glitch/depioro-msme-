@@ -1,169 +1,278 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, BarChart3, CalendarHeart, MessageCircle, MessageSquareReply, Search, Send, Sparkles, Star, Swords, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowRight, ChevronDown, Copy, Crosshair, ExternalLink, Eye, Facebook, FileText, Globe, Instagram, MapPin, MessageCircle, Send, Users } from "lucide-react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { NextPostCard, SocialCalendar } from "../../components/AgentPosts";
+import { ColumnChart } from "../../components/ColumnChart";
+import { GrowthActionsBar } from "../../components/GrowthActions";
 import { ScoreGauge } from "../../components/ScoreGauge";
 import { Badge, Button, Card, Spinner, Toggle, cx, errorText, useToast } from "../../components/ui";
 import { api, post, put } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
-import { dateIN } from "../../lib/format";
-import type { AiOverview } from "../../lib/types";
+import { useBusiness } from "../../lib/auth";
+import type { AiOverview, CompetitorRowT, CompetitorSnapshotT, PerformanceT } from "../../lib/types";
 
 export function OverviewTab() {
-  const { user } = useAuth();
   const [, setParams] = useSearchParams();
   const go = (tab: string) => setParams({ tab });
-  const qc = useQueryClient();
-  const toast = useToast();
   const { data, isLoading } = useQuery({ queryKey: ["ai-overview"], queryFn: () => api<AiOverview>("/ai/overview") });
-
-  const toggleReport = useMutation({
-    mutationFn: (enabled: boolean) => put("/automations/DAILY_REPORT", { enabled }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-overview"] }),
-    onError: (e) => toast(errorText(e), "error"),
-  });
-  const sendReport = useMutation({
-    mutationFn: () => post("/ai/report/send"),
-    onSuccess: () => toast("Daily report sent to your WhatsApp ✅"),
-    onError: (e) => toast(errorText(e), "error"),
-  });
 
   if (isLoading || !data) return <Spinner />;
   const g = data.google;
-  const hour = new Date().getHours();
-  const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
   return (
     <div className="space-y-4">
       {!data.placesEnabled && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-          Google live data is off, so competitor and keyword results are <b>sample data</b> for trying the app. Add <code>GOOGLE_PLACES_API_KEY</code> on the server for real results.
+          Google live data is off, so competitor and keyword results are <b>sample data</b>. Add <code>GOOGLE_PLACES_API_KEY</code> on the server for real results.
         </p>
       )}
 
-      <div className="bg-night-gradient overflow-hidden rounded-3xl p-5 text-white sm:p-6">
-        <div className="flex flex-col items-center gap-6 md:flex-row md:items-center">
-          <div className="flex-1 text-center md:text-left">
-            <p className="text-sm text-white/70">
-              {greet}
-              {user?.name ? `, ${user.name.split(" ")[0]}` : ""} 👋
-            </p>
-            <h2 className="mt-1 text-2xl font-extrabold leading-tight">
-              Your <span className="text-brand-gradient">Google audit score</span>
-            </h2>
-            <p className="mt-2 text-sm text-white/70">
-              {g ? `Checked ${dateIN(g.checkedAt)}. ${g.label === "Good" ? "Great work, keep it up!" : "Follow the AI steps to rank higher on Google Maps."}` : "Check how strong your Google Maps profile is, and get an AI action plan."}
-            </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2 md:justify-start">
-              <button onClick={() => go("google")} className="bg-brand-gradient inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-ink-900">
-                {g ? "Check detailed report" : "Check my Google score"} <ArrowRight className="size-4" />
-              </button>
-              <button onClick={() => go("assistant")} className="inline-flex items-center gap-2 rounded-full border border-white/20 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/10">
-                <Sparkles className="size-4" /> Ask Depioro AI
-              </button>
-            </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="flex flex-col items-center p-6 text-center">
+          <h2 className="text-lg font-bold text-slate-700">Marketing score</h2>
+          <div className="mt-2">
+            <ScoreGauge score={g?.score ?? 0} size={250} />
           </div>
           {g ? (
-            <div className="flex flex-col items-center">
-              <ScoreGauge score={g.score} dark />
-              <div className="-mt-1 flex items-center gap-2">
-                <Badge color={g.label === "Good" ? "green" : g.label === "Average" ? "amber" : "red"}>{g.label}</Badge>
-                {g.change != null && g.change !== 0 && (
-                  <span className={cx("flex items-center gap-0.5 text-xs font-semibold", g.change > 0 ? "text-emerald-300" : "text-red-300")}>
-                    {g.change > 0 ? <TrendingUp className="size-3.5" /> : <TrendingDown className="size-3.5" />}
-                    {g.change > 0 ? "+" : ""}
-                    {g.change} pts
-                  </span>
-                )}
-              </div>
-            </div>
+            <Badge color={g.label === "Good" ? "green" : g.label === "Average" ? "amber" : "red"} className="-mt-1 px-3 py-1">
+              {g.label}
+            </Badge>
           ) : (
-            <ScoreGauge score={0} dark />
+            <p className="-mt-1 text-sm text-slate-500">Not checked yet</p>
           )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile
-          icon={<MessageSquareReply className="size-4" />}
-          label="Replies pending"
-          value={`${data.reviews.pending}/${data.reviews.total}`}
-          hint={data.reviews.pending ? "Reply with AI →" : "All replied ✓"}
-          onClick={() => go("reviews")}
-        />
-        <Tile
-          icon={<Star className="size-4" />}
-          label="Google rating"
-          value={g?.profile.rating != null ? `${g.profile.rating} ★` : "-"}
-          hint={g ? `${g.profile.reviewCount} reviews` : "Not checked yet"}
-          onClick={() => go("google")}
-        />
-        <Tile
-          icon={<Search className="size-4" />}
-          label="Keywords in top 3"
-          value={`${data.keywords.top3}/${data.keywords.total}`}
-          hint={data.keywords.total ? "See rankings →" : "Find keywords →"}
-          onClick={() => go("keywords")}
-        />
-        <Tile
-          icon={<Swords className="size-4" />}
-          label="Your rank vs competitors"
-          value={data.competitors?.ratingRank ? `#${data.competitors.ratingRank} of ${data.competitors.count + 1}` : "-"}
-          hint={data.competitors ? `by rating${data.competitors.sample ? " · sample" : ""}` : "Analyse competitors →"}
-          onClick={() => go("competitors")}
-        />
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2">
-        <Card className="flex items-center gap-4 p-4">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
-            <CalendarHeart className="size-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">{data.nextFestival ? `${data.nextFestival.name} ${data.nextFestival.daysLeft === 0 ? "is today" : `in ${data.nextFestival.daysLeft} days`}` : "Plan your next post"}</p>
-            <p className="text-xs text-slate-500">{data.postsLast30Days} posts published in the last 30 days</p>
-          </div>
-          <Button size="sm" onClick={() => setParams(data.nextFestival ? { tab: "posts", occasion: data.nextFestival.name, kind: "FESTIVAL" } : { tab: "posts" })}>
-            Create post
-          </Button>
+          <button
+            onClick={() => go("google")}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-full border-2 border-brand-500 px-4 py-2.5 text-sm font-bold text-brand-700 hover:bg-brand-50"
+          >
+            {g ? "Improve marketing score" : "Check my score"} <ArrowRight className="size-4" />
+          </button>
         </Card>
-        <Card className="flex items-center gap-4 p-4">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#25D366]/15 text-[#128C7E]">
-            <MessageCircle className="size-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Daily report on WhatsApp</p>
-            <p className="text-xs text-slate-500">Every morning at {data.dailyReport.hour}:00: sales, dues, reviews, festivals</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={() => sendReport.mutate()} loading={sendReport.isPending} title="Send today's report now">
-              <Send className="size-3.5" />
-            </Button>
-            <Toggle checked={data.dailyReport.enabled} onChange={(v) => toggleReport.mutate(v)} />
-          </div>
-        </Card>
+        <Performance />
       </div>
 
-      <button onClick={() => go("assistant")} className="flex w-full items-center gap-3 rounded-2xl border border-brand-100 bg-brand-50 p-4 text-left hover:bg-brand-100">
-        <BarChart3 className="size-5 text-brand-700" />
-        <div className="flex-1">
-          <p className="text-sm font-semibold text-ink">Short on time? Ask Depioro AI</p>
-          <p className="text-xs text-slate-600">"Is mahine kitni sale hui?" · "Diwali ka post banao" · "Google pe upar kaise aayein?"</p>
-        </div>
-        <ArrowRight className="size-4 text-brand-700" />
-      </button>
+      <NextPostCard />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SocialCalendar onOpenPending={() => go("posts")} />
+        <CompetitorsCard onAnalyse={() => go("competitors")} />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SocialConnect onConnect={() => go("settings")} />
+        <WebsiteCard />
+      </div>
+
+      <DailyReportCard enabled={data.dailyReport.enabled} hour={data.dailyReport.hour} />
+
+      <GrowthActionsBar />
     </div>
   );
 }
 
-function Tile({ icon, label, value, hint, onClick }: { icon: React.ReactNode; label: string; value: string; hint: string; onClick: () => void }) {
+const METRICS = [
+  { key: "views", label: "Store views", icon: Eye },
+  { key: "leads", label: "Leads (orders)", icon: Users },
+  { key: "bills", label: "Bills", icon: FileText },
+] as const;
+
+function Performance() {
+  const [metric, setMetric] = useState<(typeof METRICS)[number]["key"]>("views");
+  const { data } = useQuery({ queryKey: ["ai-performance"], queryFn: () => api<PerformanceT>("/ai/performance?days=30") });
   return (
-    <button onClick={onClick} className="rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm transition hover:border-brand-200 hover:shadow">
-      <div className="flex items-center gap-2 text-slate-500">
-        {icon}
-        <span className="text-xs font-medium">{label}</span>
+    <Card className="p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-lg font-bold">Performance</h2>
+        <span className="text-xs font-medium text-slate-500">Last 30 days</span>
       </div>
-      <p className="mt-2 text-2xl font-extrabold tracking-tight text-ink">{value}</p>
-      <p className="mt-0.5 text-xs font-medium text-brand-700">{hint}</p>
-    </button>
+      <div className="mb-4 grid grid-cols-3 gap-2">
+        {METRICS.map((m) => (
+          <button
+            key={m.key}
+            onClick={() => setMetric(m.key)}
+            className={cx("rounded-2xl border p-3 text-left transition", metric === m.key ? "border-brand-500 bg-brand-50" : "border-slate-200 hover:bg-slate-50")}
+          >
+            <span className="flex items-center gap-1.5 text-xs text-slate-500">
+              <m.icon className="size-3.5" /> {m.label}
+            </span>
+            <span className="mt-1 block text-xl font-extrabold">{data?.totals[m.key] ?? "-"}</span>
+          </button>
+        ))}
+      </div>
+      {data && (
+        <ColumnChart
+          ariaLabel={`${METRICS.find((m) => m.key === metric)!.label} per day, last 30 days`}
+          data={data.series.map((d) => ({
+            label: new Date(`${d.date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
+            value: d[metric],
+          }))}
+          emptyText="No activity in the last 30 days"
+        />
+      )}
+      <p className="mt-2 text-[11px] text-slate-400">Views and leads come from your Depioro online store. Google views and calls need the Google Business Profile connection (coming soon).</p>
+    </Card>
+  );
+}
+
+function CompetitorsCard({ onAnalyse }: { onAnalyse: () => void }) {
+  const { data } = useQuery({ queryKey: ["ai-competitors"], queryFn: () => api<{ snapshot: CompetitorSnapshotT | null }>("/ai/competitors") });
+  const s = data?.snapshot;
+  const near = s?.rows.filter((r) => r.distanceKm == null || r.distanceKm <= 5) ?? [];
+  const far = s?.rows.filter((r) => r.distanceKm != null && r.distanceKm > 5) ?? [];
+  return (
+    <Card className="p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-lg font-bold">Competitor analysis</h2>
+        {s?.sample && <Badge color="amber">sample</Badge>}
+      </div>
+      {!s ? (
+        <div className="py-6 text-center">
+          <p className="text-sm text-slate-500">See which nearby businesses customers find on Google.</p>
+          <Button className="mt-3" onClick={onAnalyse}>
+            Analyse competitors
+          </Button>
+        </div>
+      ) : (
+        <>
+          <CompetitorList title="Local competitors · within 5 km" icon={<Crosshair className="size-4" />} rows={near} />
+          {far.length > 0 && <CompetitorList title="Surrounding area · beyond 5 km" icon={<MapPin className="size-4" />} rows={far} />}
+          <button onClick={onAnalyse} className="mt-3 text-sm font-semibold text-brand-700">
+            Full comparison & AI tips →
+          </button>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function CompetitorList({ title, icon, rows }: { title: string; icon: React.ReactNode; rows: CompetitorRowT[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <div className="mb-3">
+      <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        {icon} {title}
+      </p>
+      <div className="overflow-hidden rounded-2xl border border-slate-200">
+        <div className="flex justify-between bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+          <span>Business</span>
+          <span>Rating</span>
+        </div>
+        {rows.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">None found</p>}
+        {rows.map((r) => (
+          <div key={r.placeId} className="border-t border-slate-100">
+            <button onClick={() => setOpen(open === r.placeId ? null : r.placeId)} className="flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-slate-50">
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{r.name}</span>
+              <ChevronDown className={cx("size-4 text-slate-400 transition", open === r.placeId && "rotate-180")} />
+              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-sm font-bold text-amber-700">★ {r.rating ?? "-"}</span>
+            </button>
+            {open === r.placeId && (
+              <div className="flex flex-wrap gap-x-4 gap-y-1 bg-slate-50/60 px-4 pb-3 text-xs text-slate-600">
+                <span>{r.reviewCount} reviews</span>
+                <span>{r.photoCount} photos</span>
+                {r.distanceKm != null && <span>{r.distanceKm} km away</span>}
+                {r.mapsUrl && (
+                  <a href={r.mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-brand-700">
+                    Google Maps <ExternalLink className="size-3" />
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SocialConnect({ onConnect }: { onConnect: () => void }) {
+  const b = useBusiness();
+  const rows = [
+    { name: "Facebook", icon: <Facebook className="size-6 text-white" />, bg: "bg-[#1877F2]", connected: Boolean(b.metaConnected && b.metaPageId) },
+    { name: "Instagram", icon: <Instagram className="size-6 text-[#E1306C]" />, bg: "bg-pink-50", connected: Boolean(b.metaConnected && b.metaIgUserId) },
+  ];
+  return (
+    <Card className="p-5">
+      <h2 className="text-lg font-bold">Stay active on social media</h2>
+      <p className="mb-4 text-sm text-slate-500">Connect your pages to let the AI agent post for you</p>
+      <div className="space-y-2">
+        {rows.map((r) => (
+          <button key={r.name} onClick={onConnect} className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-3 text-left hover:bg-slate-50">
+            <span className={cx("flex size-11 items-center justify-center rounded-full", r.bg)}>{r.icon}</span>
+            <span className="flex-1">
+              <span className="block font-semibold">{r.name}</span>
+              <span className={cx("block text-xs", r.connected ? "text-emerald-700" : "text-slate-500")}>{r.connected ? "Connected" : "Not connected"}</span>
+            </span>
+            <span className="text-sm font-bold text-brand-700">{r.connected ? "Manage" : "Connect"} ›</span>
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function WebsiteCard() {
+  const b = useBusiness();
+  const toast = useToast();
+  const link = `${location.origin}/s/${b.storeSlug}`;
+  return (
+    <Card className="p-5">
+      <h2 className="text-lg font-bold">Your website</h2>
+      <p className="mb-4 text-sm text-slate-500">Your Depioro store works as your website: products, prices and WhatsApp ordering</p>
+      <div className="flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50/60 p-3">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white text-brand-700 shadow-sm">
+          <Globe className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-semibold text-emerald-700">● Live</span>
+          <span className="block truncate font-mono text-sm">{link.replace(/^https?:\/\//, "")}</span>
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Button
+          variant="secondary"
+          onClick={() => {
+            navigator.clipboard.writeText(link);
+            toast("Website link copied");
+          }}
+        >
+          <Copy className="size-4" /> Copy link
+        </Button>
+        <a href={link} target="_blank" rel="noreferrer">
+          <Button className="w-full">
+            <ExternalLink className="size-4" /> Open
+          </Button>
+        </a>
+      </div>
+      <p className="mt-2 text-[11px] text-slate-400">Tip: add this link as the website on your Google profile (+7 score points).</p>
+    </Card>
+  );
+}
+
+function DailyReportCard({ enabled, hour }: { enabled: boolean; hour: number }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const toggle = useMutation({
+    mutationFn: (v: boolean) => put("/automations/DAILY_REPORT", { enabled: v }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-overview"] }),
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const send = useMutation({
+    mutationFn: () => post("/ai/report/send"),
+    onSuccess: () => toast("Daily report sent to your WhatsApp ✅"),
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  return (
+    <Card className="flex items-center gap-4 p-4">
+      <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#25D366]/15 text-[#128C7E]">
+        <MessageCircle className="size-5" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">Daily report on WhatsApp</p>
+        <p className="text-xs text-slate-500">Every morning at {hour}:00: sales, dues, reviews, posts and festivals</p>
+      </div>
+      <Button size="sm" variant="ghost" onClick={() => send.mutate()} loading={send.isPending} title="Send today's report now">
+        <Send className="size-3.5" />
+      </Button>
+      <Toggle checked={enabled} onChange={(v) => toggle.mutate(v)} />
+    </Card>
   );
 }

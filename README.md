@@ -15,6 +15,10 @@ Depioro is one app for small Indian businesses (kirana, wholesale, retail, servi
 | **Depioro AI: assistant** | Ask in Hinglish/Hindi/English ("is mahine kitni sale hui?", "kis ka udhaar baaki hai?"); answers from the shop's own data and drafts WhatsApp campaigns and posts |
 | **Depioro AI: posts & festival calendar** | Upcoming Indian festivals; AI writes 3 post options (caption, hashtags, poster text) and Depioro renders 1080×1080 posters; save to a library |
 | **Depioro AI: Facebook + Instagram** | Post now or schedule posts to a Facebook Page and Instagram business account |
+| **Depioro AI: content agent** | Plans a post for each of the next days (festivals, products, greetings, tips); owner Accepts/Rejects (reject = fresh post), unreviewed posts auto-post at the set time; social calendar with Generated / Approved / Posted / No post |
+| **Depioro AI: marketing home** | Marketing score meter, store performance (views / leads / bills, 30 days), next scheduled post, calendar, competitors within / beyond 5 km, social connect, website card, weekly **Growth actions** (10 goals) |
+| **Depioro AI: Google Post & Google Media** | AI keyword-based updates and photo uploads for the Google Business Profile on a schedule (test mode until the Google Business Profile API is connected) |
+| **Depioro AI: reviews** | Reviews trend per week, reply with AI, "Ask for reviews" WhatsApp to recent customers |
 | **Depioro AI: Google profile score** | 100-point health score for the Google Maps listing (live via Places API or a checklist), AI action plan, AI replies to reviews, score history |
 
 ## Project layout

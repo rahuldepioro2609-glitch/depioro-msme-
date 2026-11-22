@@ -96,14 +96,15 @@ export async function findCompetitors(query: string, center: { lat: number; lng:
       textQuery: query,
       regionCode: "IN",
       languageCode: "en",
-      pageSize: 12,
-      ...(center ? { locationBias: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius: 5000 } } } : {}),
+      pageSize: 20,
+      // wide circle so we also get the surrounding area (the app splits results at 5 km)
+      ...(center ? { locationBias: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius: 20000 } } } : {}),
     }),
     fieldMask: "places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.photos,places.location,places.googleMapsUri",
   });
   return (data.places ?? [])
     .filter((p) => p.id !== excludePlaceId)
-    .slice(0, 8)
+    .slice(0, 15)
     .map((p) => ({
       placeId: p.id,
       name: p.displayName?.text ?? "",

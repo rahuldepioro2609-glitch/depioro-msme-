@@ -428,3 +428,33 @@ export async function keywordIdeas(b: Business, category: string, area: string, 
     .filter((k) => k.keyword && !seen.has(k.keyword) && seen.add(k.keyword))
     .slice(0, count);
 }
+
+// =====================================================================
+// 5. Google Business Profile text updates (keyword-based)
+// =====================================================================
+
+const GoogleUpdate = z.object({
+  summary: z.string().describe("Google Business Profile update, 300-900 characters, plain text, no hashtags, ends with a call to action"),
+});
+
+export async function googlePostText(b: Business, keyword: string | null, occasion: string | null, language: Lang): Promise<string> {
+  const kw = keyword ?? (b.category ?? "local shop").toLowerCase();
+  if (!aiLive()) {
+    const city = b.city ?? "your area";
+    return (
+      `${occasion ? `${occasion} special at ${b.name}! ` : ""}Looking for the best ${kw.toLowerCase().includes(city.toLowerCase()) ? kw : `${kw} in ${city}`}? ${b.name} offers quality products at fair prices` +
+      ` with friendly service and quick home delivery. Visit us or order on WhatsApp ${b.phone}.` +
+      ` Browse our online store: ${links.store(b)}`
+    ).slice(0, 1400);
+  }
+  const out = await structured(b.id, GoogleUpdate, {
+    system:
+      "You are Depioro AI. Write short, genuine Google Business Profile updates for small Indian businesses that help local search: " +
+      "mention the keyword naturally once or twice, the area, what the shop offers and how to order. No fake offers, no prices unless given, no hashtags, no emojis overload.",
+    prompt: [businessContext(b), `Keyword to rank for: ${kw}`, occasion ? `Occasion: ${occasion}` : null, LANG_RULE[language === "hindi" ? "hindi" : "english"]]
+      .filter(Boolean)
+      .join("\n"),
+    effort: "low",
+  });
+  return out.summary.slice(0, 1450);
+}

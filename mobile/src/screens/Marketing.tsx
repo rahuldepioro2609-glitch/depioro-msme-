@@ -1,0 +1,367 @@
+import { useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Share, Text, View } from "react-native";
+import { api, post, useApi } from "../api";
+import { useNav } from "../context";
+import { Badge, Button, C, Card, ErrorBox, Loading, T, s, useToast } from "../ui";
+import { AiChatScreen, AiPostsScreen } from "./Ai";
+
+type Section = "home" | "reviews" | "posts" | "chat";
+const SECTIONS: [Section, string][] = [
+  ["home", "Home"],
+  ["reviews", "Reviews"],
+  ["posts", "AI Post"],
+  ["chat", "Ask AI"],
+];
+
+/** Marketing hub (AI tab): home, review replies, AI posts and the assistant. */
+export function MarketingHub() {
+  const [section, setSection] = useState<Section>("home");
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ flexDirection: "row", gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: C.ink }}>
+        {SECTIONS.map(([k, label]) => (
+          <Pressable key={k} onPress={() => setSection(k)} style={{ flex: 1, paddingVertical: 8, borderRadius: 999, backgroundColor: section === k ? C.brand : "transparent", alignItems: "center" }}>
+            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12, opacity: section === k ? 1 : 0.7 }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {section === "home" ? <MarketingHome onGo={setSection} /> : section === "reviews" ? <ReviewsScreen /> : section === "posts" ? <PostsSection /> : <AiChatScreen />}
+    </View>
+  );
+}
+
+interface AgentPost {
+  id: string;
+  headline: string;
+  subtext: string;
+  badge: string | null;
+  caption: string;
+  hashtags: string[];
+  theme: string;
+  approval: "PENDING" | "APPROVED" | "REJECTED";
+  scheduledAt: string;
+  forDate: string | null;
+  kind: string;
+}
+interface AgentState {
+  config: { enabled: boolean; autoPost: boolean; hour: number };
+  next: AgentPost | null;
+  upcoming: AgentPost[];
+  pendingCount: number;
+}
+interface Overview {
+  google: { score: number; label: string } | null;
+  reviews: { total: number; pending: number };
+}
+interface Growth {
+  done: number;
+  actions: { key: string; title: string; done: boolean; progress: number; target: number }[];
+}
+
+const THEME_BG: Record<string, string> = { festive: "#ea580c", royal: "#4338ca", fresh: "#059669", night: "#0f172a" };
+const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function PosterBlock({ p, small }: { p: AgentPost; small?: boolean }) {
+  return (
+    <View style={{ backgroundColor: THEME_BG[p.theme] ?? C.brand, padding: small ? 12 : 22, alignItems: "center", gap: 6, borderRadius: small ? 12 : 0, minHeight: small ? 0 : 180, justifyContent: "center" }}>
+      {!!p.badge && <Badge text={p.badge} color={THEME_BG[p.theme] ?? C.brand} bg="#fde047" />}
+      <Text style={{ color: "#fff", fontSize: small ? 15 : 24, fontWeight: "900", textAlign: "center" }} numberOfLines={3}>
+        {p.headline}
+      </Text>
+      {!small && <Text style={{ color: "#ffffffdd", textAlign: "center" }}>{p.subtext}</Text>}
+    </View>
+  );
+}
+
+function useAgentActions(reload: () => void) {
+  const toast = useToast();
+  const nav = useNav();
+  return {
+    async accept(p: AgentPost) {
+      try {
+        await post(`/ai/agent/posts/${p.id}/approve`);
+        toast("Approved ✅ (open it on the web app once to add the poster image for Instagram)");
+        reload();
+        nav.refresh();
+      } catch (e) {
+        toast((e as Error).message, true);
+      }
+    },
+    async reject(p: AgentPost) {
+      try {
+        await post(`/ai/agent/posts/${p.id}/reject`);
+        toast("Rejected. AI made a new post for that day");
+        reload();
+        nav.refresh();
+      } catch (e) {
+        toast((e as Error).message, true);
+      }
+    },
+  };
+}
+
+function MarketingHome({ onGo }: { onGo: (s: Section) => void }) {
+  const nav = useNav();
+  const overview = useApi<Overview>("/ai/overview", nav.version);
+  const agent = useApi<AgentState>("/ai/agent", nav.version);
+  const growth = useApi<Growth>("/ai/growth", nav.version);
+  const [showGoals, setShowGoals] = useState(false);
+  const [more, setMore] = useState(false);
+  const actions = useAgentActions(() => {
+    agent.reload();
+    growth.reload();
+  });
+  const reloadAll = () => {
+    overview.reload();
+    agent.reload();
+    growth.reload();
+  };
+
+  if (overview.error) return <ErrorBox message={overview.error} onRetry={reloadAll} />;
+  if (!overview.data || !agent.data) return <Loading />;
+  const g = overview.data.google;
+  const next = agent.data.next;
+  const week = agent.data.upcoming.slice(0, 7);
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={overview.loading} onRefresh={reloadAll} />}>
+      <Card style={{ alignItems: "center" }}>
+        <T muted bold>
+          Marketing score
+        </T>
+        <Text style={{ fontSize: 52, fontWeight: "900", color: C.text, marginTop: 4 }}>{g ? g.score : "–"}</Text>
+        <T muted size={12}>
+          out of 100{g ? ` · ${g.label}` : " · check it on the web app"}
+        </T>
+        <View style={{ height: 8, alignSelf: "stretch", backgroundColor: "#e8eeeb", borderRadius: 999, marginTop: 12, overflow: "hidden" }}>
+          <View style={{ height: 8, width: `${g?.score ?? 0}%`, backgroundColor: C.brand, borderRadius: 999 }} />
+        </View>
+      </Card>
+
+      {growth.data && (
+        <Pressable onPress={() => setShowGoals(!showGoals)} style={{ backgroundColor: C.ink, borderRadius: 18, padding: 14 }}>
+          <View style={[s.row, { gap: 12 }]}>
+            <Text style={{ fontSize: 24 }}>⚡</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: "#fff", fontWeight: "800", fontSize: 16 }}>Growth actions</Text>
+              <Text style={{ color: "#ffffffaa", fontSize: 12 }}>
+                {growth.data.done} of {growth.data.actions.length} done · {growth.data.actions.length - growth.data.done} left this week
+              </Text>
+            </View>
+            <Text style={{ color: "#fff", fontSize: 18 }}>{showGoals ? "˄" : "›"}</Text>
+          </View>
+          {showGoals &&
+            growth.data.actions.map((a) => (
+              <View key={a.key} style={[s.between, { marginTop: 10 }]}>
+                <Text style={{ color: a.done ? "#6ee7b7" : "#fff", flex: 1, fontSize: 13, textDecorationLine: a.done ? "line-through" : "none" }}>
+                  {a.done ? "✓ " : "○ "}
+                  {a.title}
+                </Text>
+                <Text style={{ color: "#ffffff99", fontSize: 12 }}>
+                  {a.progress}/{a.target}
+                </Text>
+              </View>
+            ))}
+        </Pressable>
+      )}
+
+      {overview.data.reviews.pending > 0 && (
+        <Pressable onPress={() => onGo("reviews")}>
+          <Card style={{ backgroundColor: "#fef2f2", borderColor: "#fecaca" }}>
+            <T bold style={{ color: C.gave }}>
+              💬 {overview.data.reviews.pending} Google reviews need a reply
+            </T>
+            <T size={12} muted>
+              Tap to reply with AI
+            </T>
+          </Card>
+        </Pressable>
+      )}
+
+      {next ? (
+        <Card style={{ padding: 0, overflow: "hidden" }}>
+          <Text style={{ textAlign: "center", padding: 12, fontWeight: "700", color: C.text }}>
+            Next post at <Text style={{ color: C.gave }}>{when(next.scheduledAt)}</Text>
+          </Text>
+          <PosterBlock p={next} />
+          <View style={{ padding: 14, gap: 8 }}>
+            <Text style={{ color: C.text, fontSize: 14 }} numberOfLines={more ? undefined : 4}>
+              {next.caption}
+            </Text>
+            <Pressable onPress={() => setMore(!more)}>
+              <T style={{ color: C.brand, fontWeight: "700" }}>{more ? "See less" : "See more"}</T>
+            </Pressable>
+            {next.approval === "PENDING" ? (
+              <>
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <Button title="↻ Reject" variant="secondary" style={{ flex: 1 }} onPress={() => actions.reject(next)} />
+                  <Button title="✓ Accept" variant="success" style={{ flex: 1 }} onPress={() => actions.accept(next)} />
+                </View>
+                <T muted size={12} style={{ textAlign: "center" }}>
+                  {agent.data.config.autoPost ? "If not reviewed, it will be posted automatically." : "If not approved in time, it won't be posted."}
+                </T>
+              </>
+            ) : (
+              <T style={{ color: C.got, textAlign: "center", fontWeight: "700" }}>✓ Approved, goes out on time</T>
+            )}
+          </View>
+        </Card>
+      ) : (
+        <Card>
+          <T muted>{agent.data.config.enabled ? "No post planned yet. The AI agent plans new posts every few hours." : "AI content agent is off (turn it on in the web app → Depioro AI → Settings)."}</T>
+        </Card>
+      )}
+
+      {week.length > 0 && (
+        <Card>
+          <View style={[s.between, { marginBottom: 10 }]}>
+            <T bold size={16}>
+              Social calendar
+            </T>
+            {agent.data.pendingCount > 0 && <Badge text={`${agent.data.pendingCount} pending`} color={C.amber} bg={C.amberSoft} />}
+          </View>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            {week.map((p) => (
+              <Pressable key={p.id} onPress={() => onGo("posts")} style={{ alignItems: "center", width: 44 }}>
+                <Text style={{ fontSize: 10, color: C.muted }}>{new Date(p.scheduledAt).toLocaleDateString("en-IN", { weekday: "short" }).toUpperCase()}</Text>
+                <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginTop: 4, backgroundColor: p.approval === "APPROVED" ? "#3b82f6" : "#fcd34d" }}>
+                  <Text style={{ fontWeight: "800", color: p.approval === "APPROVED" ? "#fff" : "#422006" }}>{new Date(p.scheduledAt).getDate()}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ flexDirection: "row", gap: 12, marginTop: 10 }}>
+            <T size={11} muted>
+              🟡 Generated
+            </T>
+            <T size={11} muted>
+              🔵 Approved
+            </T>
+          </View>
+        </Card>
+      )}
+    </ScrollView>
+  );
+}
+
+interface Review {
+  id: string;
+  author: string;
+  rating: number;
+  text: string;
+  reply: string | null;
+  replyStatus: "PENDING" | "DRAFTED" | "REPLIED";
+}
+
+function ReviewsScreen() {
+  const toast = useToast();
+  const nav = useNav();
+  const [filter, setFilter] = useState<"" | "PENDING" | "REPLIED">("");
+  const { data, loading, error, reload } = useApi<{ reviews: Review[]; counts: Record<string, number> }>(`/ai/reviews${filter === "REPLIED" ? "?status=REPLIED" : ""}`, nav.version);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function act(key: string, fn: () => Promise<unknown>, msg: string) {
+    setBusy(key);
+    try {
+      await fn();
+      toast(msg);
+      reload();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  const list = filter === "PENDING" ? data.reviews.filter((r) => r.replyStatus !== "REPLIED") : data.reviews;
+  const total = Object.values(data.counts).reduce((a, b) => a + b, 0);
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {(
+          [
+            ["", `All (${total})`],
+            ["PENDING", "Pending"],
+            ["REPLIED", `Replied (${data.counts.REPLIED ?? 0})`],
+          ] as const
+        ).map(([k, label]) => (
+          <Pressable key={k} onPress={() => setFilter(k)} style={{ flex: 1, paddingVertical: 10, borderRadius: 999, alignItems: "center", backgroundColor: filter === k ? C.ink : "#fff", borderWidth: 1, borderColor: filter === k ? C.ink : C.border }}>
+            <Text style={{ fontWeight: "700", fontSize: 13, color: filter === k ? "#fff" : C.muted }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Button title="✨ Reply all with AI" onPress={() => act("all", () => post("/ai/reviews/draft"), "AI replies ready")} loading={busy === "all"} />
+      <Button title="🙏 Ask 5 customers for a review" variant="whatsapp" onPress={() => act("ask", () => post("/ai/reviews/request", { limit: 5 }), "Review requests sent on WhatsApp")} loading={busy === "ask"} />
+      {list.length === 0 && <T muted style={{ textAlign: "center", padding: 24 }}>No reviews yet</T>}
+      {list.map((r) => (
+        <Card key={r.id}>
+          <View style={s.between}>
+            <T bold>{r.author}</T>
+            <Text style={{ color: "#f59e0b" }}>{"★".repeat(r.rating)}</Text>
+          </View>
+          {!!r.text && <T style={{ marginTop: 4 }}>{r.text}</T>}
+          {r.reply ? (
+            <View style={{ marginTop: 10, backgroundColor: C.brandSoft, borderRadius: 12, padding: 10 }}>
+              <T size={12} bold style={{ color: C.brand }}>
+                {r.replyStatus === "REPLIED" ? "Your reply" : "AI reply draft"}
+              </T>
+              <T size={13} style={{ marginTop: 2 }}>
+                {r.reply}
+              </T>
+            </View>
+          ) : null}
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+            {r.replyStatus !== "REPLIED" && (
+              <Button small variant="secondary" title={r.reply ? "Rewrite" : "✨ Reply with AI"} loading={busy === r.id} onPress={() => act(r.id, () => post("/ai/reviews/draft", { ids: [r.id] }), "AI reply ready")} />
+            )}
+            {!!r.reply && <Button small variant="secondary" title="Copy / share" onPress={() => Share.share({ message: r.reply! })} />}
+            {!!r.reply && r.replyStatus !== "REPLIED" && (
+              <Button small title="✓ Mark replied" loading={busy === `m${r.id}`} onPress={() => act(`m${r.id}`, () => api(`/ai/reviews/${r.id}`, { method: "PUT", body: { replyStatus: "REPLIED", reply: r.reply } }), "Marked as replied")} />
+            )}
+          </View>
+        </Card>
+      ))}
+    </ScrollView>
+  );
+}
+
+function PostsSection() {
+  const nav = useNav();
+  const agent = useApi<AgentState>("/ai/agent", nav.version);
+  const actions = useAgentActions(() => agent.reload());
+  const pending = agent.data?.upcoming.filter((p) => p.approval === "PENDING") ?? [];
+  return (
+    <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+      {pending.length > 0 && (
+        <View style={{ padding: 16, paddingBottom: 0, gap: 10 }}>
+          <T bold size={16}>
+            Review {pending.length} pending posts
+          </T>
+          {pending.map((p) => (
+            <Card key={p.id} style={{ flexDirection: "row", gap: 12 }}>
+              <View style={{ width: 96 }}>
+                <PosterBlock p={p} small />
+              </View>
+              <View style={{ flex: 1, gap: 6 }}>
+                <T size={13} style={{ color: C.text }}>
+                  {p.caption.slice(0, 90)}…
+                </T>
+                <T size={12} style={{ color: C.amber, fontWeight: "700" }}>
+                  Pending for {when(p.scheduledAt)}
+                </T>
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  <Button small variant="secondary" title="Reject" onPress={() => actions.reject(p)} />
+                  <Button small variant="success" title="Accept" onPress={() => actions.accept(p)} />
+                </View>
+              </View>
+            </Card>
+          ))}
+        </View>
+      )}
+      <AiPostsScreen />
+    </ScrollView>
+  );
+}

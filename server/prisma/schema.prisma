@@ -79,6 +79,9 @@ model Business {
   reviews     GoogleReview[]
   keywords    KeywordRank[]
   competitors CompetitorSnapshot[]
+  storeStats  StoreStat[]
+  gPosts      GooglePost[]
+  gMedia      GoogleMedia[]
 }
 
 model Customer {
@@ -364,6 +367,9 @@ model SocialPost {
   publishedAt DateTime?
   results     Json? // per-channel publish results
   aiGenerated Boolean    @default(true)
+  source      String     @default("MANUAL") // MANUAL | AGENT (daily content agent)
+  approval    String     @default("APPROVED") // PENDING | APPROVED | REJECTED
+  forDate     String? // IST date (YYYY-MM-DD) an agent post is planned for
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
@@ -456,4 +462,50 @@ model CompetitorSnapshot {
   createdAt  DateTime @default(now())
 
   @@index([businessId, createdAt])
+}
+
+/// Daily views of the public online store (for the performance chart).
+model StoreStat {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  date       String // IST YYYY-MM-DD
+  views      Int      @default(0)
+
+  @@unique([businessId, date])
+}
+
+/// Text update for the Google Business Profile (keyword-based, written by AI or the owner).
+model GooglePost {
+  id          String    @id @default(cuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  summary     String
+  keyword     String?
+  source      String    @default("AGENT") // AGENT | MANUAL
+  status      String    @default("SCHEDULED") // SCHEDULED | POSTED | FAILED
+  scheduledAt DateTime
+  postedAt    DateTime?
+  provider    String?
+  error       String?
+  createdAt   DateTime  @default(now())
+
+  @@index([businessId, scheduledAt])
+}
+
+/// Photo queued for the Google Business Profile.
+model GoogleMedia {
+  id          String    @id @default(cuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  imagePath   String
+  category    String    @default("ADDITIONAL") // COVER | PRODUCT | INTERIOR | EXTERIOR | TEAM | ADDITIONAL
+  status      String    @default("SCHEDULED") // SCHEDULED | UPLOADED | FAILED
+  scheduledAt DateTime
+  uploadedAt  DateTime?
+  provider    String?
+  error       String?
+  createdAt   DateTime  @default(now())
+
+  @@index([businessId, scheduledAt])
 }

@@ -16,13 +16,16 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+// Depioro brand (depioro9.in): deep green-black ink + emerald/teal accent
 export const C = {
-  brand: "#4f46e5",
-  brandDark: "#4338ca",
-  brandSoft: "#eef2ff",
-  bg: "#f6f7fb",
+  brand: "#059669",
+  brandDark: "#047857",
+  brandSoft: "#ecfdf5",
+  ink: "#04170f",
+  teal: "#2dd4bf",
+  bg: "#f5f8f6",
   card: "#ffffff",
-  text: "#0f172a",
+  text: "#0e1a15",
   muted: "#64748b",
   faint: "#94a3b8",
   border: "#e2e8f0",
@@ -34,7 +37,7 @@ export const C = {
 };
 
 type Variant = "primary" | "secondary" | "danger" | "success" | "whatsapp" | "ghost";
-const BG: Record<Variant, string> = { primary: C.brand, secondary: C.card, danger: C.gave, success: C.got, whatsapp: C.whatsapp, ghost: "transparent" };
+const BG: Record<Variant, string> = { primary: C.ink, secondary: C.card, danger: C.gave, success: C.got, whatsapp: C.whatsapp, ghost: "transparent" };
 
 export function Button({
   title,
@@ -183,8 +186,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 export const useToast = () => useContext(ToastCtx);
 
 export const s = StyleSheet.create({
-  btn: { borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", flexDirection: "row" },
-  btnSmall: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10 },
+  btn: { borderRadius: 999, paddingVertical: 13, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", flexDirection: "row" },
+  btnSmall: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999 },
   btnText: { fontSize: 15, fontWeight: "700" },
   card: { backgroundColor: C.card, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: "#eef0f4" },
   label: { fontSize: 13, fontWeight: "600", color: "#334155", marginBottom: 6 },

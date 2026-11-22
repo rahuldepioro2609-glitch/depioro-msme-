@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthProvider, NavProvider, useAuth, useNav, type Route, type Tab } from "./src/context";
 import { AiChatScreen, AiPostsScreen } from "./src/screens/Ai";
+import { MarketingHub } from "./src/screens/Marketing";
 import { LoginScreen, OnboardingScreen } from "./src/screens/Auth";
 import { BillScreen, BillsScreen, NewBillScreen } from "./src/screens/Bills";
 import { HomeScreen } from "./src/screens/Home";
@@ -14,7 +15,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "home", label: "Home", icon: "🏠" },
   { key: "khata", label: "Khata", icon: "📒" },
   { key: "bills", label: "Bills", icon: "🧾" },
-  { key: "ai", label: "AI", icon: "✨" },
+  { key: "ai", label: "Marketing", icon: "✨" },
   { key: "more", label: "More", icon: "☰" },
 ];
 
@@ -79,7 +80,7 @@ function Shell() {
         ) : tab === "bills" ? (
           <BillsScreen />
         ) : tab === "ai" ? (
-          <AiChatScreen />
+          <MarketingHub />
         ) : (
           <MoreScreen />
         )}

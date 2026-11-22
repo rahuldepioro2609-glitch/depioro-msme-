@@ -7,7 +7,7 @@ interface SendArgs {
   business: Business;
   to: string;
   body: string;
-  kind: "REMINDER" | "INVOICE" | "RECEIPT" | "CAMPAIGN" | "ORDER" | "STOCK_ALERT" | "REPORT";
+  kind: "REMINDER" | "INVOICE" | "RECEIPT" | "CAMPAIGN" | "ORDER" | "STOCK_ALERT" | "REPORT" | "REVIEW_REQUEST";
   customerId?: string | null;
   campaignId?: string | null;
   automated?: boolean;

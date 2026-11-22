@@ -13,7 +13,15 @@ import {
   reminderText,
 } from "./templates.js";
 
-export type RuleType = "PAYMENT_REMINDER" | "INVOICE_WHATSAPP" | "PAYMENT_RECEIPT" | "ORDER_UPDATES" | "LOW_STOCK_ALERT" | "DAILY_REPORT";
+export type RuleType =
+  | "PAYMENT_REMINDER"
+  | "INVOICE_WHATSAPP"
+  | "PAYMENT_RECEIPT"
+  | "ORDER_UPDATES"
+  | "LOW_STOCK_ALERT"
+  | "DAILY_REPORT"
+  | "CONTENT_AGENT"
+  | "GOOGLE_POSTS";
 
 export interface ReminderConfig {
   minDue: number; // paise
@@ -53,6 +61,17 @@ export const RULES: Record<RuleType, { title: string; description: string; defau
     title: "Daily report on WhatsApp",
     description: "Every morning you get yesterday's sales, payments, dues, new orders, Google reviews to reply and upcoming festivals on WhatsApp.",
     defaults: { hour: 9 },
+  },
+  CONTENT_AGENT: {
+    title: "AI content agent",
+    description:
+      "AI plans one social post for each of the next few days (festivals, products, greetings, tips). Approve or reject them; approved posts go to Facebook/Instagram automatically at the set time.",
+    defaults: { hour: 11, daysAhead: 3, autoPost: true, channels: ["FACEBOOK", "INSTAGRAM"] },
+  },
+  GOOGLE_POSTS: {
+    title: "Google profile updates",
+    description: "AI writes keyword-rich updates for your Google Business Profile on a schedule, so Google sees your business as active.",
+    defaults: { hour: 10, everyDays: 2 },
   },
 };
 
