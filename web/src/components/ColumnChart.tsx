@@ -60,17 +60,19 @@ export function ColumnChart({
           <span>{data[data.length - 1]?.label}</span>
         </div>
       )}
-      <table className="sr-only">
-        <caption>{ariaLabel}</caption>
-        <tbody>
-          {data.map((d, i) => (
-            <tr key={i}>
-              <td>{d.tooltip ?? d.label}</td>
-              <td>{format(d.value)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <tbody>
+            {data.map((d, i) => (
+              <tr key={i}>
+                <td>{d.tooltip ?? d.label}</td>
+                <td>{format(d.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

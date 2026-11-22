@@ -157,7 +157,7 @@ export function Layout() {
     <div className="min-h-screen">
       <aside className="no-print fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r border-slate-200 bg-white p-4 lg:block">{sidebar}</aside>
 
-      <header className="no-print sticky top-0 z-30 flex items-center gap-3 bg-night px-4 py-3 text-white lg:hidden">
+      <header className="no-print sticky top-0 z-30 flex items-center gap-2 bg-night px-3 py-3 min-[360px]:gap-3 min-[360px]:px-4 text-white lg:hidden">
         <button onClick={() => setOpen(true)} className="-ml-1 rounded-lg p-1.5 hover:bg-white/10" aria-label="Menu">
           <Menu className="size-5" />
         </button>
@@ -199,10 +199,10 @@ export function Layout() {
           <Link
             key={n.label}
             to={hrefOf(n)}
-            className={cx("relative mx-0.5 my-1.5 flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-semibold", isActive(n) ? "bg-white/10 text-white" : "text-white/55")}
+            className={cx("relative mx-0.5 my-1.5 flex flex-col items-center gap-1 rounded-2xl px-0.5 py-1.5 text-[10px] font-semibold", isActive(n) ? "bg-white/10 text-white" : "text-white/55")}
           >
             <n.icon className="size-5" />
-            <span className="truncate px-0.5">{n.label}</span>
+            <span className="line-clamp-2 w-full px-0.5 text-center leading-[1.15]">{n.label}</span>
             {n.badge && badges[n.badge] > 0 && <span className="absolute right-[22%] top-1 size-2 rounded-full bg-red-500" />}
           </Link>
         ))}

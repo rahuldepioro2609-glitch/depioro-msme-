@@ -46,7 +46,7 @@ export function NotificationsButton({ dark }: { dark?: boolean }) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className={cx("relative flex size-9 items-center justify-center rounded-full transition", dark ? "bg-white/10 text-white hover:bg-white/20" : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50")}
+        className={cx("relative flex size-9 shrink-0 items-center justify-center rounded-full transition", dark ? "bg-white/10 text-white hover:bg-white/20" : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50")}
         aria-label={notes.length ? `Notifications: ${notes.length} new` : "Notifications"}
       >
         <Bell className="size-[18px]" />
@@ -102,9 +102,15 @@ export function HelpButton({ dark }: { dark?: boolean }) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className={cx("flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition", dark ? "bg-white/10 text-white hover:bg-white/20" : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50")}
+        aria-label="Help"
+        className={cx(
+          "flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition",
+          // on very narrow phones only the icon shows, so the business name keeps its room
+          dark ? "w-9 bg-white/10 text-white hover:bg-white/20 min-[360px]:w-auto min-[360px]:px-3" : "border border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50",
+        )}
       >
-        <CircleHelp className="size-4" /> Help
+        <CircleHelp className="size-4" />
+        <span className={cx(dark && "hidden min-[360px]:inline")}>Help</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="Help">
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200">

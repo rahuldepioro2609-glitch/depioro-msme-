@@ -156,7 +156,7 @@ function ScoreCarousel({ data, go }: { data: AiOverview; go: (tab: string) => vo
   );
 }
 
-const slideCls = "flex w-full shrink-0 snap-center flex-col items-center px-6 pb-3 pt-6 text-center";
+const slideCls = "flex w-full shrink-0 snap-center flex-col items-center px-4 pb-3 pt-6 min-[360px]:px-6 text-center";
 
 function ScoreSlide({ data, go }: { data: AiOverview; go: (tab: string) => void }) {
   const b = useBusiness();
@@ -183,10 +183,11 @@ function ScoreSlide({ data, go }: { data: AiOverview; go: (tab: string) => void 
       )}
       {why && <p className="mt-2 max-w-xs text-xs text-slate-500">Based on your Google profile: photos, reviews and replies, posts, timings, website and details. 75+ is Good.</p>}
       {!b.gbpConnected && (
-        <button onClick={() => go("settings")} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-red-50 px-3.5 py-2.5 text-left text-sm">
-          <AlertCircle className="size-4 shrink-0 text-red-600" />
-          <span className="flex-1 font-semibold text-red-700">Google not connected</span>
-          <span className="flex items-center font-bold text-ink-900">
+        <button onClick={() => go("settings")} className="mt-3 flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl bg-red-50 px-3.5 py-2.5 text-left text-sm">
+          <span className="flex flex-1 items-center gap-2 whitespace-nowrap font-semibold text-red-700">
+            <AlertCircle className="size-4 shrink-0 text-red-600" /> Google not connected
+          </span>
+          <span className="ml-auto flex items-center whitespace-nowrap font-bold text-ink-900">
             How to fix <ChevronRight className="size-4" />
           </span>
         </button>
@@ -431,13 +432,13 @@ function SocialConnect({ onConnect }: { onConnect: () => void }) {
       <p className="mb-4 text-sm text-slate-500">Connect your pages to let the AI agent post for you</p>
       <div className="space-y-2">
         {rows.map((r) => (
-          <button key={r.name} onClick={onConnect} className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-3 text-left hover:bg-slate-50">
-            <span className={cx("flex size-11 items-center justify-center rounded-full", r.bg)}>{r.icon}</span>
-            <span className="flex-1">
+          <button key={r.name} onClick={onConnect} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-slate-200 bg-slate-50/50 p-3 text-left hover:bg-slate-50">
+            <span className={cx("flex size-11 shrink-0 items-center justify-center rounded-full", r.bg)}>{r.icon}</span>
+            <span className="min-w-0 flex-1">
               <span className="block font-semibold">{r.name}</span>
               <span className={cx("block text-xs", r.connected ? "text-emerald-700" : "text-slate-500")}>{r.connected ? "Connected" : "Not connected"}</span>
             </span>
-            <span className="text-sm font-bold text-brand-700">{r.connected ? "Manage" : "Connect"} ›</span>
+            <span className="ml-auto whitespace-nowrap text-sm font-bold text-brand-700">{r.connected ? "Manage" : "Connect"} ›</span>
           </button>
         ))}
       </div>
@@ -459,8 +460,8 @@ function HowItWorksCard() {
   const [open, setOpen] = useState(false);
   return (
     <Card className="overflow-hidden">
-      <button onClick={() => setOpen(true)} className="flex w-full items-center gap-4 p-4 text-left hover:bg-slate-50/60">
-        <span className="bg-night-gradient relative flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl">
+      <button onClick={() => setOpen(true)} className="flex w-full flex-col gap-3 p-4 text-left hover:bg-slate-50/60 min-[360px]:flex-row min-[360px]:items-center min-[360px]:gap-4">
+        <span className="bg-night-gradient relative flex h-24 w-full shrink-0 min-[360px]:h-20 min-[360px]:w-28 items-center justify-center overflow-hidden rounded-2xl">
           <span className="bg-brand-gradient absolute -right-4 -top-4 size-16 rounded-full opacity-30 blur-xl" />
           <span className="bg-brand-gradient relative flex size-10 items-center justify-center rounded-full text-ink-900 shadow-lg">
             <Play className="ml-0.5 size-5 fill-current" />
@@ -569,18 +570,23 @@ function DailyReportCard({ enabled, hour }: { enabled: boolean; hour: number }) 
     onError: (e) => toast(errorText(e), "error"),
   });
   return (
-    <Card className="flex items-center gap-4 p-4">
-      <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#25D366]/15 text-[#128C7E]">
-        <MessageCircle className="size-5" />
+    // the controls drop below the text on very narrow screens instead of squeezing it
+    <Card className="flex flex-wrap items-center gap-3 p-4">
+      <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-3">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#25D366]/15 text-[#128C7E]">
+          <MessageCircle className="size-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">Daily report on WhatsApp</p>
+          <p className="text-xs text-slate-500">Every morning at {hour}:00: reviews, posts, website visits and festivals</p>
+        </div>
       </div>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">Daily report on WhatsApp</p>
-        <p className="text-xs text-slate-500">Every morning at {hour}:00: reviews, posts, website visits and festivals</p>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <Button size="sm" variant="ghost" onClick={() => send.mutate()} loading={send.isPending} title="Send today's report now" aria-label="Send today's report now">
+          <Send className="size-3.5" />
+        </Button>
+        <Toggle checked={enabled} onChange={(v) => toggle.mutate(v)} />
       </div>
-      <Button size="sm" variant="ghost" onClick={() => send.mutate()} loading={send.isPending} title="Send today's report now">
-        <Send className="size-3.5" />
-      </Button>
-      <Toggle checked={enabled} onChange={(v) => toggle.mutate(v)} />
     </Card>
   );
 }

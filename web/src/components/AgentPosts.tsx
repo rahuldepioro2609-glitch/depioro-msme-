@@ -191,15 +191,15 @@ export function SocialCalendar({ onOpenPending }: { onOpenPending?: () => void }
     <Card className="p-5">
       <h2 className="mb-3 text-lg font-bold">Social calendar</h2>
       {agent && agent.pendingCount > 0 && (
-        <button onClick={onOpenPending} className="bg-brand-gradient mb-4 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-ink-900 shadow-sm">
-          <span className="flex size-8 items-center justify-center rounded-full bg-white/40">
+        <button onClick={onOpenPending} className="bg-brand-gradient mb-4 flex w-full items-center gap-2 rounded-2xl px-3 py-3 text-left text-ink-900 shadow-sm min-[360px]:gap-3 min-[360px]:px-4">
+          <span className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-white/40 min-[360px]:flex">
             <Clock className="size-4" />
           </span>
-          <span className="flex-1 text-sm font-bold">
+          <span className="min-w-0 flex-1 text-sm font-bold">
             {agent.pendingCount} poster{agent.pendingCount > 1 ? "s" : ""} pending for approval
           </span>
-          <span className="flex items-center text-xs font-bold">
-            Review <ChevronRight className="size-4" />
+          <span className="flex shrink-0 items-center text-xs font-bold">
+            <span className="hidden min-[360px]:inline">Review</span> <ChevronRight className="size-4" />
           </span>
         </button>
       )}

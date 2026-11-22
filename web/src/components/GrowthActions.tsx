@@ -63,23 +63,26 @@ export function GrowthActionsBar() {
       <div className="pointer-events-none sticky bottom-20 z-20 mt-6 flex items-center justify-center gap-2 lg:bottom-6">
         <button
           onClick={() => setOpen(true)}
-          className="bg-night-gradient pointer-events-auto flex min-w-0 max-w-md flex-1 items-center gap-3 rounded-full py-2 pl-2 pr-4 text-left text-white shadow-xl ring-1 ring-white/10 transition hover:scale-[1.01]"
+          className="bg-night-gradient pointer-events-auto flex min-w-0 max-w-md flex-1 items-center gap-2 rounded-full py-2 pl-2 pr-3 text-left text-white shadow-xl ring-1 ring-white/10 transition hover:scale-[1.01] min-[360px]:gap-3 min-[360px]:pr-4"
           aria-label={`Growth actions: ${data.done} of ${total} done this week`}
         >
-          <span className="bg-brand-gradient flex size-10 shrink-0 items-center justify-center rounded-full text-ink-900">
+          <span className="bg-brand-gradient flex size-9 shrink-0 items-center justify-center rounded-full text-ink-900 min-[360px]:size-10">
             <Zap className="size-5" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold">
-              Growth action <span className="text-teal-accent">{data.done}/{total}</span>
+            <span className="flex items-baseline gap-1 whitespace-nowrap text-sm font-bold">
+              <span className="truncate">Growth action</span>
+              <span className="shrink-0 text-teal-accent">
+                {data.done}/{total}
+              </span>
             </span>
             <span className="block truncate text-[11px] text-white/65">{next ? `Next: ${next.title}` : "All done this week 🎉"}</span>
           </span>
-          <ChevronRight className="size-4 shrink-0 text-white/60" />
+          <ChevronRight className="hidden size-4 shrink-0 text-white/60 min-[360px]:block" />
         </button>
         <button
           onClick={() => setAsking(true)}
-          className="bg-brand-gradient pointer-events-auto flex size-14 shrink-0 items-center justify-center rounded-full text-ink-900 shadow-xl ring-4 ring-white transition hover:scale-105"
+          className="bg-brand-gradient pointer-events-auto flex size-12 shrink-0 items-center justify-center rounded-full text-ink-900 shadow-xl ring-4 ring-white transition hover:scale-105 min-[360px]:size-14"
           aria-label="Ask Depioro AI by voice"
           title="Ask Depioro AI by voice"
         >

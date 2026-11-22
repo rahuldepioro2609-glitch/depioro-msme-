@@ -44,17 +44,19 @@ export function SalesChart({ data }: { data: { date: string; total: number }[] }
           </span>
         ))}
       </div>
-      <table className="sr-only">
-        <caption>Sales in the last 7 days</caption>
-        <tbody>
-          {data.map((d) => (
-            <tr key={d.date}>
-              <td>{day(d.date)}</td>
-              <td>{rupees(d.total)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="sr-only">
+        <table>
+          <caption>Sales in the last 7 days</caption>
+          <tbody>
+            {data.map((d) => (
+              <tr key={d.date}>
+                <td>{day(d.date)}</td>
+                <td>{rupees(d.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
