@@ -7,6 +7,11 @@ export interface Business {
   stateCode: string;
   storeSlug: string;
   brandColor: string;
+  city?: string | null;
+  gbpConnected?: boolean;
+  metaConnected?: boolean;
+  metaPageId?: string | null;
+  metaIgUserId?: string | null;
 }
 export interface User {
   id: string;

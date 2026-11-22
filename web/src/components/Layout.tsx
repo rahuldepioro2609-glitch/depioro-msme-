@@ -30,6 +30,7 @@ import { api } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { AI_TABS, BUSINESS_TOOLS, aiHref, type AiTab } from "../lib/features";
 import { initials } from "../lib/format";
+import { HelpButton, NotificationsButton } from "./HeaderActions";
 import { Logo } from "./Logo";
 import { cx } from "./ui";
 
@@ -160,13 +161,15 @@ export function Layout() {
         <button onClick={() => setOpen(true)} className="-ml-1 rounded-lg p-1.5 hover:bg-white/10" aria-label="Menu">
           <Menu className="size-5" />
         </button>
-        <span className="flex size-9 items-center justify-center rounded-full bg-white">
-          <Logo size="sm" markOnly />
-        </span>
-        <div className="min-w-0">
+        <Link to="/settings" className="bg-brand-gradient flex size-10 shrink-0 items-center justify-center rounded-full p-[2px]" aria-label="Business profile">
+          <span className="flex size-full items-center justify-center rounded-full bg-night text-sm font-extrabold text-white">{initials(business.name)}</span>
+        </Link>
+        <div className="min-w-0 flex-1">
           <p className="truncate font-bold leading-tight">{business.name}</p>
           <p className="truncate text-[11px] text-white/60">{user?.phone}</p>
         </div>
+        <HelpButton dark />
+        <NotificationsButton dark />
       </header>
 
       {open && (
@@ -183,6 +186,10 @@ export function Layout() {
 
       <main className="px-4 pb-28 pt-5 sm:px-6 lg:ml-64 lg:px-8 lg:pb-10 lg:pt-8">
         <div key={location.pathname} className="mx-auto max-w-6xl">
+          <div className="no-print mb-4 hidden items-center justify-end gap-2 lg:flex">
+            <HelpButton />
+            <NotificationsButton />
+          </div>
           <Outlet />
         </div>
       </main>

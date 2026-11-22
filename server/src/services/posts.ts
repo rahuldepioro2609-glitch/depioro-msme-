@@ -29,8 +29,34 @@ export async function publishSocialPost(postId: string) {
   });
 }
 
+/** With auto-post on, an unreviewed agent post is approved this long before it goes out. */
+export const AUTO_APPROVE_BEFORE_MS = 2 * 3600_000;
+
+/** When the owner's review window closes for a pending agent post (null when auto-post is off). */
+export const autoApproveAt = (scheduledAt: Date | null, autoPost: boolean) =>
+  autoPost && scheduledAt ? new Date(scheduledAt.getTime() - AUTO_APPROVE_BEFORE_MS) : null;
+
+/** Approve pending agent posts that are 2 hours (or less) away, for businesses with auto-post on. */
+export async function autoApproveDuePosts() {
+  const soon = new Date(Date.now() + AUTO_APPROVE_BEFORE_MS);
+  const due = await prisma.socialPost.findMany({
+    where: { source: "AGENT", status: "SCHEDULED", approval: "PENDING", scheduledAt: { lte: soon } },
+    select: { id: true, businessId: true },
+  });
+  const autoPost = new Map<string, boolean>();
+  let approved = 0;
+  for (const p of due) {
+    if (!autoPost.has(p.businessId)) autoPost.set(p.businessId, (await agentConfig(p.businessId)).autoPost);
+    if (!autoPost.get(p.businessId)) continue;
+    await prisma.socialPost.update({ where: { id: p.id }, data: { approval: "APPROVED" } });
+    approved++;
+  }
+  return approved;
+}
+
 /** Scheduled + agent posts whose time has come: publish approved ones, skip rejected / unapproved. */
 export async function publishDuePosts() {
+  await autoApproveDuePosts();
   const due = await prisma.socialPost.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: new Date() } } });
   let published = 0;
   for (const p of due) {

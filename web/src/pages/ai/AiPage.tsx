@@ -15,7 +15,7 @@ import { ReviewsTab } from "./Reviews";
 import { StudioTab } from "./Studio";
 
 const TABS = [
-  { id: "overview", title: "Marketing", subtitle: "Your Google, social media and reviews in one place" },
+  { id: "overview", title: "Home", subtitle: "Your Google, social media and reviews in one place" },
   { id: "reviews", title: "Review Replies", subtitle: "Reply to Google reviews with AI and ask happy customers for more" },
   { id: "posts", title: "AI Post", subtitle: "Your AI content agent plans posts; you approve, it posts to Facebook & Instagram" },
   { id: "gposts", title: "Google Post", subtitle: "Keyword-rich updates for your Google Business Profile" },
@@ -35,6 +35,8 @@ export function AiPage() {
 
   return (
     <>
+      {/* on phones Home starts straight with the cards, like the app; the header already shows the business */}
+      <div className={tab === "overview" ? "hidden lg:block" : undefined}>
       <PageHeader
         title={TABS.find((t) => t.id === tab)!.title}
         subtitle={TABS.find((t) => t.id === tab)!.subtitle}
@@ -46,6 +48,7 @@ export function AiPage() {
           )
         }
       />
+      </div>
       {!status ? (
         <Spinner />
       ) : tab === "overview" ? (

@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, Clock, RefreshCw, Sparkles } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Clock, MapPin, RefreshCw, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, post as apiPost } from "../lib/api";
+import { useBusiness } from "../lib/auth";
 import { dateIN } from "../lib/format";
 import type { AgentState, CalendarStatus, SocialPost } from "../lib/types";
 import { PosterCanvas } from "./PosterCanvas";
@@ -77,6 +78,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "nume
 
 /** "Next post scheduled at …" card with Accept / Reject. */
 export function NextPostCard() {
+  const b = useBusiness();
   const { data, isLoading } = useAgent();
   const { accept, reject } = useAgentActions();
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -88,27 +90,41 @@ export function NextPostCard() {
   if (!data?.config.enabled)
     return (
       <Card className="p-5 text-center text-sm text-slate-500">
-        The AI content agent is off. Turn it on in Depioro AI → Settings to get a post planned for every day.
+        The AI content agent is off. Turn it on in Marketing Settings to get a post planned for every day.
       </Card>
     );
   if (!post) return <Card className="p-5 text-center text-sm text-slate-500">No posts planned yet. The agent plans new posts every few hours.</Card>;
+  const place = [b.city, b.address].filter(Boolean)[0];
 
   return (
     <Card className="overflow-hidden">
-      <div className="border-b border-slate-100 px-5 py-3 text-center">
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-b border-slate-100 px-5 py-3 text-center">
         <p className="text-sm font-semibold">
           Next post scheduled at <span className="text-red-600">{when(post.scheduledAt!)}</span>
         </p>
+        {post.approval === "APPROVED" ? <Badge color="blue">Approved</Badge> : <Badge color="amber">Waiting for approval</Badge>}
       </div>
       <div className="grid gap-0 md:grid-cols-2">
         <PosterCanvas ref={canvas} post={post} className="aspect-square w-full" />
         <div className="flex flex-col p-5">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            {post.approval === "APPROVED" ? <Badge color="blue">Approved</Badge> : <Badge color="amber">Waiting for your approval</Badge>}
-            <Badge>{post.kind.toLowerCase()}</Badge>
-            {post.occasion && <Badge color="brand">{post.occasion}</Badge>}
+          <div className="mb-3 flex items-center gap-3">
+            <span className="bg-brand-gradient flex size-10 shrink-0 items-center justify-center rounded-full p-[2px]">
+              <span className="flex size-full items-center justify-center rounded-full bg-white text-xs font-extrabold text-ink-900">{b.name.slice(0, 1).toUpperCase()}</span>
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-bold">{b.name}</span>
+              {place && (
+                <span className="flex items-center gap-1 truncate text-xs text-slate-500">
+                  <MapPin className="size-3 shrink-0" /> {place}
+                </span>
+              )}
+            </span>
+            <span className="flex shrink-0 gap-1">
+              <Badge>{post.kind.toLowerCase()}</Badge>
+              {post.occasion && <Badge color="brand">{post.occasion}</Badge>}
+            </span>
           </div>
-          <p className={cx("whitespace-pre-line text-sm text-slate-700", !more && "line-clamp-5")}>{post.caption}</p>
+          <p className={cx("whitespace-pre-line text-sm text-slate-700", !more && "line-clamp-4")}>{post.caption}</p>
           <button onClick={() => setMore(!more)} className="mt-1 self-start text-sm font-semibold text-brand-700">
             {more ? "See less" : "See more"}
           </button>
@@ -117,15 +133,23 @@ export function NextPostCard() {
             {post.approval !== "APPROVED" ? (
               <>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button variant="secondary" onClick={() => reject.mutate(post)} loading={reject.isPending}>
-                    <RefreshCw className="size-4" /> Reject
-                  </Button>
-                  <Button variant="success" onClick={() => accept.mutate({ post, canvas: canvas.current })} loading={accept.isPending}>
-                    <Check className="size-4" /> Accept
-                  </Button>
+                  <button
+                    onClick={() => reject.mutate(post)}
+                    disabled={reject.isPending || accept.isPending}
+                    className="flex items-center justify-center gap-1.5 rounded-full border-2 border-red-500 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-60"
+                  >
+                    {reject.isPending ? <RefreshCw className="size-4 animate-spin" /> : <X className="size-4" />} Reject
+                  </button>
+                  <button
+                    onClick={() => accept.mutate({ post, canvas: canvas.current })}
+                    disabled={reject.isPending || accept.isPending}
+                    className="flex items-center justify-center gap-1.5 rounded-full border-2 border-emerald-600 py-2.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-60"
+                  >
+                    {accept.isPending ? <RefreshCw className="size-4 animate-spin" /> : <Check className="size-4" />} Accept
+                  </button>
                 </div>
                 <p className="mt-2 text-center text-xs text-slate-500">
-                  {data.config.autoPost ? "If not reviewed, it will be posted automatically." : "If not approved in time, it won't be posted."} Reject makes a new one.
+                  {data.config.autoPost ? "If not rejected, it will be approved 2 hours before posting." : "If not approved in time, it won't be posted."} Reject makes a new one.
                 </p>
               </>
             ) : (
@@ -167,20 +191,24 @@ export function SocialCalendar({ onOpenPending }: { onOpenPending?: () => void }
     <Card className="p-5">
       <h2 className="mb-3 text-lg font-bold">Social calendar</h2>
       {agent && agent.pendingCount > 0 && (
-        <button onClick={onOpenPending} className="bg-night-gradient mb-4 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-white">
-          <Clock className="size-5 text-teal-accent" />
-          <span className="flex-1 text-sm font-semibold">
+        <button onClick={onOpenPending} className="bg-brand-gradient mb-4 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-ink-900 shadow-sm">
+          <span className="flex size-8 items-center justify-center rounded-full bg-white/40">
+            <Clock className="size-4" />
+          </span>
+          <span className="flex-1 text-sm font-bold">
             {agent.pendingCount} poster{agent.pendingCount > 1 ? "s" : ""} pending for approval
           </span>
-          <ChevronRight className="size-4" />
+          <span className="flex items-center text-xs font-bold">
+            Review <ChevronRight className="size-4" />
+          </span>
         </button>
       )}
       <div className="mb-3 flex items-center justify-between">
-        <button onClick={() => shift(-1)} className="rounded-full border border-slate-200 p-1.5 hover:bg-slate-50" aria-label="Previous month">
+        <button onClick={() => shift(-1)} className="rounded-full border-2 border-red-400 p-1 text-red-500 hover:bg-red-50" aria-label="Previous month">
           <ChevronLeft className="size-4" />
         </button>
         <p className="font-bold">{first.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" })}</p>
-        <button onClick={() => shift(1)} className="rounded-full border border-slate-200 p-1.5 hover:bg-slate-50" aria-label="Next month">
+        <button onClick={() => shift(1)} className="rounded-full border-2 border-red-400 p-1 text-red-500 hover:bg-red-50" aria-label="Next month">
           <ChevronRight className="size-4" />
         </button>
       </div>
@@ -294,7 +322,7 @@ export function AgentQueue() {
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <p className="font-semibold">Review {list.length} pending posts</p>
           <p className="flex items-center gap-2 whitespace-nowrap text-sm text-slate-500">
-            {data.config.autoPost ? "Auto post in" : "Expires in"} <Countdown to={data.nextAutoPostAt} />
+            {data.config.autoPost ? "Auto-approve in" : "Expires in"} <Countdown to={data.nextAutoPostAt} />
           </p>
         </div>
       )}

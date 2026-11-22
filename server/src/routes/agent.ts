@@ -14,6 +14,7 @@ import { addDays, agentConfig, calendarMonth, ensureAgentPosts, generateAgentPos
 import { istDate } from "../services/dailyReport.js";
 import { ensureGooglePosts } from "../services/googleQueue.js";
 import { growthActions } from "../services/growthActions.js";
+import { autoApproveAt } from "../services/posts.js";
 import { sendWhatsApp } from "../services/notify.js";
 import { UPLOAD_DIR } from "./ai.js";
 
@@ -34,7 +35,9 @@ agentRouter.get("/agent", async (req, res) => {
     take: 20,
   });
   const pending = upcoming.filter((p) => p.approval === "PENDING");
-  res.json({ config, next: upcoming[0] ?? null, upcoming, pendingCount: pending.length, nextAutoPostAt: pending[0]?.scheduledAt ?? null });
+  // with auto-post on, the countdown runs to the auto-approval (2 h before posting); otherwise to the post time, when it expires
+  const first = pending[0]?.scheduledAt ?? null;
+  res.json({ config, next: upcoming[0] ?? null, upcoming, pendingCount: pending.length, nextAutoPostAt: autoApproveAt(first, config.autoPost) ?? first });
 });
 
 agentRouter.get("/calendar", async (req, res) => {

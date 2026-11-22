@@ -44,6 +44,26 @@ body {
   background-image: radial-gradient(120% 120% at 100% 0%, #0b3b2c 0%, #041d15 55%, #03120c 100%);
 }
 
+/* swipe rows (home carousel) without a visible scrollbar */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes mic-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(239 68 68 / 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgb(239 68 68 / 0);
+  }
+}
+.mic-pulse {
+  animation: mic-pulse 1.2s ease-out infinite;
+}
+
 @media print {
   body {
     background: #fff;

@@ -1,61 +1,52 @@
 /**
- * Half-circle score meter (0-100). Thin band underneath shows the Poor / Average / Good zones;
- * the thick arc fills up to the score. The label is always written out, never colour alone.
+ * Half-circle score meter (0-100) in four zones: Poor, Needs work, Average, Good.
+ * A ring marker sits on the score. The zone name is always written out, never colour alone.
  */
-const BANDS = [
-  { from: 0, to: 50, color: "#fca5a5" }, // poor
-  { from: 50, to: 75, color: "#fcd34d" }, // average
-  { from: 75, to: 100, color: "#6ee7b7" }, // good
+export const ZONES = [
+  { from: 0, to: 25, color: "#ef4444", soft: "#fee2e2", ink: "#b91c1c", label: "Poor" },
+  { from: 25, to: 50, color: "#f97316", soft: "#ffedd5", ink: "#c2410c", label: "Needs work" },
+  { from: 50, to: 75, color: "#eab308", soft: "#fef9c3", ink: "#854d0e", label: "Average" },
+  { from: 75, to: 100, color: "#16a34a", soft: "#dcfce7", ink: "#15803d", label: "Good" },
 ];
+
+export const zoneOf = (score: number) => ZONES.find((z) => score < z.to) ?? ZONES[ZONES.length - 1];
+export const scoreLabel = (score: number) => zoneOf(score).label;
 
 const R = 80;
 const CX = 100;
-const CY = 96;
+const CY = 92;
 const point = (v: number, r = R) => {
   const a = Math.PI * (1 - v / 100); // 0 → left, 100 → right
   return [CX + r * Math.cos(a), CY - r * Math.sin(a)];
 };
-const arc = (from: number, to: number, r = R) => {
-  const [x1, y1] = point(from, r);
-  const [x2, y2] = point(to, r);
-  return `M ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2}`;
+const arc = (from: number, to: number) => {
+  const [x1, y1] = point(from);
+  const [x2, y2] = point(to);
+  return `M ${x1} ${y1} A ${R} ${R} 0 0 1 ${x2} ${y2}`;
 };
 
-export function scoreLabel(score: number) {
-  return score >= 75 ? "Good" : score >= 50 ? "Average" : "Poor";
-}
-
-export function ScoreGauge({ score, size = 220, dark }: { score: number; size?: number; dark?: boolean }) {
-  const s = Math.max(0, Math.min(100, score));
-  const [mx, my] = point(s);
-  const label = scoreLabel(s);
+export function ScoreGauge({ score, size = 280, dark, empty }: { score: number; size?: number; dark?: boolean; empty?: boolean }) {
+  const s = Math.max(0, Math.min(100, Math.round(score)));
+  const zone = zoneOf(s);
+  const [mx, my] = point(Math.max(1, Math.min(99, s)));
   return (
-    <svg viewBox="0 0 200 118" style={{ width: "100%", maxWidth: size, height: "auto" }} role="img" aria-label={`Google score ${s} out of 100, ${label}`}>
-      {BANDS.map((b) => (
-        <path key={b.from} d={arc(b.from + 0.8, b.to - 0.8, R + 14)} fill="none" stroke={b.color} strokeWidth="4" strokeLinecap="round" />
+    <svg viewBox="0 0 200 112" style={{ width: "100%", maxWidth: size, height: "auto" }} role="img" aria-label={empty ? "Score not checked yet" : `Score ${s} out of 100, ${zone.label}`}>
+      {ZONES.map((z) => (
+        <path key={z.from} d={arc(z.from + 1.6, z.to - 1.6)} fill="none" stroke={z.color} strokeWidth="9" strokeLinecap="round" opacity={empty ? 0.25 : 1} />
       ))}
-      <path d={arc(0, 100)} fill="none" stroke={dark ? "rgba(255,255,255,0.14)" : "#e8eeeb"} strokeWidth="14" strokeLinecap="round" />
-      {s > 0 && <path d={arc(0, s)} fill="none" stroke="url(#depioro-gauge)" strokeWidth="14" strokeLinecap="round" />}
-      <circle cx={mx} cy={my} r="9" fill={dark ? "#041d15" : "#fff"} stroke="#059669" strokeWidth="4" />
-      <defs>
-        <linearGradient id="depioro-gauge" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0%" stopColor="#10b981" />
-          <stop offset="100%" stopColor="#2dd4bf" />
-        </linearGradient>
-      </defs>
-      <text x={CX} y={CY - 18} textAnchor="middle" fontSize="34" fontWeight="800" fill={dark ? "#fff" : "#0e1a15"}>
-        {s}
-        <tspan fontSize="16" fontWeight="700">
-          %
-        </tspan>
+      {!empty && <circle cx={mx} cy={my} r="8.5" fill={dark ? "#041d15" : "#fff"} stroke={zone.color} strokeWidth="4.5" />}
+      <text x={CX} y={CY - 8} textAnchor="middle" fontSize="40" fontWeight="800" fill={dark ? "#fff" : "#0e1a15"}>
+        {empty ? "–" : s}
+        {!empty && (
+          <tspan fontSize="24" fontWeight="700">
+            %
+          </tspan>
+        )}
       </text>
-      <text x={CX} y={CY + 2} textAnchor="middle" fontSize="10" fill={dark ? "rgba(255,255,255,0.7)" : "#64748b"}>
-        out of 100
-      </text>
-      <text x={CX - R - 7} y={CY + 18} textAnchor="middle" fontSize="9" fill={dark ? "rgba(255,255,255,0.6)" : "#94a3b8"}>
+      <text x={CX - R} y={CY + 18} textAnchor="middle" fontSize="11" fontWeight="800" fill="#ef4444">
         0
       </text>
-      <text x={CX + R + 7} y={CY + 18} textAnchor="middle" fontSize="9" fill={dark ? "rgba(255,255,255,0.6)" : "#94a3b8"}>
+      <text x={CX + R} y={CY + 18} textAnchor="middle" fontSize="11" fontWeight="800" fill="#16a34a">
         100
       </text>
     </svg>

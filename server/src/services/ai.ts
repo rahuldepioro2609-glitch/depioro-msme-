@@ -336,7 +336,7 @@ function mockChat(b: Business, snapshot: string, message: string): ChatAnswer {
   }
   return {
     reply:
-      "Main Depioro AI hoon (abhi test mode mein). Aap mujhse pooch sakte hain:\n• Is mahine kitni sale hui?\n• Kis ka udhaar baaki hai?\n• Customers ke liye offer message likho\n• Diwali ka post banao\n\nAsli AI jawab ke liye server/.env mein ANTHROPIC_API_KEY daalein.",
+      "Main Depioro AI hoon (abhi test mode mein). Aap mujhse pooch sakte hain:\n• Google par zyada customers kaise aayein?\n• Reviews kaise badhaun?\n• Customers ke liye offer message likho\n• Agle festival ka post banao\n\nAsli AI jawab ke liye server/.env mein ANTHROPIC_API_KEY daalein.",
     campaign: null,
     post: null,
   };

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Megaphone, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Card, Spinner, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -26,6 +26,8 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const [pending, setPending] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, Pick<ChatResult, "campaign" | "post">>>({});
   const bottom = useRef<HTMLDivElement>(null);
+  const location = useLocation();
+  const askedFromHome = useRef(false);
 
   const send = useMutation({
     mutationFn: (message: string) => post<ChatResult>("/ai/chat", { message }),
@@ -58,6 +60,16 @@ export function AssistantTab({ status }: { status: AiStatus }) {
     setText("");
     send.mutate(msg);
   };
+
+  // a question spoken on Home (mic button) arrives as router state: send it once, then clear it so a refresh doesn't resend
+  const homeAsk = (location.state as { ask?: string } | null)?.ask;
+  useEffect(() => {
+    if (!homeAsk || askedFromHome.current || isLoading) return;
+    askedFromHome.current = true;
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    submit(homeAsk);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeAsk, isLoading]);
 
   const messages = history ?? [];
   return (

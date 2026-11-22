@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Share, Text, View } from "react-native";
 import { api, post, useApi } from "../api";
-import { useNav } from "../context";
+import { useAuth, useNav } from "../context";
+import { initials, prettyPhone } from "../format";
 import { Badge, Button, C, Card, ErrorBox, Loading, T, s, useToast } from "../ui";
 import { AiPostsScreen } from "./Ai";
 
@@ -26,8 +27,40 @@ interface AgentState {
   pendingCount: number;
 }
 interface Overview {
-  google: { score: number; label: string } | null;
-  reviews: { total: number; pending: number };
+  google: { score: number; label: string; change: number | null } | null;
+  reviews: { total: number; pending: number; avgRating: number | null };
+}
+
+// same four zones as the web meter; the zone name is always written next to the colour
+const ZONES = [
+  { to: 25, color: "#ef4444", soft: "#fee2e2", ink: "#b91c1c", label: "Poor" },
+  { to: 50, color: "#f97316", soft: "#ffedd5", ink: "#c2410c", label: "Needs work" },
+  { to: 75, color: "#eab308", soft: "#fef9c3", ink: "#854d0e", label: "Average" },
+  { to: 100, color: "#16a34a", soft: "#dcfce7", ink: "#15803d", label: "Good" },
+];
+const zoneOf = (score: number) => ZONES.find((z) => score < z.to) ?? ZONES[ZONES.length - 1];
+
+/** Four-zone score bar with a ring marker at the score. */
+function ScoreMeter({ score, empty }: { score: number; empty: boolean }) {
+  const zone = zoneOf(score);
+  return (
+    <View style={{ alignSelf: "stretch", marginTop: 14 }}>
+      <View style={{ flexDirection: "row", gap: 4 }}>
+        {ZONES.map((z) => (
+          <View key={z.to} style={{ flex: 1, height: 9, borderRadius: 999, backgroundColor: z.color, opacity: empty ? 0.25 : 1 }} />
+        ))}
+      </View>
+      {!empty && (
+        <View
+          style={{ position: "absolute", top: -5, left: `${Math.max(2, Math.min(98, score))}%`, marginLeft: -9, width: 19, height: 19, borderRadius: 10, backgroundColor: "#fff", borderWidth: 4, borderColor: zone.color }}
+        />
+      )}
+      <View style={[s.between, { marginTop: 6 }]}>
+        <Text style={{ fontSize: 11, fontWeight: "800", color: "#ef4444" }}>0</Text>
+        <Text style={{ fontSize: 11, fontWeight: "800", color: "#16a34a" }}>100</Text>
+      </View>
+    </View>
+  );
 }
 interface Growth {
   done: number;
@@ -78,6 +111,7 @@ function useAgentActions(reload: () => void) {
 
 export function MarketingHome() {
   const nav = useNav();
+  const { user, business } = useAuth();
   const onGo = (s: Section) => nav.setTab(s === "chat" ? "ai" : s === "home" ? "home" : s);
   const overview = useApi<Overview>("/ai/overview", nav.version);
   const agent = useApi<AgentState>("/ai/agent", nav.version);
@@ -100,19 +134,89 @@ export function MarketingHome() {
   const next = agent.data.next;
   const week = agent.data.upcoming.slice(0, 7);
 
+  const zone = zoneOf(g?.score ?? 0);
+  const connections = [
+    { label: "Google", done: Boolean(business?.gbpConnected) },
+    { label: "Facebook", done: Boolean(business?.metaConnected && business?.metaPageId) },
+    { label: "Instagram", done: Boolean(business?.metaConnected && business?.metaIgUserId) },
+  ];
+  const connected = connections.filter((x) => x.done).length;
+  const alerts = overview.data.reviews.pending + agent.data.pendingCount;
+
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={overview.loading} onRefresh={reloadAll} />}>
+    <ScrollView contentContainerStyle={{ paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={overview.loading} onRefresh={reloadAll} />}>
+      {/* header: business + notifications */}
+      <View style={[s.row, { backgroundColor: C.ink, paddingHorizontal: 16, paddingVertical: 12, gap: 12 }]}>
+        <View style={{ width: 42, height: 42, borderRadius: 21, padding: 2, backgroundColor: C.teal }}>
+          <View style={{ flex: 1, borderRadius: 19, backgroundColor: C.ink, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: "#fff", fontWeight: "900" }}>{initials(business?.name ?? "")}</Text>
+          </View>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: "#fff", fontWeight: "800", fontSize: 16 }} numberOfLines={1}>
+            {business?.name}
+          </Text>
+          <Text style={{ color: "#ffffff99", fontSize: 12 }}>{user ? prettyPhone(user.phone) : ""}</Text>
+        </View>
+        <Pressable onPress={() => onGo("chat")} style={{ backgroundColor: "#ffffff1f", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 }}>
+          <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13 }}>? Help</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => onGo(overview.data!.reviews.pending > 0 ? "reviews" : "posts")}
+          accessibilityLabel={`Notifications: ${alerts}`}
+          style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "#ffffff1f", alignItems: "center", justifyContent: "center" }}
+        >
+          <Text style={{ fontSize: 16 }}>🔔</Text>
+          {alerts > 0 && (
+            <View style={{ position: "absolute", top: -3, right: -3, minWidth: 17, height: 17, borderRadius: 9, backgroundColor: "#ef4444", alignItems: "center", justifyContent: "center", paddingHorizontal: 3 }}>
+              <Text style={{ color: "#fff", fontSize: 10, fontWeight: "800" }}>{alerts}</Text>
+            </View>
+          )}
+        </Pressable>
+      </View>
+
+      <View style={{ paddingHorizontal: 16, gap: 14 }}>
+      {connected < connections.length && (
+        <View style={{ backgroundColor: C.ink, borderRadius: 22, padding: 16, gap: 8 }}>
+          <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900" }}>
+            Activate <Text style={{ color: C.teal }}>AI marketing</Text>
+          </Text>
+          <Text style={{ color: "#ffffffb3", fontSize: 13 }}>Connect once. Depioro AI then posts, replies to reviews and grows your business every day.</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {connections.map((x) => (
+              <Text key={x.label} style={{ fontSize: 12, fontWeight: "700", color: x.done ? "#6ee7b7" : "#ffffffbf", backgroundColor: "#ffffff1a", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+                {x.done ? "✓" : "○"} {x.label}
+              </Text>
+            ))}
+          </View>
+          <T size={12} style={{ color: "#ffffff99" }}>
+            Connect in the web app → Marketing Settings ({connected}/{connections.length} done)
+          </T>
+        </View>
+      )}
+
       <Card style={{ alignItems: "center" }}>
         <T muted bold>
           Marketing score
         </T>
-        <Text style={{ fontSize: 52, fontWeight: "900", color: C.text, marginTop: 4 }}>{g ? g.score : "–"}</Text>
-        <T muted size={12}>
-          out of 100{g ? ` · ${g.label}` : " · check it on the web app"}
-        </T>
-        <View style={{ height: 8, alignSelf: "stretch", backgroundColor: "#e8eeeb", borderRadius: 999, marginTop: 12, overflow: "hidden" }}>
-          <View style={{ height: 8, width: `${g?.score ?? 0}%`, backgroundColor: C.brand, borderRadius: 999 }} />
-        </View>
+        <Text style={{ fontSize: 52, fontWeight: "900", color: C.text, marginTop: 4 }}>
+          {g ? g.score : "–"}
+          {g && <Text style={{ fontSize: 26 }}>%</Text>}
+        </Text>
+        {g ? (
+          <Text style={{ backgroundColor: zone.soft, color: zone.ink, fontWeight: "800", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 4, overflow: "hidden" }}>{zone.label}</Text>
+        ) : (
+          <T muted size={12}>
+            Not checked yet · check it on the web app
+          </T>
+        )}
+        <ScoreMeter score={g?.score ?? 0} empty={!g} />
+        {!business?.gbpConnected && (
+          <View style={[s.between, { alignSelf: "stretch", backgroundColor: "#fef2f2", borderRadius: 14, padding: 12, marginTop: 12 }]}>
+            <Text style={{ color: "#b91c1c", fontWeight: "700" }}>⚠ Google not connected</Text>
+            <Text style={{ color: C.text, fontWeight: "800", fontSize: 12 }}>Fix in web app ›</Text>
+          </View>
+        )}
       </Card>
 
       {growth.data && (
@@ -171,11 +275,15 @@ export function MarketingHome() {
             {next.approval === "PENDING" ? (
               <>
                 <View style={{ flexDirection: "row", gap: 10 }}>
-                  <Button title="↻ Reject" variant="secondary" style={{ flex: 1 }} onPress={() => actions.reject(next)} />
-                  <Button title="✓ Accept" variant="success" style={{ flex: 1 }} onPress={() => actions.accept(next)} />
+                  <Pressable onPress={() => actions.reject(next)} style={{ flex: 1, borderWidth: 2, borderColor: "#ef4444", borderRadius: 999, paddingVertical: 11, alignItems: "center" }}>
+                    <Text style={{ color: "#dc2626", fontWeight: "800" }}>✕ Reject</Text>
+                  </Pressable>
+                  <Pressable onPress={() => actions.accept(next)} style={{ flex: 1, borderWidth: 2, borderColor: C.brand, borderRadius: 999, paddingVertical: 11, alignItems: "center" }}>
+                    <Text style={{ color: C.brandDark, fontWeight: "800" }}>✓ Accept</Text>
+                  </Pressable>
                 </View>
                 <T muted size={12} style={{ textAlign: "center" }}>
-                  {agent.data.config.autoPost ? "If not reviewed, it will be posted automatically." : "If not approved in time, it won't be posted."}
+                  {agent.data.config.autoPost ? "If not rejected, it will be approved 2 hours before posting." : "If not approved in time, it won't be posted."}
                 </T>
               </>
             ) : (
@@ -217,6 +325,7 @@ export function MarketingHome() {
           </View>
         </Card>
       )}
+      </View>
     </ScrollView>
   );
 }
