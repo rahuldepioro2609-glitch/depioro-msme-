@@ -108,6 +108,22 @@ Depioro AI uses Anthropic's Claude (`claude-opus-5-5` by default) through the of
 - **Facebook / Instagram:** set `SOCIAL_PROVIDER=meta` and a public `PUBLIC_API_URL` (Instagram downloads the poster from it); each business enters its Page ID, Instagram account ID and Page access token in Depioro AI → AI Settings. The token is stored on the server and never sent back to the app.
 - Festival dates for 2026–27 follow common Hindu calendars; Eid dates depend on moon sighting and are marked approximate. Update `server/src/lib/festivals.ts` each year.
 
+## Google Business Profile connection (phase 2)
+
+With the connection, Depioro posts **review replies, Google updates and photos directly on the shop's Google listing**, syncs **all** reviews (not just 5), can **auto-reply to good reviews**, and shows **Google views, calls and direction requests** on the home screen. Without it, those features run in test mode.
+
+One-time setup by the app owner:
+
+1. **Google Cloud project:** console.cloud.google.com → new project.
+2. **Enable APIs:** "My Business Account Management API", "My Business Business Information API", "Google My Business API" (reviews, posts, photos) and "Business Profile Performance API".
+3. **Request API access:** Google only allows these APIs after approval. Submit the Business Profile API access request form for your project (search "Business Profile APIs prerequisites"). Until approved, calls fail with a quota/permission error.
+4. **OAuth consent screen:** External, app name "Depioro", add the scope `https://www.googleapis.com/auth/business.manage`. While in "Testing", add your Google account as a test user; publish/verify it before onboarding other businesses.
+5. **OAuth client:** Credentials → Create credentials → OAuth client ID → Web application. Authorized redirect URI: `https://<your-api-domain>/api/google/oauth/callback` (for local testing `http://localhost:4000/api/google/oauth/callback`).
+6. **server/.env:** set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PUBLIC_API_URL` (public **https** URL; Google downloads photos from it), then restart the API.
+7. **Each shop owner:** Depioro AI → Settings → **Connect with Google** → sign in with the account that manages the Google Maps listing → pick the location.
+
+Security: the Google refresh token is encrypted (AES-256-GCM) before it is stored and is never sent to the apps. Disconnecting revokes it at Google.
+
 ## How the automation works
 
 - A scheduler (`AUTOMATION_CRON`, default every 15 min) sends scheduled campaigns and runs the **payment reminder** rule between 9 AM and 8 PM IST.
@@ -137,4 +153,5 @@ All routes are under `/api`. Logged-in routes need `Authorization: Bearer <token
 | Automation | `GET /automations`, `PUT /automations/:type`, `POST /automations/PAYMENT_REMINDER/run`, `GET /messages` |
 | Reports | `GET /reports/dashboard`, `GET /reports/gst?month=YYYY-MM` |
 | Public | `GET /public/store/:slug`, `POST /public/store/:slug/orders`, `GET /public/invoices/:id`, `GET /public/pay/:id` |
+| Google connection | `GET /google/status`, `POST /google/connect`, `GET /google/oauth/callback`, `GET /google/locations`, `POST /google/location`, `POST /google/disconnect`, `GET /ai/google-insights`, `POST /ai/reviews/:id/post-reply` |
 | Depioro AI | `GET /ai/status`, `GET /ai/festivals`, `POST /ai/posts/generate`, `GET/POST /ai/posts`, `PUT/DELETE /ai/posts/:id`, `POST /ai/posts/:id/image`, `POST /ai/posts/:id/publish`, `PUT /ai/social`, `GET /ai/google`, `POST /ai/google/search`, `POST /ai/google/audit`, `POST /ai/google/replies`, `GET/POST/DELETE /ai/chat` |

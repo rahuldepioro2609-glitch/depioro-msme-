@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { FESTIVALS } from "../lib/festivals.js";
 import { googleBusiness } from "../providers/googleBusiness.js";
+import { links } from "./templates.js";
 import { googlePostText, type Lang } from "./ai.js";
 import { listRules } from "./automation.js";
 import { addDays, istAt } from "./contentAgent.js";
@@ -42,7 +43,7 @@ export async function publishDueGoogle() {
   const now = new Date();
   const posts = await prisma.googlePost.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: now } }, include: { business: true } });
   for (const p of posts) {
-    const r = await googleBusiness.createPost(p.business, p.summary);
+    const r = await googleBusiness.createPost(p.business, p.summary, links.store(p.business));
     await prisma.googlePost.update({ where: { id: p.id }, data: { status: r.ok ? "POSTED" : "FAILED", postedAt: r.ok ? new Date() : null, provider: r.provider, error: r.error ?? null } });
   }
   const media = await prisma.googleMedia.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: now } }, include: { business: true } });

@@ -251,13 +251,14 @@ interface Review {
   text: string;
   reply: string | null;
   replyStatus: "PENDING" | "DRAFTED" | "REPLIED";
+  googleName: string | null;
 }
 
 function ReviewsScreen() {
   const toast = useToast();
   const nav = useNav();
   const [filter, setFilter] = useState<"" | "PENDING" | "REPLIED">("");
-  const { data, loading, error, reload } = useApi<{ reviews: Review[]; counts: Record<string, number> }>(`/ai/reviews${filter === "REPLIED" ? "?status=REPLIED" : ""}`, nav.version);
+  const { data, loading, error, reload } = useApi<{ reviews: Review[]; counts: Record<string, number>; gbpConnected: boolean }>(`/ai/reviews${filter === "REPLIED" ? "?status=REPLIED" : ""}`, nav.version);
   const [busy, setBusy] = useState<string | null>(null);
 
   async function act(key: string, fn: () => Promise<unknown>, msg: string) {
@@ -317,8 +318,11 @@ function ReviewsScreen() {
             {r.replyStatus !== "REPLIED" && (
               <Button small variant="secondary" title={r.reply ? "Rewrite" : "✨ Reply with AI"} loading={busy === r.id} onPress={() => act(r.id, () => post("/ai/reviews/draft", { ids: [r.id] }), "AI reply ready")} />
             )}
+            {!!r.reply && data.gbpConnected && !!r.googleName && r.replyStatus !== "REPLIED" && (
+              <Button small title="Post to Google" loading={busy === `g${r.id}`} onPress={() => act(`g${r.id}`, () => post(`/ai/reviews/${r.id}/post-reply`, { reply: r.reply }), "Reply posted on Google ✅")} />
+            )}
             {!!r.reply && <Button small variant="secondary" title="Copy / share" onPress={() => Share.share({ message: r.reply! })} />}
-            {!!r.reply && r.replyStatus !== "REPLIED" && (
+            {!!r.reply && r.replyStatus !== "REPLIED" && !(data.gbpConnected && r.googleName) && (
               <Button small title="✓ Mark replied" loading={busy === `m${r.id}`} onPress={() => act(`m${r.id}`, () => api(`/ai/reviews/${r.id}`, { method: "PUT", body: { replyStatus: "REPLIED", reply: r.reply } }), "Marked as replied")} />
             )}
           </View>

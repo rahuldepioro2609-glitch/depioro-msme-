@@ -58,6 +58,12 @@ model Business {
   googleLng         Float?
   googleCategory    String? // e.g. "Grocery store" (from Google)
   googleMapsUrl     String?
+  // Google Business Profile (OAuth) connection
+  gbpRefreshToken   String? // AES-256-GCM encrypted, never returned by the API
+  gbpAccount        String? // "accounts/123"
+  gbpLocation       String? // "locations/456"
+  gbpLocationTitle  String?
+  gbpConnectedAt    DateTime?
   metaPageId        String? // Facebook Page id for auto-posting
   metaIgUserId      String? // Instagram business account id
   metaAccessToken   String? // Page access token (never returned by the API)
@@ -418,6 +424,7 @@ model GoogleReview {
   business    Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
   source      String // GOOGLE | MANUAL
   externalKey String // dedupe key for synced reviews
+  googleName  String? // GBP review resource name, used to post replies
   author      String
   rating      Int
   text        String      @default("")

@@ -21,7 +21,8 @@ export type RuleType =
   | "LOW_STOCK_ALERT"
   | "DAILY_REPORT"
   | "CONTENT_AGENT"
-  | "GOOGLE_POSTS";
+  | "GOOGLE_POSTS"
+  | "REVIEW_AUTO_REPLY";
 
 export interface ReminderConfig {
   minDue: number; // paise
@@ -68,6 +69,11 @@ export const RULES: Record<RuleType, { title: string; description: string; defau
       "AI plans one social post for each of the next few days (festivals, products, greetings, tips). Approve or reject them; approved posts go to Facebook/Instagram automatically at the set time.",
     defaults: { hour: 11, daysAhead: 3, autoPost: true, channels: ["FACEBOOK", "INSTAGRAM"] },
   },
+  REVIEW_AUTO_REPLY: {
+    title: "Auto-reply to Google reviews",
+    description: "When your Google Business Profile is connected, AI replies to new reviews with good ratings automatically. Lower ratings wait for you.",
+    defaults: { minStars: 4 },
+  },
   GOOGLE_POSTS: {
     title: "Google profile updates",
     description: "AI writes keyword-rich updates for your Google Business Profile on a schedule, so Google sees your business as active.",
@@ -86,7 +92,7 @@ export async function listRules(businessId: string) {
       data: missing.map((type) => ({
         businessId,
         type,
-        enabled: type !== "PAYMENT_REMINDER", // reminders are opt-in, the rest are on by default
+        enabled: type !== "PAYMENT_REMINDER" && type !== "REVIEW_AUTO_REPLY", // reminders and auto-replies are opt-in
         config: RULES[type].defaults as object,
       })),
       skipDuplicates: true,

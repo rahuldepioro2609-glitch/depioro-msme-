@@ -22,6 +22,8 @@ export interface Business {
   metaPageId?: string | null;
   metaIgUserId?: string | null;
   metaConnected?: boolean;
+  gbpConnected?: boolean;
+  gbpLocationTitle?: string | null;
 }
 
 export interface User {
@@ -254,6 +256,7 @@ export interface AiChatMessage {
 export interface ReviewItem {
   id: string;
   source: "GOOGLE" | "MANUAL";
+  googleName?: string | null;
   author: string;
   rating: number;
   text: string;
@@ -358,4 +361,31 @@ export interface GoogleMediaT {
   scheduledAt: string;
   uploadedAt: string | null;
   error: string | null;
+}
+
+export interface GoogleStatusT {
+  configured: boolean;
+  signedIn: boolean;
+  connected: boolean;
+  location: { name: string; title: string | null } | null;
+  connectedAt: string | null;
+  redirectUri: string;
+}
+
+export interface GbpLocationT {
+  account: string;
+  accountName: string;
+  location: string;
+  title: string;
+  address: string;
+  placeId: string | null;
+  mapsUri: string | null;
+}
+
+export interface GoogleInsightsT {
+  connected: boolean;
+  from?: string;
+  to?: string;
+  totals?: { views: number; calls: number; directions: number; website: number };
+  series?: { date: string; views: number; calls: number; directions: number; website: number }[];
 }

@@ -9,7 +9,8 @@ import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } fr
 import { competitorInsights, keywordIdeas, reviewReplies, type Lang } from "../services/ai.js";
 import { buildDailyReport, sendDailyReport } from "../services/dailyReport.js";
 import { scoreLabel } from "../services/googleScore.js";
-import { syncGoogle } from "../services/reviews.js";
+import { postReplyToGoogle, syncReviews } from "../services/reviews.js";
+import { gbpConnected } from "../providers/googleBusiness.js";
 import { sampleCompetitors, sampleRank } from "../services/sampleGoogle.js";
 
 /** Dhanda-style growth tools: overview, reviews inbox, competitors, keyword ranks, daily report. */
@@ -70,14 +71,19 @@ growthRouter.get("/reviews", async (req, res) => {
     reviews,
     counts: Object.fromEntries(counts.map((c) => [c.replyStatus, c._count])),
     mapsUrl: b.googleMapsUrl,
-    canSync: placesEnabled() && Boolean(b.googlePlaceId),
+    canSync: gbpConnected(b) || (placesEnabled() && Boolean(b.googlePlaceId)),
+    gbpConnected: gbpConnected(b),
   });
 });
 
 growthRouter.post("/reviews/sync", async (req, res) => {
-  const b = biz(req);
-  const { added } = await syncGoogle(b);
-  res.json({ added });
+  res.json(await syncReviews(biz(req)));
+});
+
+/** Publish a reply on Google (needs the Google Business Profile connection). */
+growthRouter.post("/reviews/:id/post-reply", async (req, res) => {
+  const { reply } = z.object({ reply: z.string().trim().min(2).max(4000) }).parse(req.body);
+  res.json(await postReplyToGoogle(biz(req), param(req, "id"), reply));
 });
 
 growthRouter.post("/reviews", async (req, res) => {

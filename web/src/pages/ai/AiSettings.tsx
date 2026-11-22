@@ -5,6 +5,7 @@ import { Badge, Button, Card, Field, Input, Select, Toggle, errorText, useToast 
 import { api, put } from "../../lib/api";
 import { useAuth, useBusiness } from "../../lib/auth";
 import type { AiStatus, Business } from "../../lib/types";
+import { GoogleConnectCard } from "./GoogleConnect";
 
 export function AiSettingsTab({ status }: { status: AiStatus }) {
   const business = useBusiness();
@@ -27,6 +28,7 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      <GoogleConnectCard />
       <AgentSettings />
       <Card className="space-y-4 p-5">
         <h2 className="font-semibold">AI engine</h2>

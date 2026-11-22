@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Copy, Crosshair, ExternalLink, Eye, Facebook, FileText, Globe, Instagram, MapPin, MessageCircle, Send, Users } from "lucide-react";
+import { ArrowRight, ChevronDown, Copy, Crosshair, ExternalLink, Eye, Facebook, FileText, Globe, Instagram, MapPin, MessageCircle, Navigation, Phone, Send, Users } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { NextPostCard, SocialCalendar } from "../../components/AgentPosts";
@@ -9,7 +9,7 @@ import { ScoreGauge } from "../../components/ScoreGauge";
 import { Badge, Button, Card, Spinner, Toggle, cx, errorText, useToast } from "../../components/ui";
 import { api, post, put } from "../../lib/api";
 import { useBusiness } from "../../lib/auth";
-import type { AiOverview, CompetitorRowT, CompetitorSnapshotT, PerformanceT } from "../../lib/types";
+import type { AiOverview, CompetitorRowT, CompetitorSnapshotT, GoogleInsightsT, PerformanceT } from "../../lib/types";
 
 export function OverviewTab() {
   const [, setParams] = useSearchParams();
@@ -69,15 +69,35 @@ export function OverviewTab() {
   );
 }
 
-const METRICS = [
-  { key: "views", label: "Store views", icon: Eye },
-  { key: "leads", label: "Leads (orders)", icon: Users },
-  { key: "bills", label: "Bills", icon: FileText },
-] as const;
+interface Metric {
+  key: string;
+  label: string;
+  icon: React.ElementType;
+  total: number;
+  series: { date: string; value: number }[];
+}
 
 function Performance() {
-  const [metric, setMetric] = useState<(typeof METRICS)[number]["key"]>("views");
-  const { data } = useQuery({ queryKey: ["ai-performance"], queryFn: () => api<PerformanceT>("/ai/performance?days=30") });
+  const { data: store } = useQuery({ queryKey: ["ai-performance"], queryFn: () => api<PerformanceT>("/ai/performance?days=30") });
+  const { data: google } = useQuery({ queryKey: ["ai-google-insights"], queryFn: () => api<GoogleInsightsT>("/ai/google-insights?days=30") });
+  const metrics: Metric[] = [];
+  if (google?.connected && google.series && google.totals) {
+    const g = google.series;
+    metrics.push(
+      { key: "gviews", label: "Google views", icon: Eye, total: google.totals.views, series: g.map((d) => ({ date: d.date, value: d.views })) },
+      { key: "gcalls", label: "Calls", icon: Phone, total: google.totals.calls, series: g.map((d) => ({ date: d.date, value: d.calls })) },
+      { key: "gdir", label: "Directions", icon: Navigation, total: google.totals.directions, series: g.map((d) => ({ date: d.date, value: d.directions })) },
+    );
+  }
+  if (store) {
+    metrics.push(
+      { key: "views", label: "Store views", icon: Globe, total: store.totals.views, series: store.series.map((d) => ({ date: d.date, value: d.views })) },
+      { key: "leads", label: "Leads (orders)", icon: Users, total: store.totals.leads, series: store.series.map((d) => ({ date: d.date, value: d.leads })) },
+      { key: "bills", label: "Bills", icon: FileText, total: store.totals.bills, series: store.series.map((d) => ({ date: d.date, value: d.bills })) },
+    );
+  }
+  const [picked, setPicked] = useState<string | null>(null);
+  const current = metrics.find((m) => m.key === picked) ?? metrics[0];
   return (
     <Card className="p-5">
       <div className="mb-3 flex items-center justify-between">
@@ -85,30 +105,31 @@ function Performance() {
         <span className="text-xs font-medium text-slate-500">Last 30 days</span>
       </div>
       <div className="mb-4 grid grid-cols-3 gap-2">
-        {METRICS.map((m) => (
+        {metrics.map((m) => (
           <button
             key={m.key}
-            onClick={() => setMetric(m.key)}
-            className={cx("rounded-2xl border p-3 text-left transition", metric === m.key ? "border-brand-500 bg-brand-50" : "border-slate-200 hover:bg-slate-50")}
+            onClick={() => setPicked(m.key)}
+            className={cx("rounded-2xl border p-3 text-left transition", current?.key === m.key ? "border-brand-500 bg-brand-50" : "border-slate-200 hover:bg-slate-50")}
           >
             <span className="flex items-center gap-1.5 text-xs text-slate-500">
               <m.icon className="size-3.5" /> {m.label}
             </span>
-            <span className="mt-1 block text-xl font-extrabold">{data?.totals[m.key] ?? "-"}</span>
+            <span className="mt-1 block text-xl font-extrabold">{m.total}</span>
           </button>
         ))}
       </div>
-      {data && (
+      {current && (
         <ColumnChart
-          ariaLabel={`${METRICS.find((m) => m.key === metric)!.label} per day, last 30 days`}
-          data={data.series.map((d) => ({
-            label: new Date(`${d.date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
-            value: d[metric],
-          }))}
-          emptyText="No activity in the last 30 days"
+          ariaLabel={`${current.label} per day, last 30 days`}
+          data={current.series.map((d) => ({ label: new Date(`${d.date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }), value: d.value }))}
+          emptyText="No activity in this period"
         />
       )}
-      <p className="mt-2 text-[11px] text-slate-400">Views and leads come from your Depioro online store. Google views and calls need the Google Business Profile connection (coming soon).</p>
+      <p className="mt-2 text-[11px] text-slate-400">
+        {google?.connected
+          ? `Google numbers are from your Business Profile (${google.from} to ${google.to}; Google updates them with a few days' delay). Store views and leads come from your Depioro store.`
+          : "Views and leads come from your Depioro online store. Connect Google Business Profile in Settings to also see Google views, calls and directions."}
+      </p>
     </Card>
   );
 }

@@ -7,7 +7,8 @@ import { biz } from "../lib/auth.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
 import { dateInput } from "../lib/validate.js";
-import { googleBusiness } from "../providers/googleBusiness.js";
+import { dailyInsights, gbpConnected, googleBusiness } from "../providers/googleBusiness.js";
+import { links } from "../services/templates.js";
 import { googlePostText, type Lang } from "../services/ai.js";
 import { addDays, agentConfig, calendarMonth, ensureAgentPosts, generateAgentPost, istAt, rejectAgentPost } from "../services/contentAgent.js";
 import { istDate } from "../services/dailyReport.js";
@@ -103,6 +104,23 @@ agentRouter.get("/performance", async (req, res) => {
   res.json({ days, totals: { views: sum("views"), leads: sum("leads"), bills: sum("bills") }, series });
 });
 
+/** Google Business Profile views / calls / directions / website clicks (needs the Google connection). */
+agentRouter.get("/google-insights", async (req, res) => {
+  const b = biz(req);
+  if (!gbpConnected(b)) return res.json({ connected: false });
+  const { days } = z.object({ days: z.coerce.number().int().min(7).max(90).default(30) }).parse(req.query);
+  // Google's numbers lag by a few days, so end the range 3 days ago
+  const to = addDays(istDate(), -3);
+  const from = addDays(to, -days + 1);
+  const rows = await dailyInsights(b, from, to);
+  const series = Array.from({ length: days }, (_, i) => {
+    const date = addDays(from, i);
+    return rows.find((r) => r.date === date) ?? { date, views: 0, calls: 0, directions: 0, website: 0 };
+  });
+  const sum = (k: "views" | "calls" | "directions" | "website") => series.reduce((s, x) => s + x[k], 0);
+  res.json({ connected: true, from, to, totals: { views: sum("views"), calls: sum("calls"), directions: sum("directions"), website: sum("website") }, series });
+});
+
 // ---------------------------------------------------------------- reviews: trend + review requests
 
 agentRouter.get("/reviews/trend", async (req, res) => {
@@ -164,7 +182,7 @@ agentRouter.get("/google-posts", async (req, res) => {
   const b = biz(req);
   await ensureGooglePosts(b);
   const posts = await prisma.googlePost.findMany({ where: { businessId: b.id }, orderBy: { scheduledAt: "desc" }, take: 100 });
-  res.json({ posts, live: googleBusiness.live, keywords: await prisma.keywordRank.count({ where: { businessId: b.id } }) });
+  res.json({ posts, live: gbpConnected(b), keywords: await prisma.keywordRank.count({ where: { businessId: b.id } }) });
 });
 
 agentRouter.post("/google-posts", async (req, res) => {
@@ -186,7 +204,7 @@ agentRouter.post("/google-posts/:id/now", async (req, res) => {
   const b = biz(req);
   const p = await prisma.googlePost.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
   if (!p) throw notFound("Post");
-  const r = await googleBusiness.createPost(b, p.summary);
+  const r = await googleBusiness.createPost(b, p.summary, links.store(b));
   res.json(await prisma.googlePost.update({ where: { id: p.id }, data: { status: r.ok ? "POSTED" : "FAILED", postedAt: r.ok ? new Date() : null, provider: r.provider, error: r.error ?? null } }));
 });
 
@@ -202,7 +220,7 @@ agentRouter.delete("/google-posts/:id", async (req, res) => {
 
 agentRouter.get("/google-media", async (req, res) => {
   const b = biz(req);
-  res.json({ media: await prisma.googleMedia.findMany({ where: { businessId: b.id }, orderBy: { scheduledAt: "desc" }, take: 100 }), live: googleBusiness.live });
+  res.json({ media: await prisma.googleMedia.findMany({ where: { businessId: b.id }, orderBy: { scheduledAt: "desc" }, take: 100 }), live: gbpConnected(b) });
 });
 
 agentRouter.post("/google-media", async (req, res) => {

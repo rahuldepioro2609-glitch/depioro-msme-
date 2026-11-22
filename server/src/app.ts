@@ -11,6 +11,7 @@ import { aiRouter, UPLOAD_DIR } from "./routes/ai.js";
 import { authRouter } from "./routes/auth.js";
 import { businessRouter } from "./routes/business.js";
 import { customersRouter } from "./routes/customers.js";
+import { googlePublicRouter, googleRouter } from "./routes/googleConnect.js";
 import { growthRouter } from "./routes/growth.js";
 import { invoicesRouter } from "./routes/invoices.js";
 import { automationsRouter, campaignsRouter, messagesRouter, storeRouter } from "./routes/marketing.js";
@@ -48,6 +49,7 @@ export function createApp() {
 
   app.use("/api/auth", authRouter);
   app.use("/api/public", publicRouter);
+  app.use("/api/google", googlePublicRouter);
 
   app.use("/api/business", requireAuth, businessRouter);
 
@@ -64,6 +66,7 @@ export function createApp() {
   app.use("/api/ai", ...authed, aiRouter);
   app.use("/api/ai", ...authed, growthRouter);
   app.use("/api/ai", ...authed, agentRouter);
+  app.use("/api/google", ...authed, googleRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

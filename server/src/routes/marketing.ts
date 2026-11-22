@@ -101,6 +101,7 @@ automationsRouter.put("/:type", async (req, res) => {
           notifyOwner: z.boolean().optional(),
           hour: z.number().int().min(5).max(22).optional(),
           daysAhead: z.number().int().min(1).max(7).optional(),
+          minStars: z.number().int().min(1).max(5).optional(),
           autoPost: z.boolean().optional(),
           channels: z.array(z.enum(["FACEBOOK", "INSTAGRAM"])).max(2).optional(),
         })

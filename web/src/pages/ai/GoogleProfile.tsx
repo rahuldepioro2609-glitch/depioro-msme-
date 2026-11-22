@@ -9,10 +9,14 @@ import type { GoogleMediaT, GooglePostT } from "../../lib/types";
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 function TestModeNote() {
+  const [, setParams] = useSearchParams();
   return (
     <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-      Test mode: Google Business Profile is not connected yet, so items are marked as posted in Depioro only. Live posting to Google comes with the Google Business Profile
-      connection (needs Google's API approval).
+      Test mode: your Google Business Profile is not connected, so items are only marked as posted in Depioro.{" "}
+      <button onClick={() => setParams({ tab: "settings" })} className="font-bold underline">
+        Connect Google
+      </button>{" "}
+      to post them on your real Google listing.
     </p>
   );
 }

@@ -40,6 +40,14 @@ export const config = {
     maxCallsPerHour: Number(env("AI_MAX_CALLS_PER_HOUR", "60")),
   },
   googlePlacesKey: env("GOOGLE_PLACES_API_KEY", ""),
+  /** Google Business Profile OAuth app (Google Cloud → APIs & Services → Credentials → OAuth client, type "Web application"). */
+  google: {
+    clientId: env("GOOGLE_CLIENT_ID", ""),
+    clientSecret: env("GOOGLE_CLIENT_SECRET", ""),
+    redirectUri: env("GOOGLE_OAUTH_REDIRECT", ""), // default: {PUBLIC_API_URL}/api/google/oauth/callback
+  },
+  /** Key used to encrypt stored OAuth tokens (falls back to JWT_SECRET). */
+  tokenKey: env("TOKEN_ENCRYPTION_KEY", "") || env("JWT_SECRET"),
   social: {
     // mock = posts are only logged; meta = real Facebook Page + Instagram publishing
     provider: env("SOCIAL_PROVIDER", "mock"),

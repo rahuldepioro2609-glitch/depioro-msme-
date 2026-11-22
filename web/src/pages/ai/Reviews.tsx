@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, MessageSquareReply, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, MessageSquareReply, Plus, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { ColumnChart } from "../../components/ColumnChart";
@@ -12,6 +12,7 @@ interface ReviewsData {
   counts: Partial<Record<ReviewItem["replyStatus"], number>>;
   mapsUrl: string | null;
   canSync: boolean;
+  gbpConnected: boolean;
 }
 
 const FILTERS = [
@@ -30,9 +31,9 @@ export function ReviewsTab() {
   const refresh = () => ["ai-reviews", "ai-overview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
 
   const sync = useMutation({
-    mutationFn: () => post<{ added: number }>("/ai/reviews/sync"),
+    mutationFn: () => post<{ added: number; updated: number }>("/ai/reviews/sync"),
     onSuccess: (r) => {
-      toast(r.added ? `${r.added} new reviews from Google` : "No new reviews on Google");
+      toast(r.added || r.updated ? `${r.added} new reviews, ${r.updated} updated from Google` : "No new reviews on Google");
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -110,7 +111,7 @@ export function ReviewsTab() {
         <div className="space-y-3">
           {data.reviews.map((r) => (
             // remount when the saved reply changes (e.g. a new AI draft) so the textarea shows it
-            <ReviewCard key={`${r.id}:${r.replyStatus}:${r.reply ?? ""}`} review={r} mapsUrl={data.mapsUrl} onChange={refresh} />
+            <ReviewCard key={`${r.id}:${r.replyStatus}:${r.reply ?? ""}`} review={r} mapsUrl={data.mapsUrl} live={data.gbpConnected && Boolean(r.googleName)} onChange={refresh} />
           ))}
         </div>
       )}
@@ -119,7 +120,7 @@ export function ReviewsTab() {
   );
 }
 
-function ReviewCard({ review: r, mapsUrl, onChange }: { review: ReviewItem; mapsUrl: string | null; onChange: () => void }) {
+function ReviewCard({ review: r, mapsUrl, live, onChange }: { review: ReviewItem; mapsUrl: string | null; live: boolean; onChange: () => void }) {
   const toast = useToast();
   const [reply, setReply] = useState(r.reply ?? "");
   const draft = useMutation({
@@ -133,6 +134,14 @@ function ReviewCard({ review: r, mapsUrl, onChange }: { review: ReviewItem; maps
     onError: (e) => toast(errorText(e), "error"),
   });
   const remove = useMutation({ mutationFn: () => del(`/ai/reviews/${r.id}`), onSuccess: onChange });
+  const publish = useMutation({
+    mutationFn: () => post(`/ai/reviews/${r.id}/post-reply`, { reply }),
+    onSuccess: () => {
+      toast("Reply posted on Google ✅");
+      onChange();
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
 
   const copyAndOpen = () => {
     navigator.clipboard.writeText(reply);
@@ -173,7 +182,12 @@ function ReviewCard({ review: r, mapsUrl, onChange }: { review: ReviewItem; maps
           <Button size="sm" variant="secondary" onClick={() => draft.mutate()} loading={draft.isPending}>
             <Sparkles className="size-3.5" /> {reply ? "Rewrite with AI" : "Reply with AI"}
           </Button>
-          {reply && (
+          {reply && live && (r.replyStatus !== "REPLIED" || reply !== (r.reply ?? "")) && (
+            <Button size="sm" onClick={() => publish.mutate()} loading={publish.isPending}>
+              <Send className="size-3.5" /> {r.replyStatus === "REPLIED" ? "Update reply on Google" : "Post to Google"}
+            </Button>
+          )}
+          {reply && !live && (
             <>
               <Button size="sm" variant="secondary" onClick={copyAndOpen}>
                 <Copy className="size-3.5" /> Copy & open Google <ExternalLink className="size-3" />
