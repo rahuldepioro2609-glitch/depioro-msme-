@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
@@ -5,7 +7,7 @@ import morgan from "morgan";
 import { config } from "./config.js";
 import { requireAuth, requireBusiness } from "./lib/auth.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
-import { errorHandler } from "./lib/http.js";
+import { errorHandler, HttpError } from "./lib/http.js";
 import { agentRouter } from "./routes/agent.js";
 import { aiRouter, UPLOAD_DIR } from "./routes/ai.js";
 import { authRouter } from "./routes/auth.js";
@@ -24,15 +26,27 @@ export function createApp() {
   const app = express();
   app.set("trust proxy", 1);
   // posters in /uploads are shown by the web/mobile apps and fetched by Facebook/Instagram
-  app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+      contentSecurityPolicy: {
+        directives: {
+          // product photos can be any https link the owner pastes; posters are drawn on a canvas (data:/blob:)
+          "img-src": ["'self'", "data:", "blob:", "https:"],
+        },
+      },
+    }),
+  );
+  // the app's own addresses are always allowed (browsers send Origin even on same-site POSTs)
+  const allowed = new Set([...config.corsOrigins, ...[config.webUrl, config.platformUrl].filter(Boolean).map((u) => new URL(u).origin)]);
   app.use(
     cors({
       origin: (origin, cb) => {
         // allow mobile apps / curl (no origin), configured web origins, and any localhost port in development
-        if (!origin || config.corsOrigins.includes(origin) || (!config.isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+        if (!origin || allowed.has(origin) || (!config.isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
           return cb(null, true);
         }
-        cb(new Error("Not allowed by CORS"));
+        cb(new HttpError(403, "Not allowed by CORS"));
       },
     }),
   );
@@ -71,6 +85,21 @@ export function createApp() {
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });
   });
+
+  // In production the same server also hosts the built web app (web/dist), so one address serves everything.
+  const webDist = path.resolve(process.env.WEB_DIST ?? "../web/dist");
+  if (existsSync(path.join(webDist, "index.html"))) {
+    // hashed files never change, so browsers may keep them for a year
+    app.use("/assets", express.static(path.join(webDist, "assets"), { immutable: true, maxAge: "1y" }));
+    app.use(express.static(webDist, { index: false, maxAge: "1h" }));
+    // every other page (/, /ai, /s/my-shop …) is handled by the web app's router
+    app.use((req, res, next) => {
+      if (req.method !== "GET" && req.method !== "HEAD") return next();
+      res.setHeader("Cache-Control", "no-cache");
+      res.sendFile(path.join(webDist, "index.html"));
+    });
+  }
+
   app.use(errorHandler);
   return app;
 }

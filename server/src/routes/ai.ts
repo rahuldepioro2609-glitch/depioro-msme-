@@ -23,7 +23,7 @@ export const aiRouter = Router();
 const lang = z.enum(["hinglish", "hindi", "english"]);
 const langOf = (b: { aiLanguage: string }, v?: string): Lang => (lang.safeParse(v).success ? (v as Lang) : (lang.safeParse(b.aiLanguage).success ? (b.aiLanguage as Lang) : "hinglish"));
 
-export const UPLOAD_DIR = path.resolve("uploads");
+export const UPLOAD_DIR = path.resolve(config.uploadDir);
 
 aiRouter.get("/status", (req, res) => {
   const b = biz(req);

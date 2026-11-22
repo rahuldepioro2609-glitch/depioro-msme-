@@ -108,7 +108,7 @@ export function LoginPage() {
               <Button type="submit" size="lg" className="w-full" loading={loading} disabled={phone.length !== 10}>
                 Get OTP
               </Button>
-              <p className="text-center text-xs text-slate-400">Demo account: 9999999999</p>
+              {import.meta.env.DEV && <p className="text-center text-xs text-slate-400">Demo account: 9999999999</p>}
             </form>
           ) : (
             <form onSubmit={verify} className="space-y-5">

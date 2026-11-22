@@ -127,10 +127,29 @@ Security: the Google refresh token is encrypted (AES-256-GCM) before it is store
 
 ## Deploying to production
 
-- **Database:** any managed PostgreSQL (Neon, Supabase, AWS RDS, Railway). Run `npx prisma db push` (or switch to `prisma migrate`) against it.
-- **API:** `npm --prefix server run build && npm --prefix server start`. Set `NODE_ENV=production`, a long random `JWT_SECRET`, `WEB_URL` (your web domain, used in share links), and `CORS_ORIGINS`.
-- **Web:** `npm --prefix web run build` and host `web/dist` (Vercel, Netlify, Nginx). Route `/api` to the API server, or serve both behind one domain.
-- **Mobile:** use EAS Build (`npx eas-cli@latest build`) to make Play Store / App Store builds.
+In production one server runs the API **and** serves the built web app on the same address. The `Dockerfile` builds both, and on every start it applies new database migrations (`prisma migrate deploy`) before the server starts.
+
+### Render (set up in `render.yaml`)
+
+1. Render dashboard → **New → Blueprint** → connect GitHub → pick this repo → **Apply**. This creates the `depioro` web service (Singapore, always on), a 1 GB disk for poster images (`/data`) and the `depioro-db` Postgres database. `JWT_SECRET` is generated for you.
+2. Custom domain `app.depioro9.in`: at your domain provider add a **CNAME** record `app` → `depioro.onrender.com` (the service's own address), remove any AAAA record for `app`, then click **Verify** in the service's *Settings → Custom Domains*. HTTPS is set up automatically.
+3. Add keys in the service's **Environment** tab as you get them (each change redeploys): `ANTHROPIC_API_KEY` (real AI), `GOOGLE_PLACES_API_KEY`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `SOCIAL_PROVIDER=meta`, `WHATSAPP_*`, `SMS_PROVIDER=twilio` + `TWILIO_*`. See `server/.env.example` for the full list.
+4. Every push to `main` deploys automatically.
+
+**Login before an SMS provider is set:** with `SMS_PROVIDER=mock`, OTPs are not sent by SMS and are not shown in the app (production). They appear only in the service **Logs** (`[sms:mock] … is your Depioro login OTP`), so only the team can log in. Set up an SMS provider before inviting customers; Indian SMS needs DLT registration.
+
+### Any other host
+
+- `docker build -t depioro .` and run the image with `DATABASE_URL`, a random `JWT_SECRET` (`openssl rand -hex 32`), `WEB_URL` (your address, used in share links and Google sign-in) and `UPLOAD_DIR` on a persistent disk. The container listens on `PORT` (default 4000) and has a health check at `/api/health`.
+- Without Docker: `npm run build`, then `npm --prefix server run start:prod`.
+
+### Database changes
+
+The schema is versioned in `server/prisma/migrations`. After changing `schema.prisma`, run `npm --prefix server run db:migrate -- --name <what-changed>` and commit the new migration folder; production applies it on the next deploy.
+
+### Mobile
+
+Use EAS Build (`npx eas-cli@latest build`) with `EXPO_PUBLIC_API_URL=https://app.depioro9.in/api` to make Play Store / App Store builds.
 
 ## API overview
 

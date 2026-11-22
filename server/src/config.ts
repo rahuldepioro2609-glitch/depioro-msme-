@@ -6,11 +6,23 @@ function env(name: string, fallback?: string): string {
   return value;
 }
 
+/**
+ * The app's own public address. Hosting platforms tell us this themselves
+ * (Render: RENDER_EXTERNAL_URL, Railway: RAILWAY_PUBLIC_DOMAIN), so WEB_URL is only needed for a custom domain.
+ */
+const platformUrl = process.env.RENDER_EXTERNAL_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "");
+const webUrl = env("WEB_URL", platformUrl || "http://localhost:5173").replace(/\/$/, "");
+const isProd = env("NODE_ENV", "development") === "production";
+
 export const config = {
   port: Number(env("PORT", "4000")),
-  isProd: env("NODE_ENV", "development") === "production",
+  isProd,
   jwtSecret: env("JWT_SECRET"),
-  webUrl: env("WEB_URL", "http://localhost:5173").replace(/\/$/, ""),
+  webUrl,
+  /** The host's own address (e.g. https://depioro.onrender.com); still works after a custom domain is added. */
+  platformUrl,
+  /** Folder for poster images. On a host, point it at a persistent disk so posters survive redeploys. */
+  uploadDir: env("UPLOAD_DIR", "uploads"),
   corsOrigins: env("CORS_ORIGINS", "http://localhost:5173")
     .split(",")
     .map((s) => s.trim())
@@ -32,7 +44,8 @@ export const config = {
   },
   automationCron: env("AUTOMATION_CRON", "*/15 * * * *"),
   /** Public base URL of this API (used for poster image links that Facebook/Instagram must download). */
-  publicApiUrl: env("PUBLIC_API_URL", `http://localhost:${process.env.PORT ?? "4000"}`).replace(/\/$/, ""),
+  // in production the API and the web app share one address
+  publicApiUrl: env("PUBLIC_API_URL", isProd ? webUrl : `http://localhost:${process.env.PORT ?? "4000"}`).replace(/\/$/, ""),
   ai: {
     // "auto" = use Claude when ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN is set, otherwise built-in templates
     provider: env("AI_PROVIDER", "auto"),

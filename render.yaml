@@ -1,0 +1,42 @@
+# Render Blueprint: Render dashboard → New → Blueprint → pick this GitHub repo.
+# It creates the Depioro app (API + web, Singapore), a 1 GB disk for poster images and a Postgres database.
+# Secrets (Anthropic, Google, Meta, WhatsApp, Twilio keys) are added later in the service's Environment tab.
+# Spec: https://render.com/docs/blueprint-spec
+
+services:
+  - type: web
+    name: depioro
+    runtime: docker
+    region: singapore
+    plan: 0.5c-512mb # always on (the free plan sleeps, which would stop the scheduler and AI posting)
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit # every push to main goes live
+    domains:
+      - app.depioro9.in
+    disk:
+      name: uploads
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: depioro-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEB_URL
+        value: https://app.depioro9.in
+      - key: UPLOAD_DIR
+        value: /data/uploads
+
+databases:
+  - name: depioro-db
+    databaseName: depioro
+    user: depioro
+    region: singapore
+    plan: 0.1c-256mb
+    postgresMajorVersion: "17"

@@ -34,6 +34,11 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.message });
   }
+  // errors from Express itself carry a status: missing poster file (404), bad JSON (400), too large (413)
+  const status = (err as { status?: unknown; statusCode?: unknown } | null)?.status ?? (err as { statusCode?: unknown } | null)?.statusCode;
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    return res.status(status).json({ error: status === 404 ? "Not found" : status === 413 ? "File is too large" : "Bad request" });
+  }
   console.error(err);
   return res.status(500).json({ error: "Something went wrong" });
 }

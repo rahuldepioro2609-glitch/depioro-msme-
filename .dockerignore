@@ -1,0 +1,12 @@
+# keep secrets, local builds and the phone app out of the server image
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+server/uploads
+mobile
+.git
+.claude
+**/.DS_Store
+*.log

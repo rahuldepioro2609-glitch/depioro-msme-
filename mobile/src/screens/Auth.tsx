@@ -62,9 +62,11 @@ export function LoginScreen() {
             <Input label="Mobile number" keyboardType="phone-pad" maxLength={10} placeholder="98765 43210" value={phone} onChangeText={(t) => setPhone(t.replace(/\D/g, ""))} />
             {!!error && <T style={{ color: C.gave, marginBottom: 12 }}>{error}</T>}
             <Button title="Get OTP" onPress={requestOtp} loading={loading} disabled={phone.length !== 10} />
-            <T muted size={12} style={{ textAlign: "center", marginTop: 12 }}>
-              Demo account: 9999999999
-            </T>
+            {__DEV__ && (
+              <T muted size={12} style={{ textAlign: "center", marginTop: 12 }}>
+                Demo account: 9999999999
+              </T>
+            )}
           </>
         ) : (
           <>
