@@ -5,9 +5,10 @@ import { useNavigate } from "react-router-dom";
 import { Button, Card, Spinner, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { aiHref } from "../../lib/features";
 import type { AiChatMessage, AiStatus } from "../../lib/types";
 
-const SUGGESTIONS = ["Is mahine kitni sale hui?", "Kis ka udhaar sabse zyada baaki hai?", "Sabse zyada kya bik raha hai?", "Customers ke liye weekend offer message likho", "Agle festival ke liye kya post karun?", "Google par zyada customers kaise aayein?"];
+const SUGGESTIONS = ["Google par zyada customers kaise aayein?", "Agle festival ke liye kya post karun?", "Customers ke liye weekend offer message likho", "Mere competitors se aage kaise niklun?", "Reviews badhane ke tips do", "Is hafte kya marketing karun?"];
 
 interface ChatResult {
   message: AiChatMessage;
@@ -68,7 +69,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
           </div>
           <div>
             <p className="text-sm font-semibold">Depioro AI</p>
-            <p className="text-[11px] text-slate-500">Aapke dhande ka data dekh kar jawab deta hai</p>
+            <p className="text-[11px] text-slate-500">Aapki marketing ka data dekh kar jawab deta hai</p>
           </div>
         </div>
         {messages.length > 0 && (
@@ -85,7 +86,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
           <div className="flex h-full flex-col items-center justify-center text-center">
             <Sparkles className="size-10 text-brand-500" />
             <p className="mt-2 font-semibold">Namaste{user?.name ? ` ${user.name.split(" ")[0]}` : ""}! Main Depioro AI hoon.</p>
-            <p className="mt-1 max-w-sm text-sm text-slate-500">Sale, udhaar, stock ya marketing ke baare mein kuch bhi poochhiye.</p>
+            <p className="mt-1 max-w-sm text-sm text-slate-500">Google, reviews, posts, offers ya competitors ke baare mein kuch bhi poochhiye.</p>
             {status.mode === "mock" && <p className="mt-2 text-xs text-amber-700">Test mode: add ANTHROPIC_API_KEY on the server for real AI answers.</p>}
           </div>
         ) : (
@@ -103,7 +104,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
                   </div>
                 )}
                 {actions[m.id]?.post && (
-                  <Button size="sm" className="mt-2" onClick={() => navigate(`/ai?tab=posts&occasion=${encodeURIComponent(actions[m.id].post!.occasion)}&kind=${actions[m.id].post!.kind}`)}>
+                  <Button size="sm" className="mt-2" onClick={() => navigate(aiHref("posts", `occasion=${encodeURIComponent(actions[m.id].post!.occasion)}&kind=${actions[m.id].post!.kind}`))}>
                     <Wand2 className="size-3.5" /> Create post: {actions[m.id].post!.occasion}
                   </Button>
                 )}

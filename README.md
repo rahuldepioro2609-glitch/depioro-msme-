@@ -1,25 +1,20 @@
-# Depioro: business app for MSMEs
+# Depioro: AI marketing app for local businesses
 
-Depioro is one app for small Indian businesses (kirana, wholesale, retail, services):
+Depioro helps local businesses (shops, restaurants, salons, clinics, guest houses…) get more customers from **Google Maps, Facebook, Instagram and WhatsApp**, mostly on autopilot:
 
 | Feature | What it does |
 |---|---|
-| **Digital Khata** | Udhaar (credit) and payments per customer, running balance, opening balance, tags |
-| **GST Billing** | Tax invoices with HSN, CGST/SGST (same state) or IGST (other state), round-off, amount in words, print/PDF, share link, partial payments, cancel with stock restore |
-| **Online Dukaan** | Public store link `/s/<name>` with cart and checkout, QR code for the counter, orders → bill in one tap |
-| **WhatsApp automation** | Auto payment reminders with a UPI pay link, bill on WhatsApp, payment thank-you receipts, order status updates, low-stock alerts to the owner |
-| **Automated calls** | Hindi text-to-speech reminder calls; reminders escalate from WhatsApp to a call after N unpaid reminders |
-| **Marketing** | WhatsApp / voice broadcast campaigns (all, customers with dues, by tag), festival templates, scheduling, offer poster maker |
-| **GST reports** | Monthly rate-wise summary, B2B vs B2C split, CSV export for GSTR-1 |
-| **UPI pay page** | `/p/<id>` shows the amount due, a UPI QR and a "Pay with UPI app" button |
-| **Depioro AI: assistant** | Ask in Hinglish/Hindi/English ("is mahine kitni sale hui?", "kis ka udhaar baaki hai?"); answers from the shop's own data and drafts WhatsApp campaigns and posts |
-| **Depioro AI: posts & festival calendar** | Upcoming Indian festivals; AI writes 3 post options (caption, hashtags, poster text) and Depioro renders 1080×1080 posters; save to a library |
-| **Depioro AI: Facebook + Instagram** | Post now or schedule posts to a Facebook Page and Instagram business account |
-| **Depioro AI: content agent** | Plans a post for each of the next days (festivals, products, greetings, tips); owner Accepts/Rejects (reject = fresh post), unreviewed posts auto-post at the set time; social calendar with Generated / Approved / Posted / No post |
-| **Depioro AI: marketing home** | Marketing score meter, store performance (views / leads / bills, 30 days), next scheduled post, calendar, competitors within / beyond 5 km, social connect, website card, weekly **Growth actions** (10 goals) |
-| **Depioro AI: Google Post & Google Media** | AI keyword-based updates and photo uploads for the Google Business Profile on a schedule (test mode until the Google Business Profile API is connected) |
-| **Depioro AI: reviews** | Reviews trend per week, reply with AI, "Ask for reviews" WhatsApp to recent customers |
-| **Depioro AI: Google profile score** | 100-point health score for the Google Maps listing (live via Places API or a checklist), AI action plan, AI replies to reviews, score history |
+| **Marketing home** | Marketing score, next AI post (Accept / Reject), social calendar, performance (views, leads, Google views/calls), competitors, weekly Growth actions |
+| **Review Replies** | All Google reviews in one inbox, reply with AI (posted on Google when connected), auto-reply to good reviews, review trend, "Ask for reviews" on WhatsApp |
+| **AI Post** | AI content agent plans a post for every day (festivals, products, greetings, tips) with a 1080×1080 poster; approve and it posts to Facebook + Instagram |
+| **Google Post / Google Media** | Keyword-rich updates and photos for the Google Business Profile, on a schedule |
+| **Google Score / Competitors / Keywords** | Profile health check with AI action plan, nearby competitors (within / beyond 5 km), Google Maps keyword ranks |
+| **WhatsApp Marketing & Customers** | Contact list with tags and bulk import, offers and festival wishes on WhatsApp, poster maker |
+| **Website** | A simple website with products, prices and WhatsApp ordering (+ QR code) |
+| **AI Assistant** | Ask anything about your marketing in Hinglish, Hindi or English |
+| **Daily WhatsApp report** | Every morning: score, reviews to reply, posts to approve, website visits, festivals |
+
+**Business tools (optional, off by default):** the earlier khata / udhaar, GST billing, GST reports and payment-reminder automation are still in the code. Turn them back on with `VITE_BUSINESS_TOOLS=true` in `web/.env` and `EXPO_PUBLIC_BUSINESS_TOOLS=true` for the mobile app.
 
 ## Project layout
 

@@ -299,8 +299,9 @@ export async function chatReply(
   if (!aiLive()) return mockChat(b, snapshot, message);
   return structured(b.id, ChatAnswer, {
     system:
-      "You are Depioro AI, the business assistant inside the Depioro app for a small Indian business owner. " +
-      "You answer questions about their sales, dues (udhaar), customers, stock, orders and marketing using ONLY the data snapshot given in the latest message; " +
+      "You are Depioro AI, the marketing assistant inside the Depioro app for a small Indian local business owner. " +
+      "You help them get more customers through Google Maps (profile score, reviews, keywords, competitors), Facebook/Instagram posts, WhatsApp offers and their website. " +
+      "Answer questions about their marketing (and sales, customers or orders if asked) using ONLY the data snapshot given in the latest message; " +
       "if the data doesn't contain the answer, say so and suggest where in the app to look. Give practical marketing ideas for Indian local businesses. " +
       "You cannot send messages or change data yourself: when the owner wants a WhatsApp campaign, draft it in `campaign` and tell them to review and send it; " +
       `when they want a social post, fill \`post\`. ${LANG_RULE[language]}`,

@@ -9,41 +9,44 @@ const IST = 330 * 60_000;
 export const istDate = (d = new Date()) => new Date(d.getTime() + IST).toISOString().slice(0, 10);
 export const istHour = (d = new Date()) => new Date(d.getTime() + IST).getUTCHours();
 
-/** Morning summary for the owner: yesterday's business, dues, Google and marketing to-dos. */
+/** Morning marketing summary for the owner: Google, reviews, posts, website and festivals (+ sales if used). */
 export async function buildDailyReport(b: Business): Promise<string> {
   const todayStart = new Date(`${istDate()}T00:00:00+05:30`);
   const yStart = new Date(todayStart.getTime() - 86400_000);
-  const monthStart = new Date(`${istDate().slice(0, 8)}01T00:00:00+05:30`);
+  const yDate = istDate(yStart);
+  const soon = new Date(Date.now() + 3 * 86400_000);
   const live = { businessId: b.id, status: { not: "CANCELLED" as const } };
 
-  const [yesterday, month, collectedY, dues, topDue, newOrders, pendingReviews, newReviews, audit, low] = await Promise.all([
-    prisma.invoice.aggregate({ where: { ...live, date: { gte: yStart, lt: todayStart } }, _sum: { total: true }, _count: true }),
-    prisma.invoice.aggregate({ where: { ...live, date: { gte: monthStart } }, _sum: { total: true } }),
-    prisma.ledgerEntry.aggregate({ where: { businessId: b.id, type: "GOT", date: { gte: yStart, lt: todayStart } }, _sum: { amount: true } }),
-    prisma.customer.aggregate({ where: { businessId: b.id, balance: { gt: 0 } }, _sum: { balance: true }, _count: true }),
-    prisma.customer.findFirst({ where: { businessId: b.id, balance: { gt: 0 } }, orderBy: { balance: "desc" } }),
-    prisma.order.count({ where: { businessId: b.id, status: "NEW" } }),
+  const [audit, pendingReviews, newReviews, pendingPosts, nextPost, postedY, gScheduled, views, newOrders, yesterday, dues] = await Promise.all([
+    prisma.googleAudit.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }),
     prisma.googleReview.count({ where: { businessId: b.id, replyStatus: { not: "REPLIED" } } }),
     prisma.googleReview.count({ where: { businessId: b.id, createdAt: { gte: yStart } } }),
-    prisma.googleAudit.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }),
-    prisma.product.findMany({ where: { businessId: b.id, active: true, stock: { not: null } }, select: { name: true, stock: true, lowStockAt: true } }),
+    prisma.socialPost.count({ where: { businessId: b.id, approval: "PENDING", status: "SCHEDULED", scheduledAt: { lte: soon } } }),
+    prisma.socialPost.findFirst({ where: { businessId: b.id, status: "SCHEDULED", approval: { not: "REJECTED" } }, orderBy: { scheduledAt: "asc" } }),
+    prisma.socialPost.count({ where: { businessId: b.id, status: "PUBLISHED", publishedAt: { gte: yStart, lt: todayStart } } }),
+    prisma.googlePost.count({ where: { businessId: b.id, status: "SCHEDULED" } }),
+    prisma.storeStat.findUnique({ where: { businessId_date: { businessId: b.id, date: yDate } } }),
+    prisma.order.count({ where: { businessId: b.id, status: "NEW" } }),
+    prisma.invoice.aggregate({ where: { ...live, date: { gte: yStart, lt: todayStart } }, _sum: { total: true }, _count: true }),
+    prisma.customer.aggregate({ where: { businessId: b.id, balance: { gt: 0 } }, _sum: { balance: true } }),
   ]);
-  const lowStock = low.filter((p) => p.lowStockAt != null && p.stock! <= p.lowStockAt);
   const fest = upcomingFestivals(14)[0];
+  const at = (d: Date) => d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
   const lines = [
-    `📊 *${b.name}: Daily report* (${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })})`,
+    `📊 *${b.name}: Marketing report* (${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })})`,
     "",
-    `🧾 Kal ki sale: *${rupees(yesterday._sum.total ?? 0)}* (${yesterday._count} bills)`,
-    `💰 Kal payment mila: ${rupees(collectedY._sum.amount ?? 0)}`,
-    `📅 Is mahine: ${rupees(month._sum.total ?? 0)}`,
-    `📒 Udhaar baaki: ${rupees(dues._sum.balance ?? 0)} (${dues._count} customers)${topDue ? `, sabse zyada ${topDue.name} ${rupees(topDue.balance)}` : ""}`,
-    newOrders ? `🛒 ${newOrders} naye online order confirm karne hain` : null,
-    audit ? `⭐ Google score: ${audit.score}/100` : `⭐ Google score check karein (Depioro AI → Google Score)`,
+    audit ? `⭐ Google score: *${audit.score}/100*` : `⭐ Google score check karein (Depioro → Google Score)`,
     newReviews ? `💬 ${newReviews} naye Google review aaye` : null,
-    pendingReviews ? `✍️ ${pendingReviews} reviews ka reply baaki hai, Depioro AI se 1 click mein karein` : null,
-    lowStock.length ? `⚠️ Stock kam: ${lowStock.slice(0, 3).map((p) => `${p.name} (${p.stock})`).join(", ")}` : null,
-    fest ? `🎉 ${fest.name} ${fest.daysLeft === 0 ? "aaj hai" : `${fest.daysLeft} din mein`}! AI se post banayein.` : null,
+    pendingReviews ? `✍️ ${pendingReviews} reviews ka reply baaki hai, AI se 1 click mein karein` : `✅ Saare reviews ka reply ho chuka hai`,
+    postedY ? `📣 Kal ${postedY} post publish hui` : null,
+    pendingPosts ? `🖼️ ${pendingPosts} AI posts aapki approval ka intezaar kar rahe hain` : null,
+    nextPost?.scheduledAt ? `⏰ Agla post: ${at(nextPost.scheduledAt)}` : null,
+    gScheduled ? `🔎 ${gScheduled} Google updates scheduled` : null,
+    `🌐 Website visits kal: ${views?.views ?? 0}${newOrders ? ` · ${newOrders} naye orders` : ""}`,
+    yesterday._count ? `🧾 Kal ki sale: ${rupees(yesterday._sum.total ?? 0)} (${yesterday._count} bills)` : null,
+    dues._sum.balance ? `📒 Udhaar baaki: ${rupees(dues._sum.balance)}` : null,
+    fest ? `🎉 ${fest.name} ${fest.daysLeft === 0 ? "aaj hai" : `${fest.daysLeft} din mein`}! AI post ready karein.` : null,
     "",
     "Have a great day! 🙏 – Depioro",
   ];

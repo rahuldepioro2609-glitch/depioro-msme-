@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronRight, Circle, Zap } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
+import { aiHref, type AiTab } from "../lib/features";
 import type { GrowthActionT } from "../lib/types";
 import { Modal, cx } from "./ui";
 
@@ -15,7 +16,7 @@ export function GrowthActionsBar() {
   const total = data.actions.length;
   const go = (tab: string) => {
     setOpen(false);
-    navigate(tab === "campaign" ? "/marketing" : `/ai?tab=${tab}`);
+    navigate(tab === "campaign" ? "/marketing" : aiHref(tab as AiTab));
   };
   return (
     <>

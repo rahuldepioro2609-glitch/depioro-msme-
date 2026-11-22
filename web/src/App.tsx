@@ -2,7 +2,9 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
+import { BUSINESS_TOOLS } from "./lib/features";
 import { AiPage } from "./pages/ai/AiPage";
+import { CustomersPage } from "./pages/Customers";
 import { AutomationPage } from "./pages/Automation";
 import { CustomerDetailPage } from "./pages/CustomerDetail";
 import { DashboardPage } from "./pages/Dashboard";
@@ -53,20 +55,26 @@ export function App() {
           </Protected>
         }
       >
-        <Route index element={<DashboardPage />} />
-        <Route path="khata" element={<KhataPage />} />
-        <Route path="khata/:id" element={<CustomerDetailPage />} />
-        <Route path="bills" element={<InvoicesPage />} />
-        <Route path="bills/new" element={<InvoiceNewPage />} />
-        <Route path="bills/:id" element={<InvoiceViewPage />} />
+        <Route index element={<AiPage />} />
+        <Route path="ai" element={<AiPage />} />
+        <Route path="marketing" element={<MarketingPage />} />
+        <Route path="customers" element={<CustomersPage />} />
+        <Route path="store" element={<StorePage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route path="orders" element={<OrdersPage />} />
-        <Route path="store" element={<StorePage />} />
-        <Route path="marketing" element={<MarketingPage />} />
-        <Route path="automation" element={<AutomationPage />} />
-        <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="ai" element={<AiPage />} />
+        {BUSINESS_TOOLS && (
+          <>
+            <Route path="dashboard" element={<DashboardPage />} />
+            <Route path="khata" element={<KhataPage />} />
+            <Route path="khata/:id" element={<CustomerDetailPage />} />
+            <Route path="bills" element={<InvoicesPage />} />
+            <Route path="bills/new" element={<InvoiceNewPage />} />
+            <Route path="bills/:id" element={<InvoiceViewPage />} />
+            <Route path="automation" element={<AutomationPage />} />
+            <Route path="reports" element={<ReportsPage />} />
+          </>
+        )}
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

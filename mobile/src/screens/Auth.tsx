@@ -115,13 +115,17 @@ export function OnboardingScreen() {
     <ScrollView contentContainerStyle={{ padding: 24 }} keyboardShouldPersistTaps="handled">
       <Text style={s.h1}>Set up your business</Text>
       <T muted style={{ marginTop: 4, marginBottom: 20 }}>
-        Ye details aapke bills aur online store par dikhengi. State and other details can be changed later on the web app.
+        AI inhi details se aapke posts, Google updates aur website banayega. Baaki details baad me web app me badal sakte hain.
       </T>
       <Input label="Business name *" value={f.name} onChangeText={(name) => setF({ ...f, name })} placeholder="e.g. Sharma Kirana Store" />
       <Input label="Your name" value={f.ownerName} onChangeText={(ownerName) => setF({ ...f, ownerName })} />
       <Input label="City" value={f.city} onChangeText={(city) => setF({ ...f, city })} />
-      <Input label="GSTIN (optional)" autoCapitalize="characters" maxLength={15} value={f.gstin} onChangeText={(gstin) => setF({ ...f, gstin: gstin.toUpperCase() })} />
-      <Input label="UPI ID (optional)" autoCapitalize="none" value={f.upiId} onChangeText={(upiId) => setF({ ...f, upiId })} placeholder="name@okaxis" />
+      {process.env.EXPO_PUBLIC_BUSINESS_TOOLS === "true" && (
+        <>
+          <Input label="GSTIN (optional)" autoCapitalize="characters" maxLength={15} value={f.gstin} onChangeText={(gstin) => setF({ ...f, gstin: gstin.toUpperCase() })} />
+          <Input label="UPI ID (optional)" autoCapitalize="none" value={f.upiId} onChangeText={(upiId) => setF({ ...f, upiId })} placeholder="name@okaxis" />
+        </>
+      )}
       {!!error && <T style={{ color: C.gave, marginBottom: 12 }}>{error}</T>}
       <Button title="Start using Depioro" onPress={submit} loading={loading} disabled={f.name.trim().length < 2} />
       <Button title="Log out" variant="ghost" onPress={logout} style={{ marginTop: 8 }} />

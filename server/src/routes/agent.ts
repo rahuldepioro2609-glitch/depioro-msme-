@@ -154,16 +154,18 @@ agentRouter.post("/reviews/request", async (req, res) => {
     select: { customerId: true },
   });
   const skip = new Set(asked.map((m) => m.customerId).filter(Boolean) as string[]);
-  // customers who bought recently first
-  const recent = await prisma.invoice.findMany({
-    where: { businessId: b.id, customerId: { not: null }, status: { not: "CANCELLED" } },
-    orderBy: { date: "desc" },
-    take: 100,
-    select: { customer: true },
-  });
+  // customers who bought recently first, then the newest contacts
+  const [recent, contacts] = await Promise.all([
+    prisma.invoice.findMany({
+      where: { businessId: b.id, customerId: { not: null }, status: { not: "CANCELLED" } },
+      orderBy: { date: "desc" },
+      take: 100,
+      select: { customer: true },
+    }),
+    prisma.customer.findMany({ where: { businessId: b.id, phone: { not: null } }, orderBy: { createdAt: "desc" }, take: 200 }),
+  ]);
   const seen = new Set<string>();
-  const targets = recent
-    .map((r) => r.customer!)
+  const targets = [...recent.map((r) => r.customer!), ...contacts]
     .filter((c) => c.phone && !skip.has(c.id) && !seen.has(c.id) && seen.add(c.id))
     .slice(0, limit);
   if (!targets.length) throw new HttpError(400, "No new customers to ask right now (everyone recent was asked in the last 30 days)");

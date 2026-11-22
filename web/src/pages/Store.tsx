@@ -38,7 +38,7 @@ export function StorePage() {
 
   return (
     <>
-      <PageHeader title="Online store" subtitle="Aapki apni online dukaan. Link share karein, orders WhatsApp par paayein." />
+      <PageHeader title="Your website" subtitle="Your Depioro website: products, prices and WhatsApp ordering. Share the link and add it to your Google profile." />
       <div className="grid gap-4 lg:grid-cols-5">
         <Card className="p-5 lg:col-span-3">
           <p className="text-sm font-medium text-slate-500">Your store link</p>

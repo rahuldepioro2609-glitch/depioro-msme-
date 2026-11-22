@@ -16,7 +16,7 @@ interface ChatResult {
   mode: "claude" | "mock";
 }
 
-const SUGGESTIONS = ["Is mahine kitni sale hui?", "Kis ka udhaar baaki hai?", "Weekend offer message likho", "Agle festival pe kya post karun?"];
+const SUGGESTIONS = ["Google par zyada customers kaise aayein?", "Agle festival pe kya post karun?", "Weekend offer message likho", "Reviews badhane ke tips do"];
 
 export function AiChatScreen() {
   const nav = useNav();
@@ -71,7 +71,7 @@ export function AiChatScreen() {
               Namaste! Main Depioro AI hoon.
             </T>
             <T muted style={{ textAlign: "center" }}>
-              Sale, udhaar, stock ya marketing ke baare mein kuch bhi poochhiye.
+              Google, reviews, posts, offers ya competitors ke baare mein kuch bhi poochhiye.
             </T>
           </Card>
         )}

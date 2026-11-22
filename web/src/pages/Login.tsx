@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, FileText, MessageCircle, PhoneCall, Sparkles, Store } from "lucide-react";
+import { ArrowLeft, MapPin, MessageCircle, MessageSquareReply, Sparkles, Store } from "lucide-react";
 import { Logo } from "../components/Logo";
 import { useState } from "react";
 import { post } from "../lib/api";
@@ -7,12 +7,11 @@ import type { Business, User } from "../lib/types";
 import { Button, Field, Input, errorText } from "../components/ui";
 
 const FEATURES = [
-  { icon: Sparkles, title: "Depioro AI", text: "Google score, AI posts, reviews & competitors" },
-  { icon: BookOpen, title: "Digital Khata", text: "Udhaar aur jama ka poora hisaab" },
-  { icon: FileText, title: "GST Billing", text: "Professional GST bills in seconds" },
-  { icon: Store, title: "Online Dukaan", text: "Apna store link, orders on WhatsApp" },
-  { icon: MessageCircle, title: "WhatsApp Automation", text: "Auto reminders, bills & offers" },
-  { icon: PhoneCall, title: "Auto Reminder Calls", text: "Hindi voice calls for pending dues" },
+  { icon: MapPin, title: "Google Maps growth", text: "Google score, keywords & competitors near you" },
+  { icon: MessageSquareReply, title: "Review replies with AI", text: "Reply to every Google review in one tap" },
+  { icon: Sparkles, title: "AI posts every day", text: "Festival, offer & product posts for Facebook + Instagram" },
+  { icon: MessageCircle, title: "WhatsApp marketing", text: "Offers, festival wishes & review requests" },
+  { icon: Store, title: "Your own website", text: "Products, prices and WhatsApp ordering" },
 ];
 
 export function LoginPage() {
@@ -58,11 +57,11 @@ export function LoginPage() {
       <div className="bg-night-gradient relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col">
         <Logo size="lg" light />
         <div className="my-auto max-w-md">
-          <p className="mb-4 inline-flex rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white/80">Business + AI marketing app</p>
+          <p className="mb-4 inline-flex rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white/80">AI marketing app for local businesses</p>
           <h1 className="text-4xl font-extrabold leading-tight">
-            Apna dhanda, ab <span className="text-brand-gradient">digital.</span>
+            Apne dhande ki <span className="text-brand-gradient">AI marketing.</span>
           </h1>
-          <p className="mt-3 text-lg text-white/80">Khata, GST bills, online dukaan aur WhatsApp marketing, sab ek app mein.</p>
+          <p className="mt-3 text-lg text-white/80">Google, Instagram, Facebook aur WhatsApp par AI se marketing. Zyada customers, kam mehnat.</p>
           <div className="mt-10 space-y-4">
             {FEATURES.map((f) => (
               <div key={f.title} className="flex items-center gap-4">

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button, Card, Field, Input, PageHeader, Select, Textarea, errorText, useToast } from "../components/ui";
 import { put } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
+import { BUSINESS_TOOLS } from "../lib/features";
 import { useMeta } from "../lib/hooks";
 import type { Business } from "../lib/types";
 
@@ -41,7 +42,7 @@ export function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        subtitle="Business profile shown on bills, store and WhatsApp messages"
+        subtitle="Shown on your website, posters, Google updates and WhatsApp messages"
         actions={
           <Button variant="secondary" onClick={logout}>
             <LogOut className="size-4" /> Log out
@@ -65,15 +66,17 @@ export function SettingsPage() {
           <Field label="Business type">
             <Input value={f.category} onChange={set("category")} />
           </Field>
-          <Field label="Business mobile" hint="Owner alerts (new orders, low stock) come here">
+          <Field label="Business WhatsApp number" hint="Daily report and alerts come here; customers contact you on it">
             <Input value={f.phone} onChange={set("phone")} />
           </Field>
           <Field label="Email">
             <Input type="email" value={f.email} onChange={set("email")} />
           </Field>
-          <Field label="UPI ID" hint="Used for pay links and QR codes">
-            <Input value={f.upiId} onChange={set("upiId")} placeholder="name@okaxis" />
-          </Field>
+          {BUSINESS_TOOLS && (
+            <Field label="UPI ID" hint="Used for pay links and QR codes">
+              <Input value={f.upiId} onChange={set("upiId")} placeholder="name@okaxis" />
+            </Field>
+          )}
           <Field label="Address" className="sm:col-span-2">
             <Input value={f.address} onChange={set("address")} />
           </Field>
@@ -84,10 +87,14 @@ export function SettingsPage() {
             <Input inputMode="numeric" maxLength={6} value={f.pincode} onChange={set("pincode")} />
           </Field>
 
-          <h2 className="mt-4 font-semibold sm:col-span-2">GST & invoicing</h2>
-          <Field label="GSTIN" hint="State is picked from GSTIN automatically">
-            <Input value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} placeholder="08ABCDE1234F1Z5" />
-          </Field>
+          {BUSINESS_TOOLS && (
+            <>
+              <h2 className="mt-4 font-semibold sm:col-span-2">GST & invoicing</h2>
+              <Field label="GSTIN" hint="State is picked from GSTIN automatically">
+                <Input value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} placeholder="08ABCDE1234F1Z5" />
+              </Field>
+            </>
+          )}
           <Field label="State">
             <Select value={f.stateCode} onChange={set("stateCode")} disabled={f.gstin.length === 15}>
               {meta?.states.map((s) => (
@@ -97,12 +104,16 @@ export function SettingsPage() {
               ))}
             </Select>
           </Field>
-          <Field label="Invoice number prefix" hint={`Next bill: ${f.invoicePrefix}-0001 style`}>
-            <Input value={f.invoicePrefix} maxLength={10} onChange={(e) => setF({ ...f, invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })} />
-          </Field>
-          <Field label="Terms printed on bills" className="sm:col-span-2">
-            <Textarea value={f.invoiceTerms} onChange={set("invoiceTerms")} className="min-h-16" />
-          </Field>
+          {BUSINESS_TOOLS && (
+            <>
+              <Field label="Invoice number prefix" hint={`Next bill: ${f.invoicePrefix}-0001 style`}>
+                <Input value={f.invoicePrefix} maxLength={10} onChange={(e) => setF({ ...f, invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })} />
+              </Field>
+              <Field label="Terms printed on bills" className="sm:col-span-2">
+                <Textarea value={f.invoiceTerms} onChange={set("invoiceTerms")} className="min-h-16" />
+              </Field>
+            </>
+          )}
           <div className="sm:col-span-2">
             <Button type="submit" loading={save.isPending}>
               Save settings

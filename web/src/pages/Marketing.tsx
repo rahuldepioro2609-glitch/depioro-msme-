@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { PosterMaker } from "../components/PosterMaker";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, errorText, useToast } from "../components/ui";
 import { api, del, post } from "../lib/api";
+import { BUSINESS_TOOLS } from "../lib/features";
 import { dateIN } from "../lib/format";
 import type { Campaign } from "../lib/types";
 
@@ -32,8 +33,8 @@ export function MarketingPage() {
   return (
     <>
       <PageHeader
-        title="Marketing"
-        subtitle="WhatsApp broadcasts, voice call campaigns and offer posters"
+        title="WhatsApp Marketing"
+        subtitle="Offers, festival wishes and announcements to your customers on WhatsApp, plus a poster maker"
         actions={
           tab === "campaigns" && (
             <Button onClick={() => setCreating(true)}>
@@ -196,7 +197,7 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
           <Field label="Send to">
             <Select value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value as Campaign["audience"] })}>
               <option value="ALL">All customers</option>
-              <option value="DUE">Customers with dues</option>
+              {BUSINESS_TOOLS && <option value="DUE">Customers with dues</option>}
               <option value="TAG">Customers with tag…</option>
             </Select>
           </Field>

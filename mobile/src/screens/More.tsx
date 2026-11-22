@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { API_URL, api, post, put, useApi } from "../api";
+
+/** Khata / GST billing come back with EXPO_PUBLIC_BUSINESS_TOOLS=true. */
+const BUSINESS_TOOLS = process.env.EXPO_PUBLIC_BUSINESS_TOOLS === "true";
 import { useAuth, useNav } from "../context";
 import { prettyPhone, rupees, timeAgo } from "../format";
 import type { AutomationRule, Order, Product } from "../types";
@@ -20,12 +23,19 @@ export function MoreScreen() {
   const toast = useToast();
   const { business, user, logout } = useAuth();
   const items: { icon: string; title: string; sub: string; onPress: () => void }[] = [
-    { icon: "✨", title: "AI posts & festival calendar", sub: "AI writes festival / offer posts", onPress: () => nav.push({ name: "aiPosts" }) },
-    { icon: "🛒", title: "Online orders", sub: "Orders from your store link", onPress: () => nav.push({ name: "orders" }) },
-    { icon: "📦", title: "Products", sub: "Items, prices, GST and stock", onPress: () => nav.push({ name: "products" }) },
-    { icon: "📣", title: "Send offer / campaign", sub: "WhatsApp or voice call to customers", onPress: () => nav.push({ name: "campaign" }) },
-    { icon: "⚡", title: "Automation", sub: "Auto reminders, receipts, order updates", onPress: () => nav.push({ name: "automation" }) },
-    { icon: "🏪", title: "Share my online store", sub: `/s/${business?.storeSlug}`, onPress: () => shareStore(toast) },
+    { icon: "📣", title: "WhatsApp offer", sub: "Send offers & festival wishes to customers", onPress: () => nav.push({ name: "campaign" }) },
+    { icon: "👥", title: "Customers", sub: "Your contacts for offers and review requests", onPress: () => nav.push({ name: "customers" }) },
+    { icon: "🎨", title: "AI posts & festival calendar", sub: "Write festival / offer posts with AI", onPress: () => nav.push({ name: "aiPosts" }) },
+    { icon: "🌐", title: "Share my website", sub: `/s/${business?.storeSlug}`, onPress: () => shareStore(toast) },
+    { icon: "📦", title: "Products", sub: "Items and prices on your website", onPress: () => nav.push({ name: "products" }) },
+    { icon: "🛒", title: "Website orders", sub: "Orders from your website", onPress: () => nav.push({ name: "orders" }) },
+    { icon: "⚙️", title: "Marketing settings", sub: "AI agent, daily report, auto-replies", onPress: () => nav.push({ name: "automation" }) },
+    ...(BUSINESS_TOOLS
+      ? [
+          { icon: "📒", title: "Khata", sub: "Udhaar and payments", onPress: () => nav.push({ name: "khata" as const }) },
+          { icon: "🧾", title: "Bills (GST)", sub: "GST invoices", onPress: () => nav.push({ name: "bills" as const }) },
+        ]
+      : []),
   ];
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
@@ -56,7 +66,7 @@ export function MoreScreen() {
         ))}
       </Card>
       <T muted size={12} style={{ marginTop: 16, textAlign: "center" }}>
-        GST reports, poster maker and full settings are in the Depioro web app.
+        Google Post, Google Media, competitors, keywords and the poster maker are in the Depioro web app.
       </T>
       <T muted size={11} style={{ marginTop: 4, textAlign: "center" }}>
         Server: {API_URL}

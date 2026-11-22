@@ -1,91 +1,134 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
+  Bot,
   BookOpen,
   ExternalLink,
   FileText,
-  Home,
+  Globe,
+  House,
+  Images,
   LogOut,
+  MapPin,
   Megaphone,
   Menu,
+  MessageSquareReply,
   Package,
+  Search,
   Settings,
+  Settings2,
   ShoppingBag,
-  Sparkles,
-  Store,
+  Swords,
+  Users,
+  Wand2,
   X,
   Zap,
 } from "lucide-react";
 import { useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
+import { AI_TABS, BUSINESS_TOOLS, aiHref, type AiTab } from "../lib/features";
 import { initials } from "../lib/format";
 import { Logo } from "./Logo";
 import { cx } from "./ui";
 
-const NAV = [
-  { to: "/", label: "Dashboard", icon: Home, end: true },
-  { to: "/ai", label: "Depioro AI", icon: Sparkles, badge: "ai" },
-  { to: "/khata", label: "Khata", icon: BookOpen },
-  { to: "/bills", label: "Bills (GST)", icon: FileText },
-  { to: "/products", label: "Products", icon: Package },
-  { to: "/orders", label: "Online Orders", icon: ShoppingBag, badge: "orders" },
-  { to: "/store", label: "Online Store", icon: Store },
-  { to: "/marketing", label: "Marketing", icon: Megaphone },
-  { to: "/automation", label: "Automation", icon: Zap },
-  { to: "/reports", label: "GST Reports", icon: BarChart3 },
-  { to: "/settings", label: "Settings", icon: Settings },
+interface NavItem {
+  label: string;
+  icon: React.ElementType;
+  tab?: AiTab; // marketing sections on the AI page
+  to?: string; // other pages
+  badge?: "orders" | "reviews";
+}
+
+const MARKETING: NavItem[] = [
+  { label: "Home", icon: House, tab: "overview" },
+  { label: "Review Replies", icon: MessageSquareReply, tab: "reviews", badge: "reviews" },
+  { label: "AI Post", icon: Wand2, tab: "posts" },
+  { label: "Google Post", icon: FileText, tab: "gposts" },
+  { label: "Google Media", icon: Images, tab: "gmedia" },
+  { label: "Google Score", icon: MapPin, tab: "google" },
+  { label: "Competitors", icon: Swords, tab: "competitors" },
+  { label: "Keywords", icon: Search, tab: "keywords" },
+  { label: "AI Assistant", icon: Bot, tab: "assistant" },
 ];
 
-// mobile bottom bar: Dashboard, Depioro AI, Khata, Bills
-const BOTTOM = [NAV[0], NAV[1], NAV[2], NAV[3]];
+const GROW: NavItem[] = [
+  { label: "WhatsApp Marketing", icon: Megaphone, to: "/marketing" },
+  { label: "Customers", icon: Users, to: "/customers" },
+  { label: "Website", icon: Globe, to: "/store" },
+  { label: "Products", icon: Package, to: "/products" },
+  { label: "Website Orders", icon: ShoppingBag, to: "/orders", badge: "orders" },
+];
+
+const BUSINESS: NavItem[] = [
+  { label: "Khata", icon: BookOpen, to: "/khata" },
+  { label: "Bills (GST)", icon: FileText, to: "/bills" },
+  { label: "GST Reports", icon: BarChart3, to: "/reports" },
+  { label: "Automation", icon: Zap, to: "/automation" },
+];
+
+const ACCOUNT: NavItem[] = [
+  { label: "Marketing Settings", icon: Settings2, tab: "settings" },
+  { label: "Business Profile", icon: Settings, to: "/settings" },
+];
+
+// Dhanda-style bottom bar on phones
+const BOTTOM: NavItem[] = [MARKETING[0], MARKETING[1], MARKETING[2], MARKETING[3], MARKETING[4]];
 
 export function Layout() {
   const business = useBusiness();
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const location = useLocation();
-  const { data: dash } = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: () => api<{ newOrders: number }>("/reports/dashboard"),
+  const params = new URLSearchParams(location.search);
+  const onAiPage = location.pathname === "/" || location.pathname === "/ai";
+  const currentTab = (AI_TABS as readonly string[]).includes(params.get("tab") ?? "") ? params.get("tab") : "overview";
+
+  const { data: overview } = useQuery({
+    queryKey: ["ai-overview"],
+    queryFn: () => api<{ reviews: { pending: number } }>("/ai/overview"),
     refetchInterval: 60_000,
   });
-  const newOrders = dash?.newOrders ?? 0;
+  const { data: orders } = useQuery({ queryKey: ["orders", "NEW"], queryFn: () => api<unknown[]>("/orders?status=NEW"), refetchInterval: 60_000 });
+  const badges = { reviews: overview?.reviews.pending ?? 0, orders: orders?.length ?? 0 };
 
-  const nav = (
-    <nav className="flex flex-col gap-0.5">
-      {NAV.map((n) => (
-        <NavLink
-          key={n.to}
-          to={n.to}
-          end={n.end}
-          onClick={() => setOpen(false)}
-          className={({ isActive }) =>
-            cx(
-              "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
-              isActive ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-            )
-          }
-        >
-          <n.icon className="size-[18px]" />
-          <span className="flex-1">{n.label}</span>
-          {n.badge === "orders" && newOrders > 0 && (
-            <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{newOrders}</span>
-          )}
-          {n.badge === "ai" && <span className="rounded-full bg-brand-gradient px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>}
-        </NavLink>
-      ))}
-    </nav>
+  const hrefOf = (n: NavItem) => (n.tab ? aiHref(n.tab) : n.to!);
+  const isActive = (n: NavItem) => (n.tab ? onAiPage && currentTab === n.tab : location.pathname.startsWith(n.to!));
+
+  const item = (n: NavItem) => (
+    <Link
+      key={n.label}
+      to={hrefOf(n)}
+      onClick={() => setOpen(false)}
+      className={cx(
+        "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition",
+        isActive(n) ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+      )}
+    >
+      <n.icon className="size-[18px]" />
+      <span className="flex-1">{n.label}</span>
+      {n.badge && badges[n.badge] > 0 && <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{badges[n.badge]}</span>}
+    </Link>
+  );
+
+  const group = (title: string, items: NavItem[]) => (
+    <div className="mt-4">
+      <p className="mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">{title}</p>
+      <nav className="flex flex-col gap-0.5">{items.map(item)}</nav>
+    </div>
   );
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="px-3 pb-5 pt-1">
+      <div className="px-3 pb-2 pt-1">
         <Logo size="md" />
-        <p className="mt-1 text-[11px] font-medium text-slate-500">Business & AI marketing app</p>
+        <p className="mt-1 text-[11px] font-medium text-slate-500">AI marketing for local businesses</p>
       </div>
-      {nav}
+      <nav className="flex flex-col gap-0.5">{MARKETING.map(item)}</nav>
+      {group("Grow", GROW)}
+      {BUSINESS_TOOLS && group("Business tools", BUSINESS)}
+      {group("Account", ACCOUNT)}
       <div className="mt-auto space-y-3 pt-6">
         <a
           href={`/s/${business.storeSlug}`}
@@ -93,10 +136,10 @@ export function Layout() {
           rel="noreferrer"
           className="flex items-center gap-2 rounded-xl border border-dashed border-brand-200 bg-brand-50/50 px-3 py-2.5 text-xs font-semibold text-brand-700 hover:bg-brand-50"
         >
-          <Store className="size-4" /> View my online store <ExternalLink className="ml-auto size-3.5" />
+          <Globe className="size-4" /> View my website <ExternalLink className="ml-auto size-3.5" />
         </a>
         <div className="flex items-center gap-3 rounded-xl px-2 py-2">
-          <div className="flex size-9 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">{initials(business.name)}</div>
+          <div className="flex size-9 items-center justify-center rounded-full bg-ink-900 text-xs font-bold text-white">{initials(business.name)}</div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{business.name}</p>
             <p className="truncate text-xs text-slate-500">{user?.phone}</p>
@@ -111,16 +154,19 @@ export function Layout() {
 
   return (
     <div className="min-h-screen">
-      {/* desktop sidebar */}
-      <aside className="no-print fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200 bg-white p-4 lg:block">{sidebar}</aside>
+      <aside className="no-print fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r border-slate-200 bg-white p-4 lg:block">{sidebar}</aside>
 
-      {/* mobile top bar */}
-      <header className="no-print sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
-        <button onClick={() => setOpen(true)} className="-ml-1 rounded-lg p-1.5 hover:bg-slate-100" aria-label="Menu">
+      <header className="no-print sticky top-0 z-30 flex items-center gap-3 bg-night px-4 py-3 text-white lg:hidden">
+        <button onClick={() => setOpen(true)} className="-ml-1 rounded-lg p-1.5 hover:bg-white/10" aria-label="Menu">
           <Menu className="size-5" />
         </button>
-        <Logo size="sm" markOnly />
-        <p className="truncate font-bold">{business.name}</p>
+        <span className="flex size-9 items-center justify-center rounded-full bg-white">
+          <Logo size="sm" markOnly />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate font-bold leading-tight">{business.name}</p>
+          <p className="truncate text-[11px] text-white/60">{user?.phone}</p>
+        </div>
       </header>
 
       {open && (
@@ -141,19 +187,17 @@ export function Layout() {
         </div>
       </main>
 
-      {/* mobile bottom nav */}
-      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 bg-night pb-[env(safe-area-inset-bottom)] lg:hidden">
         {BOTTOM.map((n) => (
-          <NavLink
-            key={n.to}
-            to={n.to}
-            end={n.end}
-            className={({ isActive }) => cx("relative flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold", isActive ? "text-brand-600" : "text-slate-500")}
+          <Link
+            key={n.label}
+            to={hrefOf(n)}
+            className={cx("relative mx-0.5 my-1.5 flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-semibold", isActive(n) ? "bg-white/10 text-white" : "text-white/55")}
           >
             <n.icon className="size-5" />
-            {n.label.replace(" (GST)", "").replace("Online ", "").replace("Depioro AI", "AI")}
-            {n.badge === "orders" && newOrders > 0 && <span className="absolute right-[30%] top-1.5 size-2 rounded-full bg-red-500" />}
-          </NavLink>
+            <span className="truncate px-0.5">{n.label}</span>
+            {n.badge && badges[n.badge] > 0 && <span className="absolute right-[22%] top-1 size-2 rounded-full bg-red-500" />}
+          </Link>
         ))}
       </nav>
     </div>

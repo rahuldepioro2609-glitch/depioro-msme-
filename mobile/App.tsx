@@ -3,19 +3,20 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthProvider, NavProvider, useAuth, useNav, type Route, type Tab } from "./src/context";
 import { AiChatScreen, AiPostsScreen } from "./src/screens/Ai";
-import { MarketingHub } from "./src/screens/Marketing";
+import { CustomersScreen } from "./src/screens/Customers";
+import { MarketingHome, PostsSection, ReviewsScreen } from "./src/screens/Marketing";
 import { LoginScreen, OnboardingScreen } from "./src/screens/Auth";
 import { BillScreen, BillsScreen, NewBillScreen } from "./src/screens/Bills";
-import { HomeScreen } from "./src/screens/Home";
 import { CustomerScreen, KhataScreen } from "./src/screens/Khata";
 import { AutomationScreen, CampaignScreen, MoreScreen, OrdersScreen, ProductsScreen } from "./src/screens/More";
 import { C, ToastProvider } from "./src/ui";
 
+// Marketing-first app (khata & billing are optional "business tools" in More)
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "home", label: "Home", icon: "🏠" },
-  { key: "khata", label: "Khata", icon: "📒" },
-  { key: "bills", label: "Bills", icon: "🧾" },
-  { key: "ai", label: "Marketing", icon: "✨" },
+  { key: "reviews", label: "Reviews", icon: "💬" },
+  { key: "posts", label: "AI Post", icon: "✨" },
+  { key: "ai", label: "Ask AI", icon: "🤖" },
   { key: "more", label: "More", icon: "☰" },
 ];
 
@@ -28,6 +29,9 @@ const TITLES: Record<Route["name"], string> = {
   campaign: "Campaign",
   products: "Products",
   aiChat: "Depioro AI",
+  customers: "Customers",
+  khata: "Khata",
+  bills: "Bills",
   aiPosts: "AI posts",
 };
 
@@ -49,6 +53,12 @@ function renderRoute(r: Route) {
       return <ProductsScreen />;
     case "aiChat":
       return <AiChatScreen />;
+    case "customers":
+      return <CustomersScreen />;
+    case "khata":
+      return <KhataScreen />;
+    case "bills":
+      return <BillsScreen />;
     case "aiPosts":
       return <AiPostsScreen occasion={r.occasion} />;
   }
@@ -74,24 +84,28 @@ function Shell() {
             {renderRoute(top)}
           </View>
         ) : tab === "home" ? (
-          <HomeScreen />
+          <MarketingHome />
+        ) : tab === "reviews" ? (
+          <ReviewsScreen />
+        ) : tab === "posts" ? (
+          <PostsSection />
+        ) : tab === "ai" ? (
+          <AiChatScreen />
         ) : tab === "khata" ? (
           <KhataScreen />
         ) : tab === "bills" ? (
           <BillsScreen />
-        ) : tab === "ai" ? (
-          <MarketingHub />
         ) : (
           <MoreScreen />
         )}
       </View>
-      <View style={{ flexDirection: "row", borderTopWidth: 1, borderTopColor: "#e2e8f0", backgroundColor: "#fff" }}>
+      <View style={{ flexDirection: "row", backgroundColor: C.ink, paddingHorizontal: 4, paddingVertical: 4 }}>
         {TABS.map((t) => {
           const active = tab === t.key && !top;
           return (
-            <Pressable key={t.key} onPress={() => setTab(t.key)} style={{ flex: 1, alignItems: "center", paddingVertical: 8 }}>
-              <Text style={{ fontSize: 20, opacity: active ? 1 : 0.55 }}>{t.icon}</Text>
-              <Text style={{ fontSize: 11, fontWeight: "700", color: active ? C.brand : C.muted, marginTop: 2 }}>{t.label}</Text>
+            <Pressable key={t.key} onPress={() => setTab(t.key)} style={{ flex: 1, alignItems: "center", paddingVertical: 6, borderRadius: 16, backgroundColor: active ? "#ffffff1f" : "transparent" }}>
+              <Text style={{ fontSize: 19, opacity: active ? 1 : 0.6 }}>{t.icon}</Text>
+              <Text style={{ fontSize: 11, fontWeight: "700", color: active ? "#fff" : "#ffffff99", marginTop: 2 }}>{t.label}</Text>
             </Pressable>
           );
         })}

@@ -288,7 +288,7 @@ function DailyReportCard({ enabled, hour }: { enabled: boolean; hour: number }) 
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">Daily report on WhatsApp</p>
-        <p className="text-xs text-slate-500">Every morning at {hour}:00: sales, dues, reviews, posts and festivals</p>
+        <p className="text-xs text-slate-500">Every morning at {hour}:00: reviews, posts, website visits and festivals</p>
       </div>
       <Button size="sm" variant="ghost" onClick={() => send.mutate()} loading={send.isPending} title="Send today's report now">
         <Send className="size-3.5" />

@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { post } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { BUSINESS_TOOLS } from "../lib/features";
 import { useMeta } from "../lib/hooks";
 import type { Business } from "../lib/types";
 import { Logo } from "../components/Logo";
 import { Button, Card, Field, Input, Select, errorText } from "../components/ui";
 
-const CATEGORIES = ["Kirana / General Store", "Medical / Pharmacy", "Clothing & Fashion", "Electronics & Mobile", "Hardware & Sanitary", "Restaurant / Food", "Salon & Beauty", "Wholesale / Distributor", "Manufacturing", "Services", "Other"];
+const CATEGORIES = ["Restaurant / Cafe", "Hotel / Guest House", "Kirana / General Store", "Clothing & Fashion", "Salon & Beauty", "Clinic / Doctor", "Medical / Pharmacy", "Electronics & Mobile", "Gym / Fitness", "Coaching / Education", "Real Estate", "Hardware & Sanitary", "Services", "Other"];
 
 export function OnboardingPage() {
   const { setBusiness, logout, user } = useAuth();
@@ -35,7 +36,7 @@ export function OnboardingPage() {
           <Logo size="md" markOnly />
           <div>
             <h1 className="text-xl font-bold">Set up your business</h1>
-            <p className="text-sm text-slate-500">Bas 1 minute. Ye details aapke bills aur store par dikhengi.</p>
+            <p className="text-sm text-slate-500">Bas 1 minute. AI inhi details se aapke posts, Google updates aur website banayega.</p>
           </div>
         </div>
         <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
@@ -64,12 +65,16 @@ export function OnboardingPage() {
               ))}
             </Select>
           </Field>
-          <Field label="GSTIN (optional)" hint="Without GSTIN, bills are made as non-GST">
-            <Input placeholder="08ABCDE1234F1Z5" value={form.gstin} onChange={set("gstin")} className="uppercase" maxLength={15} />
-          </Field>
-          <Field label="UPI ID (optional)" hint="Customers pay you directly">
-            <Input placeholder="yourname@okaxis" value={form.upiId} onChange={set("upiId")} />
-          </Field>
+          {BUSINESS_TOOLS && (
+            <>
+              <Field label="GSTIN (optional)" hint="Without GSTIN, bills are made as non-GST">
+                <Input placeholder="08ABCDE1234F1Z5" value={form.gstin} onChange={set("gstin")} className="uppercase" maxLength={15} />
+              </Field>
+              <Field label="UPI ID (optional)" hint="Customers pay you directly">
+                <Input placeholder="yourname@okaxis" value={form.upiId} onChange={set("upiId")} />
+              </Field>
+            </>
+          )}
           {error && <p className="text-sm text-red-600 sm:col-span-2">{error}</p>}
           <div className="flex items-center justify-between gap-3 pt-2 sm:col-span-2">
             <button type="button" onClick={logout} className="text-sm text-slate-500 hover:text-slate-800">

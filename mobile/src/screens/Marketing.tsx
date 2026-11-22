@@ -3,33 +3,9 @@ import { Pressable, RefreshControl, ScrollView, Share, Text, View } from "react-
 import { api, post, useApi } from "../api";
 import { useNav } from "../context";
 import { Badge, Button, C, Card, ErrorBox, Loading, T, s, useToast } from "../ui";
-import { AiChatScreen, AiPostsScreen } from "./Ai";
+import { AiPostsScreen } from "./Ai";
 
 type Section = "home" | "reviews" | "posts" | "chat";
-const SECTIONS: [Section, string][] = [
-  ["home", "Home"],
-  ["reviews", "Reviews"],
-  ["posts", "AI Post"],
-  ["chat", "Ask AI"],
-];
-
-/** Marketing hub (AI tab): home, review replies, AI posts and the assistant. */
-export function MarketingHub() {
-  const [section, setSection] = useState<Section>("home");
-  return (
-    <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: "row", gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: C.ink }}>
-        {SECTIONS.map(([k, label]) => (
-          <Pressable key={k} onPress={() => setSection(k)} style={{ flex: 1, paddingVertical: 8, borderRadius: 999, backgroundColor: section === k ? C.brand : "transparent", alignItems: "center" }}>
-            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12, opacity: section === k ? 1 : 0.7 }}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-      {section === "home" ? <MarketingHome onGo={setSection} /> : section === "reviews" ? <ReviewsScreen /> : section === "posts" ? <PostsSection /> : <AiChatScreen />}
-    </View>
-  );
-}
-
 interface AgentPost {
   id: string;
   headline: string;
@@ -100,8 +76,9 @@ function useAgentActions(reload: () => void) {
   };
 }
 
-function MarketingHome({ onGo }: { onGo: (s: Section) => void }) {
+export function MarketingHome() {
   const nav = useNav();
+  const onGo = (s: Section) => nav.setTab(s === "chat" ? "ai" : s === "home" ? "home" : s);
   const overview = useApi<Overview>("/ai/overview", nav.version);
   const agent = useApi<AgentState>("/ai/agent", nav.version);
   const growth = useApi<Growth>("/ai/growth", nav.version);
@@ -254,7 +231,7 @@ interface Review {
   googleName: string | null;
 }
 
-function ReviewsScreen() {
+export function ReviewsScreen() {
   const toast = useToast();
   const nav = useNav();
   const [filter, setFilter] = useState<"" | "PENDING" | "REPLIED">("");
@@ -332,7 +309,7 @@ function ReviewsScreen() {
   );
 }
 
-function PostsSection() {
+export function PostsSection() {
   const nav = useNav();
   const agent = useApi<AgentState>("/ai/agent", nav.version);
   const actions = useAgentActions(() => agent.reload());
