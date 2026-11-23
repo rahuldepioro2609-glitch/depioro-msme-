@@ -11,6 +11,8 @@ export interface SendResult {
 export interface WhatsAppProvider {
   name: string;
   sendText(toE164: string, body: string): Promise<SendResult>;
+  /** Login OTP. Meta: an approved AUTHENTICATION template with a copy-code button. */
+  sendOtp(toE164: string, code: string): Promise<SendResult>;
 }
 
 /** Logs messages instead of sending them. Default for local development. */
@@ -19,6 +21,10 @@ class MockWhatsApp implements WhatsAppProvider {
   async sendText(to: string, body: string): Promise<SendResult> {
     console.log(`\n[whatsapp:mock] → ${to}\n${body}\n`);
     return { ok: true, provider: this.name, ref: `mock-${Date.now()}` };
+  }
+  async sendOtp(to: string, code: string): Promise<SendResult> {
+    console.log(`[whatsapp:mock] → ${to}: ${code} is your Depioro login OTP.`);
+    return { ok: true, provider: this.name, ref: `mock-otp-${Date.now()}` };
   }
 }
 
@@ -33,14 +39,31 @@ class MockWhatsApp implements WhatsAppProvider {
 class MetaCloudWhatsApp implements WhatsAppProvider {
   name = "meta";
   async sendText(to: string, body: string): Promise<SendResult> {
-    const { token, phoneNumberId, apiVersion, templateName, templateLang } = config.whatsapp;
-    if (!token || !phoneNumberId) {
-      return { ok: false, provider: this.name, error: "WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID not set" };
-    }
-    const payload = templateName
+    const { templateName, templateLang } = config.whatsapp;
+    return this.post({ messaging_product: "whatsapp", to: waDigits(to), ...this.textOrTemplate(body, templateName, templateLang) });
+  }
+
+  async sendOtp(to: string, code: string): Promise<SendResult> {
+    const { otpTemplate, otpTemplateLang } = config.whatsapp;
+    return this.post({
+      messaging_product: "whatsapp",
+      to: waDigits(to),
+      type: "template",
+      template: {
+        name: otpTemplate,
+        language: { code: otpTemplateLang },
+        components: [
+          { type: "body", parameters: [{ type: "text", text: code }] },
+          // the "Copy code" button of an authentication template takes the same code
+          { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: code }] },
+        ],
+      },
+    });
+  }
+
+  private textOrTemplate(body: string, templateName: string, templateLang: string) {
+    return templateName
       ? {
-          messaging_product: "whatsapp",
-          to: waDigits(to),
           type: "template",
           template: {
             name: templateName,
@@ -49,8 +72,14 @@ class MetaCloudWhatsApp implements WhatsAppProvider {
             components: [{ type: "body", parameters: [{ type: "text", text: body.replace(/\s*\n+\s*/g, " | ") }] }],
           },
         }
-      : { messaging_product: "whatsapp", to: waDigits(to), type: "text", text: { preview_url: true, body } };
+      : { type: "text", text: { preview_url: true, body } };
+  }
 
+  private async post(payload: Record<string, unknown>): Promise<SendResult> {
+    const { token, phoneNumberId, apiVersion } = config.whatsapp;
+    if (!token || !phoneNumberId) {
+      return { ok: false, provider: this.name, error: "WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID not set" };
+    }
     try {
       const res = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
         method: "POST",

@@ -28,6 +28,8 @@ export const config = {
     .map((s) => s.trim())
     .filter(Boolean),
   smsProvider: env("SMS_PROVIDER", "mock"),
+  /** How login OTPs are sent: sms (SMS_PROVIDER) or whatsapp (Meta authentication template) */
+  otpChannel: env("OTP_CHANNEL", "sms") === "whatsapp" ? ("whatsapp" as const) : ("sms" as const),
   whatsapp: {
     provider: env("WHATSAPP_PROVIDER", "mock"),
     token: env("WHATSAPP_TOKEN", ""),
@@ -35,6 +37,9 @@ export const config = {
     apiVersion: env("WHATSAPP_API_VERSION", "v21.0"),
     templateName: env("WHATSAPP_TEMPLATE_NAME", ""),
     templateLang: env("WHATSAPP_TEMPLATE_LANG", "en"),
+    // Approved template of category AUTHENTICATION with a "Copy code" button, used for login OTPs
+    otpTemplate: env("WHATSAPP_OTP_TEMPLATE", "depioro_login_otp"),
+    otpTemplateLang: env("WHATSAPP_OTP_TEMPLATE_LANG", "en"),
   },
   voiceProvider: env("VOICE_PROVIDER", "mock"),
   twilio: {

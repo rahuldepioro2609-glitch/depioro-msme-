@@ -20,6 +20,7 @@ export function LoginPage() {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [devOtp, setDevOtp] = useState<string>();
+  const [channel, setChannel] = useState<"sms" | "whatsapp">("sms");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -28,8 +29,9 @@ export function LoginPage() {
     setError("");
     setLoading(true);
     try {
-      const res = await post<{ devOtp?: string }>("/auth/otp/request", { phone });
+      const res = await post<{ devOtp?: string; channel?: "sms" | "whatsapp" }>("/auth/otp/request", { phone });
       setDevOtp(res.devOtp);
+      setChannel(res.channel ?? "sms");
       setStep("otp");
       setCode("");
     } catch (err) {
@@ -117,7 +119,7 @@ export function LoginPage() {
               </button>
               <div>
                 <h2 className="text-2xl font-bold">Enter OTP</h2>
-                <p className="mt-1 text-sm text-slate-500">6-digit code sent to +91 {phone}</p>
+                <p className="mt-1 text-sm text-slate-500">6-digit code sent {channel === "whatsapp" ? "on WhatsApp " : ""}to +91 {phone}</p>
               </div>
               {devOtp && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">

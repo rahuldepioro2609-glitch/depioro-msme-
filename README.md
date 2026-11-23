@@ -78,6 +78,20 @@ Out of the box, WhatsApp, calls and SMS run in **mock** mode: every message is s
    WHATSAPP_TEMPLATE_LANG=en
    ```
 
+### WhatsApp login OTP (instead of SMS)
+
+1. Finish the WhatsApp Cloud API steps above (`WHATSAPP_PROVIDER=meta`, token, phone number ID).
+2. In WhatsApp Manager → Message templates → Create template, pick category **Authentication**, name it `depioro_login_otp`, language English, and add the **Copy code** button. Meta writes the text ("*{{1}} is your verification code.*"); submit it. Authentication templates are usually approved within minutes.
+3. In `server/.env`:
+   ```
+   OTP_CHANNEL=whatsapp
+   WHATSAPP_OTP_TEMPLATE=depioro_login_otp
+   WHATSAPP_OTP_TEMPLATE_LANG=en
+   ```
+4. Restart the API. The login screen now says "code sent on WhatsApp". With `WHATSAPP_PROVIDER=mock` the OTP is printed in the server log (and shown on screen in development).
+
+Meta charges per authentication message (India: roughly ₹0.13–0.15 each). The owner's number must be on WhatsApp.
+
 ### Go live with automated calls and OTP SMS (Twilio)
 
 ```

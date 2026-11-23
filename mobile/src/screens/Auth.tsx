@@ -11,6 +11,7 @@ export function LoginScreen() {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [devOtp, setDevOtp] = useState<string>();
+  const [channel, setChannel] = useState<"sms" | "whatsapp">("sms");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -18,8 +19,9 @@ export function LoginScreen() {
     setError("");
     setLoading(true);
     try {
-      const r = await post<{ devOtp?: string }>("/auth/otp/request", { phone });
+      const r = await post<{ devOtp?: string; channel?: "sms" | "whatsapp" }>("/auth/otp/request", { phone });
       setDevOtp(r.devOtp);
+      setChannel(r.channel ?? "sms");
       setStep("otp");
     } catch (e) {
       setError((e as Error).message);
@@ -77,7 +79,7 @@ export function LoginScreen() {
               Enter OTP
             </T>
             <T muted style={{ marginBottom: 16, marginTop: 4 }}>
-              6-digit code sent to +91 {phone}
+              6-digit code sent {channel === "whatsapp" ? "on WhatsApp " : ""}to +91 {phone}
             </T>
             {devOtp && (
               <Card style={{ backgroundColor: C.amberSoft, borderColor: "#fde68a", marginBottom: 16 }}>

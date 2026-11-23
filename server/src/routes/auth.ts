@@ -8,6 +8,7 @@ import { HttpError } from "../lib/http.js";
 import { normalizePhone } from "../lib/phone.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { sms } from "../providers/sms.js";
+import { whatsapp } from "../providers/whatsapp.js";
 
 export const authRouter = Router();
 
@@ -29,12 +30,19 @@ authRouter.post("/otp/request", async (req, res) => {
   const code = String(randomInt(100000, 1000000));
   await prisma.otp.create({ data: { phone, codeHash: hashOtp(phone, code), expiresAt: new Date(Date.now() + OTP_TTL_MS) } });
 
-  const result = await sms.send(phone, `${code} is your Depioro login OTP. Valid for 5 minutes. Do not share it with anyone.`);
-  if (!result.ok) throw new HttpError(502, `Could not send OTP: ${result.error}`);
+  const channel = config.otpChannel;
+  const result =
+    channel === "whatsapp"
+      ? await whatsapp.sendOtp(phone, code)
+      : await sms.send(phone, `${code} is your Depioro login OTP. Valid for 5 minutes. Do not share it with anyone.`);
+  if (!result.ok) {
+    console.error(`[otp:${channel}] send failed:`, result.error);
+    throw new HttpError(502, channel === "whatsapp" ? "Could not send OTP on WhatsApp. Is this number on WhatsApp?" : `Could not send OTP: ${result.error}`);
+  }
 
-  // In development with the mock SMS provider, return the OTP so the app can show it.
-  const devOtp = !config.isProd && sms.name === "mock" ? code : undefined;
-  res.json({ ok: true, phone, devOtp });
+  // In development with a mock provider, return the OTP so the app can show it.
+  const devOtp = !config.isProd && result.provider === "mock" ? code : undefined;
+  res.json({ ok: true, phone, channel, devOtp });
 });
 
 authRouter.post("/otp/verify", async (req, res) => {
