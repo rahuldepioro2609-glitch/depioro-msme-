@@ -220,7 +220,7 @@ export interface Festival {
 }
 
 export interface AiStatus {
-  mode: "claude" | "mock";
+  mode: "claude" | "groq" | "mock";
   model: string;
   googlePlaces: boolean;
   social: { provider: string; live: boolean; connected: boolean; pageId: string | null; igUserId: string | null };

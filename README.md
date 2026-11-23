@@ -92,9 +92,13 @@ Calls read the reminder in Hindi (Amazon Polly "Aditi" voice) twice. For Indian 
 
 **Compliance (India):** commercial SMS needs DLT registration, promotional calls/messages must respect TRAI DND rules, and customers should have opted in to marketing messages. Reminder calls only run from 9 AM to 8 PM IST.
 
-## Depioro AI (Claude)
+## Depioro AI (Groq or Claude)
 
-Depioro AI uses Anthropic's Claude (`claude-opus-5-5` by default) through the official `@anthropic-ai/sdk`, with structured outputs so every answer comes back as validated JSON. Server-side refusal fallback is enabled (`fallbacks: "default"`): if a safety classifier declines a request, the API retries it on a suitable fallback model within the same call.
+**Free option: Groq.** Create a key at console.groq.com/keys and set `GROQ_API_KEY=` in `server/.env`, then restart the API. Depioro AI then runs on `openai/gpt-oss-120b` (change it with `AI_MODEL`). Every AI feature works the same way; answers are checked against the same JSON schemas and retried if the model returns something invalid. Free-tier rate limits apply, so heavy use can return "AI is busy, try again in a minute".
+
+`AI_PROVIDER=auto` (default) picks Claude when `ANTHROPIC_API_KEY` is set, otherwise Groq when `GROQ_API_KEY` is set, otherwise test mode. Set `AI_PROVIDER=groq` or `claude` to force one.
+
+**Paid option: Claude.** Depioro AI uses Anthropic's Claude (`claude-opus-5-5` by default) through the official `@anthropic-ai/sdk`, with structured outputs so every answer comes back as validated JSON. Server-side refusal fallback is enabled (`fallbacks: "default"`): if a safety classifier declines a request, the API retries it on a suitable fallback model within the same call.
 
 - **Turn it on:** create an API key at console.anthropic.com and set `ANTHROPIC_API_KEY=` in `server/.env`, then restart the API. Without a key everything still works in **test mode** with built-in templates.
 - **Cost control:** each business is limited to `AI_MAX_CALLS_PER_HOUR` AI calls (default 60). `AI_MODEL` switches the model.

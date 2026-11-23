@@ -99,7 +99,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
             <Sparkles className="size-10 text-brand-500" />
             <p className="mt-2 font-semibold">Namaste{user?.name ? ` ${user.name.split(" ")[0]}` : ""}! Main Depioro AI hoon.</p>
             <p className="mt-1 max-w-sm text-sm text-slate-500">Google, reviews, posts, offers ya competitors ke baare mein kuch bhi poochhiye.</p>
-            {status.mode === "mock" && <p className="mt-2 text-xs text-amber-700">Test mode: add ANTHROPIC_API_KEY on the server for real AI answers.</p>}
+            {status.mode === "mock" && <p className="mt-2 text-xs text-amber-700">Test mode: add GROQ_API_KEY (free) or ANTHROPIC_API_KEY on the server for real AI answers.</p>}
           </div>
         ) : (
           messages.map((m) => (

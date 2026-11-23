@@ -34,11 +34,11 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
         <h2 className="font-semibold">AI engine</h2>
         <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm">
           <span>Status</span>
-          {status.mode === "claude" ? <Badge color="green">Claude AI live ({status.model})</Badge> : <Badge color="amber">Test mode (templates)</Badge>}
+          {status.mode !== "mock" ? <Badge color="green">{status.mode === "groq" ? "Groq AI" : "Claude AI"} live ({status.model})</Badge> : <Badge color="amber">Test mode (templates)</Badge>}
         </div>
         {status.mode === "mock" && (
           <p className="text-xs text-slate-500">
-            To turn on real AI, create an API key at console.anthropic.com and set <code className="rounded bg-slate-100 px-1">ANTHROPIC_API_KEY</code> in <code className="rounded bg-slate-100 px-1">server/.env</code>, then restart the API.
+            To turn on real AI, set <code className="rounded bg-slate-100 px-1">GROQ_API_KEY</code> (free, console.groq.com) or <code className="rounded bg-slate-100 px-1">ANTHROPIC_API_KEY</code> (console.anthropic.com) in <code className="rounded bg-slate-100 px-1">server/.env</code>, then restart the API.
           </p>
         )}
         <Field label="Default language for posts and replies">

@@ -42,8 +42,8 @@ export function AiPage() {
         subtitle={TABS.find((t) => t.id === tab)!.subtitle}
         actions={
           status && (
-            <Badge color={status.mode === "claude" ? "green" : "amber"} className="px-3 py-1">
-              <Sparkles className="size-3.5" /> {status.mode === "claude" ? "Claude AI live" : "Test mode"}
+            <Badge color={status.mode !== "mock" ? "green" : "amber"} className="px-3 py-1">
+              <Sparkles className="size-3.5" /> {status.mode === "mock" ? "Test mode" : "AI live"}
             </Badge>
           )
         }

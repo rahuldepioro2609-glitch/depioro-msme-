@@ -13,7 +13,7 @@ interface ChatResult {
   message: ChatMsg;
   campaign: { name: string; message: string; audience: "ALL" | "DUE" } | null;
   post: { occasion: string; kind: string } | null;
-  mode: "claude" | "mock";
+  mode: "claude" | "groq" | "mock";
 }
 
 const SUGGESTIONS = ["Google par zyada customers kaise aayein?", "Agle festival pe kya post karun?", "Weekend offer message likho", "Reviews badhane ke tips do"];

@@ -2,13 +2,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { Business } from "@prisma/client";
 import * as z from "zod/v4";
-import { aiLive, config } from "../config.js";
+import { aiLive, aiModel, aiProvider, config } from "../config.js";
 import { HttpError } from "../lib/http.js";
 import { links } from "./templates.js";
 
 /**
- * Depioro AI: all Claude calls live here.
+ * Depioro AI: all AI calls live here.
  * - Claude (claude-opus-5-5) with structured outputs when ANTHROPIC_API_KEY is set
+ * - Groq (free tier, openai/gpt-oss-120b) with JSON-schema outputs when GROQ_API_KEY is set
  * - built-in templates otherwise ("test mode"), so every screen works without a key
  */
 
@@ -22,7 +23,7 @@ const LANG_RULE: Record<Lang, string> = {
 let client: Anthropic | null = null;
 const getClient = () => (client ??= new Anthropic());
 
-export const aiStatus = () => ({ mode: aiLive() ? "claude" : "mock", model: config.ai.model });
+export const aiStatus = () => ({ mode: aiProvider(), model: aiModel() });
 
 // ---------- cost guard: simple per-business hourly limit ----------
 const usage = new Map<string, number[]>();
@@ -34,8 +35,23 @@ function checkQuota(businessId: string) {
   usage.set(businessId, calls);
 }
 
+/** "Monday, 23 November 2026" in India time; for a YYYY-MM-DD date or today. */
+const istDay = (isoDate?: string) =>
+  new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(
+    isoDate ? new Date(`${isoDate}T12:00:00+05:30`) : new Date(),
+  );
+
+/** Added to every system prompt: the free models in particular tend to fill gaps with invented details. */
+const FACTS_RULE =
+  "\n\nStrict facts rule: use ONLY the business facts given (name, type, city, products, prices, offers). " +
+  "Never change what kind of business it is (a kirana/grocery store is not a café or restaurant). " +
+  "Never invent products, dishes, services, prices, discounts or opening hours that are not given. " +
+  "Spell the city exactly as given and use it in local hashtags. " +
+  "Do not mention a weekday unless it is the publish day given; never write the wrong day.";
+
 const businessContext = (b: Business) =>
   [
+    `Today: ${istDay()} (India time)`,
     `Business: ${b.name}`,
     b.category ? `Type: ${b.category}` : null,
     b.city ? `City: ${b.city}` : null,
@@ -46,16 +62,24 @@ const businessContext = (b: Business) =>
     .filter(Boolean)
     .join("\n");
 
-/** One structured Claude call. Refusals and truncation become friendly errors. */
-async function structured<S extends z.ZodType>(
-  businessId: string,
-  schema: S,
-  opts: { system: string; prompt: string; effort?: "low" | "medium" | "high"; history?: Anthropic.Beta.BetaMessageParam[] },
-): Promise<z.infer<S>> {
+type StructuredOpts = {
+  system: string;
+  prompt: string;
+  effort?: "low" | "medium" | "high";
+  history?: { role: "user" | "assistant"; content: string }[];
+};
+
+/** One structured AI call (Claude or Groq). Refusals, truncation and bad JSON become friendly errors. */
+async function structured<S extends z.ZodType>(businessId: string, schema: S, opts: StructuredOpts): Promise<z.infer<S>> {
   checkQuota(businessId);
+  const o = { ...opts, system: opts.system + FACTS_RULE };
+  return aiProvider() === "groq" ? groqStructured(schema, o) : claudeStructured(schema, o);
+}
+
+async function claudeStructured<S extends z.ZodType>(schema: S, opts: StructuredOpts): Promise<z.infer<S>> {
   try {
     const res = await getClient().beta.messages.parse({
-      model: config.ai.model,
+      model: aiModel(),
       max_tokens: 16000,
       // if a safety classifier declines, the API retries on a suitable fallback model in the same call
       betas: ["server-side-fallback-2026-07-01"],
@@ -79,6 +103,103 @@ async function structured<S extends z.ZodType>(
     }
     throw err;
   }
+}
+
+// ---------- Groq (OpenAI-compatible chat completions) ----------
+
+const jsonSchemaCache = new WeakMap<z.ZodType, Record<string, unknown>>();
+function jsonSchemaOf(schema: z.ZodType): Record<string, unknown> {
+  let js = jsonSchemaCache.get(schema);
+  if (!js) {
+    js = z.toJSONSchema(schema) as Record<string, unknown>;
+    delete js.$schema;
+    jsonSchemaCache.set(schema, js);
+  }
+  return js;
+}
+
+/** Models sometimes wrap JSON in ``` fences or add a sentence around it; keep only the object. */
+function extractJson(text: string): unknown {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  try {
+    return JSON.parse(t);
+  } catch {
+    const a = t.indexOf("{");
+    const b = t.lastIndexOf("}");
+    if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+    throw new Error("no JSON object in reply");
+  }
+}
+
+async function groqStructured<S extends z.ZodType>(schema: S, opts: StructuredOpts): Promise<z.infer<S>> {
+  const model = aiModel();
+  const js = jsonSchemaOf(schema);
+  // json_schema mode when the model supports it; plain JSON mode (schema in the prompt) as a fallback
+  let useSchemaFormat = true;
+  let lastProblem = "";
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const system =
+      opts.system +
+      "\n\nReply with ONLY one JSON object (no markdown, no extra text) that matches this JSON schema:\n" +
+      JSON.stringify(js) +
+      (lastProblem ? `\nYour previous reply was invalid (${lastProblem}). Follow the schema exactly.` : "");
+    const body: Record<string, unknown> = {
+      model,
+      messages: [{ role: "system", content: system }, ...(opts.history ?? []), { role: "user", content: opts.prompt }],
+      response_format: useSchemaFormat ? { type: "json_schema", json_schema: { name: "answer", schema: js } } : { type: "json_object" },
+      max_completion_tokens: 8000,
+      temperature: 0.7,
+    };
+    if (model.includes("gpt-oss")) body.reasoning_effort = opts.effort ?? "medium";
+
+    let res: Response;
+    try {
+      res = await fetch(`${config.ai.groqBaseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.ai.groqKey}` },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(90_000),
+      });
+    } catch (err) {
+      console.error("[ai:groq] network", err);
+      throw new HttpError(503, "Could not reach the AI service. Check the internet connection.");
+    }
+
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      if (res.status === 401 || res.status === 403) throw new HttpError(503, "AI key is invalid. Check GROQ_API_KEY in server/.env");
+      if (res.status === 429) throw new HttpError(429, "AI is busy right now (free limit reached). Please try again in a minute.");
+      if (res.status === 404) {
+        console.error("[ai:groq] 404", detail);
+        throw new HttpError(503, `AI model "${model}" is not available on Groq. Set AI_MODEL in server/.env to a current model.`);
+      }
+      // the model may not support json_schema, or it produced output that failed Groq's own schema check: retry
+      if (res.status === 400 && attempt < 2) {
+        console.warn("[ai:groq] 400, retrying", detail.slice(0, 300));
+        if (/response_format|json_schema/i.test(detail) && !/failed_generation|validate/i.test(detail)) useSchemaFormat = false;
+        lastProblem = "it did not match the schema";
+        continue;
+      }
+      console.error("[ai:groq]", res.status, detail.slice(0, 500));
+      throw new HttpError(502, "Depioro AI had a problem. Please try again.");
+    }
+
+    const data = (await res.json()) as { choices?: { message?: { content?: string | null }; finish_reason?: string }[] };
+    const choice = data.choices?.[0];
+    if (choice?.finish_reason === "length") throw new HttpError(502, "Depioro AI's answer was too long. Please ask for less at once.");
+    const content = choice?.message?.content ?? "";
+
+    try {
+      const parsed = schema.safeParse(extractJson(content));
+      if (parsed.success) return parsed.data as z.infer<S>;
+      lastProblem = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "root"}: ${i.message}`).join("; ");
+    } catch (err) {
+      lastProblem = err instanceof Error ? err.message : "not valid JSON";
+    }
+    console.warn(`[ai:groq] bad output (attempt ${attempt + 1}): ${lastProblem}`);
+  }
+  throw new HttpError(502, "Depioro AI gave an unexpected answer. Please try again.");
 }
 
 // =====================================================================
@@ -105,6 +226,8 @@ export interface PostRequest {
   products?: { name: string; price: number; mrp: number | null }[];
   language: Lang;
   count: number;
+  /** YYYY-MM-DD the post will be published (agent posts); defaults to today */
+  forDate?: string | null;
 }
 
 const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
@@ -122,6 +245,7 @@ export async function generatePosts(b: Business, req: PostRequest): Promise<Post
     prompt: [
       businessContext(b),
       `Post type: ${req.kind}`,
+      `This post will be published on: ${istDay(req.forDate ?? undefined)}`,
       req.occasion ? `Occasion: ${req.occasion}` : null,
       req.topic ? `Owner's note: ${req.topic}` : null,
       productLines || null,
@@ -336,7 +460,7 @@ function mockChat(b: Business, snapshot: string, message: string): ChatAnswer {
   }
   return {
     reply:
-      "Main Depioro AI hoon (abhi test mode mein). Aap mujhse pooch sakte hain:\n• Google par zyada customers kaise aayein?\n• Reviews kaise badhaun?\n• Customers ke liye offer message likho\n• Agle festival ka post banao\n\nAsli AI jawab ke liye server/.env mein ANTHROPIC_API_KEY daalein.",
+      "Main Depioro AI hoon (abhi test mode mein). Aap mujhse pooch sakte hain:\n• Google par zyada customers kaise aayein?\n• Reviews kaise badhaun?\n• Customers ke liye offer message likho\n• Agle festival ka post banao\n\nAsli AI jawab ke liye server/.env mein GROQ_API_KEY (free) ya ANTHROPIC_API_KEY daalein.",
     campaign: null,
     post: null,
   };

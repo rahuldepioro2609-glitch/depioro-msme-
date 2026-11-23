@@ -47,10 +47,15 @@ export const config = {
   // in production the API and the web app share one address
   publicApiUrl: env("PUBLIC_API_URL", isProd ? webUrl : `http://localhost:${process.env.PORT ?? "4000"}`).replace(/\/$/, ""),
   ai: {
-    // "auto" = use Claude when ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN is set, otherwise built-in templates
+    // auto | claude | groq | mock
+    // "auto" = Claude when ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN is set, else Groq when GROQ_API_KEY is set, else built-in templates
     provider: env("AI_PROVIDER", "auto"),
-    model: env("AI_MODEL", "claude-opus-5-5"),
+    // empty = the provider's default model (see aiModel below)
+    model: env("AI_MODEL", ""),
     maxCallsPerHour: Number(env("AI_MAX_CALLS_PER_HOUR", "60")),
+    // Groq (free tier, OpenAI-compatible API): https://console.groq.com/keys
+    groqKey: env("GROQ_API_KEY", ""),
+    groqBaseUrl: env("GROQ_BASE_URL", "https://api.groq.com/openai/v1").replace(/\/$/, ""),
   },
   googlePlacesKey: env("GOOGLE_PLACES_API_KEY", ""),
   /** Google Business Profile OAuth app (Google Cloud → APIs & Services → Credentials → OAuth client, type "Web application"). */
@@ -68,8 +73,21 @@ export const config = {
   },
 };
 
-export const aiLive = () =>
-  config.ai.provider === "claude" || (config.ai.provider === "auto" && Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN));
+export type AiProvider = "claude" | "groq" | "mock";
+
+/** Which AI engine answers: an explicit AI_PROVIDER wins, otherwise the first key that is set. */
+export function aiProvider(): AiProvider {
+  const p = config.ai.provider;
+  if (p === "claude" || p === "groq" || p === "mock") return p;
+  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) return "claude";
+  if (config.ai.groqKey) return "groq";
+  return "mock";
+}
+
+const DEFAULT_MODEL: Record<AiProvider, string> = { claude: "claude-opus-5-5", groq: "openai/gpt-oss-120b", mock: "templates" };
+export const aiModel = () => config.ai.model || DEFAULT_MODEL[aiProvider()];
+
+export const aiLive = () => aiProvider() !== "mock";
 
 if (config.isProd && config.jwtSecret.length < 32) {
   throw new Error("JWT_SECRET must be at least 32 characters in production");

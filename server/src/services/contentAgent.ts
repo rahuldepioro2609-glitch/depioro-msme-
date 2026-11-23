@@ -55,6 +55,7 @@ export async function generateAgentPost(b: Business, date: string, cfg: AgentCon
     products,
     language,
     count: live ? 1 : 3,
+    forDate: date,
   });
   // test-mode templates return several styles; pick one that matches the day
   const idea = live ? ideas[0] : ideas[{ FESTIVAL: 0, PRODUCT: 1, GREETING: 2, TIP: 2, OFFER: 1, OTHER: 2 }[kind]] ?? ideas[0];
