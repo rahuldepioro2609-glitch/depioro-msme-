@@ -1,3 +1,4 @@
+import { dateLocale, tr } from "../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Megaphone, MessageCircle, PhoneCall, Plus, Send, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -9,7 +10,7 @@ import { dateIN } from "../lib/format";
 import type { Campaign } from "../lib/types";
 
 const STATUS_COLOR = { DRAFT: "gray", SCHEDULED: "blue", SENDING: "amber", SENT: "green", FAILED: "red" } as const;
-const AUDIENCE_LABEL = { ALL: "All customers", DUE: "Customers with dues", TAG: "Tag", SELECTED: "Selected" };
+const AUDIENCE_LABEL = { ALL: tr("All customers"), DUE: tr("Customers with dues"), TAG: tr("Tag"), SELECTED: tr("Selected") };
 
 export function MarketingPage() {
   const [tab, setTab] = useState<"campaigns" | "poster">("campaigns");
@@ -33,22 +34,22 @@ export function MarketingPage() {
   return (
     <>
       <PageHeader
-        title="WhatsApp Marketing"
-        subtitle="Offers, festival wishes and announcements to your customers on WhatsApp, plus a poster maker"
+        title={tr("WhatsApp Marketing")}
+        subtitle={tr("Offers, festival wishes and announcements to your customers on WhatsApp, plus a poster maker")}
         actions={
           tab === "campaigns" && (
             <Button onClick={() => setCreating(true)}>
-              <Plus className="size-4" /> New campaign
+              <Plus className="size-4" /> {tr("New campaign")}
             </Button>
           )
         }
       />
       <div className="mb-4 inline-flex gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
         <button onClick={() => setTab("campaigns")} className={cx("rounded-lg px-4 py-1.5", tab === "campaigns" ? "bg-white shadow-sm" : "text-slate-600")}>
-          Campaigns
+          {tr("Campaigns")}
         </button>
         <button onClick={() => setTab("poster")} className={cx("rounded-lg px-4 py-1.5", tab === "poster" ? "bg-white shadow-sm" : "text-slate-600")}>
-          Poster maker
+          {tr("Poster maker")}
         </button>
       </div>
 
@@ -60,9 +61,9 @@ export function MarketingPage() {
         <Card>
           <EmptyState
             icon={<Megaphone className="size-6" />}
-            title="Reach all your customers at once"
-            text="Festival wishes, new stock, offers: ek click mein sabko WhatsApp ya call."
-            action={<Button onClick={() => setCreating(true)}>Create campaign</Button>}
+            title={tr("Reach all your customers at once")}
+            text={tr("Festival wishes, new stock, offers: ek click mein sabko WhatsApp ya call.")}
+            action={<Button onClick={() => setCreating(true)}>{tr("Create campaign")}</Button>}
           />
         </Card>
       ) : (
@@ -74,11 +75,11 @@ export function MarketingPage() {
                   <h3 className="font-semibold">{c.name}</h3>
                   <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                     {c.channel === "CALL" ? <PhoneCall className="size-3.5" /> : <MessageCircle className="size-3.5" />}
-                    {c.channel === "CALL" ? "Voice call" : "WhatsApp"} · {AUDIENCE_LABEL[c.audience]}
+                    {c.channel === "CALL" ? tr("Voice call") : "WhatsApp"} · {AUDIENCE_LABEL[c.audience]}
                     {c.tag ? `: ${c.tag}` : ""}
                   </p>
                 </div>
-                <Badge color={STATUS_COLOR[c.status]}>{c.status.toLowerCase()}</Badge>
+                <Badge color={STATUS_COLOR[c.status]}>{tr(c.status.toLowerCase())}</Badge>
               </div>
               <p className="mt-3 line-clamp-4 flex-1 whitespace-pre-line rounded-xl bg-[#e7fbe9] p-3 text-sm text-slate-700">{c.message}</p>
               <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
@@ -86,14 +87,14 @@ export function MarketingPage() {
                   {c.status === "SENT"
                     ? `Sent to ${c.sentCount}${c.failedCount ? ` · ${c.failedCount} failed` : ""} · ${dateIN(c.sentAt!, true)}`
                     : c.scheduledAt
-                      ? `Scheduled for ${dateIN(c.scheduledAt, true)}`
-                      : `Created ${dateIN(c.createdAt)}`}
+                      ? tr("Scheduled for {d}", { d: dateIN(c.scheduledAt, true) })
+                      : tr("Created {d}", { d: dateIN(c.createdAt) })}
                 </span>
                 <div className="flex gap-1">
                   <Button size="sm" variant={c.status === "SENT" ? "secondary" : "primary"} onClick={() => confirm(`Send "${c.name}" now?`) && send.mutate(c.id)} loading={send.isPending && send.variables === c.id}>
-                    <Send className="size-3.5" /> {c.status === "SENT" ? "Resend" : "Send now"}
+                    <Send className="size-3.5" /> {c.status === "SENT" ? tr("Resend") : tr("Send now")}
                   </Button>
-                  <button onClick={() => confirm("Delete campaign?") && remove.mutate(c.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-red-600" title="Delete">
+                  <button onClick={() => confirm(tr("Delete campaign?")) && remove.mutate(c.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-red-600" title={tr("Delete")}>
                     <Trash2 className="size-4" />
                   </button>
                 </div>
@@ -136,14 +137,14 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
     mutationFn: (sendNow: boolean) =>
       post<Campaign>("/campaigns", {
         ...f,
-        name: f.name || "Campaign " + new Date().toLocaleDateString("en-IN"),
+        name: f.name || "Campaign " + new Date().toLocaleDateString(dateLocale),
         tag: f.audience === "TAG" ? f.tag : null,
         scheduledAt: f.scheduledAt ? new Date(f.scheduledAt).toISOString() : null,
         sendNow,
       }),
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ["campaigns"] });
-      toast(c.status === "SENT" ? `Sent to ${c.sentCount} customers ✅` : c.status === "SCHEDULED" ? "Campaign scheduled" : "Saved as draft");
+      toast(c.status === "SENT" ? tr("Sent to {n} customers ✅", { n: c.sentCount }) : c.status === "SCHEDULED" ? tr("Campaign scheduled") : tr("Saved as draft"));
       onClose();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -152,10 +153,10 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
   const insert = (token: string) => setF((s) => ({ ...s, message: `${s.message}${s.message && !s.message.endsWith(" ") ? " " : ""}${token}` }));
 
   return (
-    <Modal open onClose={onClose} title="New campaign" wide>
+    <Modal open onClose={onClose} title={tr("New campaign")} wide>
       <div className="space-y-4">
         <div>
-          <p className="mb-2 text-sm font-medium text-slate-700">Start from a template</p>
+          <p className="mb-2 text-sm font-medium text-slate-700">{tr("Start from a template")}</p>
           <div className="flex flex-wrap gap-2">
             {templates?.map((t) => (
               <button key={t.id} onClick={() => setF({ ...f, name: f.name || t.title, message: t.message })} className="rounded-full border border-slate-200 px-3 py-1 text-sm hover:border-brand-500 hover:bg-brand-50">
@@ -165,15 +166,15 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Campaign name">
-            <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Diwali offer" />
+          <Field label={tr("Campaign name")}>
+            <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={tr("e.g. Diwali offer")} />
           </Field>
-          <Field label="Send via">
+          <Field label={tr("Send via")}>
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
               {(
                 [
                   ["WHATSAPP", "WhatsApp", MessageCircle],
-                  ["CALL", "Voice call", PhoneCall],
+                  ["CALL", tr("Voice call"), PhoneCall],
                 ] as const
               ).map(([k, label, Icon]) => (
                 <button key={k} type="button" onClick={() => setF({ ...f, channel: k })} className={cx("flex items-center justify-center gap-1.5 rounded-lg py-1.5", f.channel === k ? "bg-white shadow-sm" : "text-slate-600")}>
@@ -183,7 +184,7 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
             </div>
           </Field>
         </div>
-        <Field label={f.channel === "CALL" ? "Call script (read aloud in Hindi voice)" : "Message"}>
+        <Field label={f.channel === "CALL" ? tr("Call script (read aloud in Hindi voice)") : tr("Message")}>
           <Textarea value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} className="min-h-32" placeholder="Namaste {name} ji…" />
           <div className="mt-2 flex flex-wrap gap-1.5">
             {["{name}", "{business}", "{balance}", "{store}", "{phone}"].map((t) => (
@@ -194,24 +195,24 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
           </div>
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Send to">
+          <Field label={tr("Send to")}>
             <Select value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value as Campaign["audience"] })}>
-              <option value="ALL">All customers</option>
-              {BUSINESS_TOOLS && <option value="DUE">Customers with dues</option>}
-              <option value="TAG">Customers with tag…</option>
+              <option value="ALL">{tr("All customers")}</option>
+              {BUSINESS_TOOLS && <option value="DUE">{tr("Customers with dues")}</option>}
+              <option value="TAG">{tr("Customers with tag…")}</option>
             </Select>
           </Field>
           {f.audience === "TAG" ? (
-            <Field label="Tag">
+            <Field label={tr("Tag")}>
               <Select value={f.tag} onChange={(e) => setF({ ...f, tag: e.target.value })}>
-                <option value="">Pick a tag</option>
+                <option value="">{tr("Pick a tag")}</option>
                 {tags?.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </Select>
             </Field>
           ) : (
-            <Field label="Schedule (optional)">
+            <Field label={tr("Schedule (optional)")}>
               <Input type="datetime-local" value={f.scheduledAt} onChange={(e) => setF({ ...f, scheduledAt: e.target.value })} />
             </Field>
           )}
@@ -220,12 +221,12 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
         {preview && (
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <p className="flex items-center gap-1.5 text-sm font-medium">
-              <Users className="size-4" /> {preview.count} customers will receive this
+              <Users className="size-4" /> {preview.count} {tr("customers will receive this")}
             </p>
             {preview.sample && <p className="mt-2 whitespace-pre-line rounded-xl bg-[#e7fbe9] p-3 text-sm text-slate-700">{preview.sample}</p>}
             {f.channel === "WHATSAPP" && preview.count > 0 && (
               <button onClick={() => setShowManual(!showManual)} className="mt-2 text-xs font-medium text-brand-600 hover:underline">
-                {showManual ? "Hide" : "No WhatsApp API? Send one by one from your own WhatsApp"}
+                {showManual ? tr("Hide") : tr("No WhatsApp API? Send one by one from your own WhatsApp")}
               </button>
             )}
             {showManual && (
@@ -234,7 +235,7 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
                   <li key={r.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-1.5 text-sm">
                     <span>{r.name}</span>
                     <a href={r.waLink} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#128C7E] hover:underline">
-                      Open WhatsApp →
+                      {tr("Open WhatsApp →")}
                     </a>
                   </li>
                 ))}
@@ -247,14 +248,14 @@ function CampaignModal({ onClose }: { onClose: () => void }) {
           <Button variant="secondary" className="flex-1" onClick={() => create.mutate(false)} loading={create.isPending && create.variables === false} disabled={f.message.length < 5}>
             {f.scheduledAt ? (
               <>
-                <CalendarClock className="size-4" /> Schedule
+                <CalendarClock className="size-4" /> {tr("Schedule")}
               </>
             ) : (
-              "Save draft"
+              tr("Save draft")
             )}
           </Button>
           <Button className="flex-1" onClick={() => create.mutate(true)} loading={create.isPending && create.variables === true} disabled={f.message.length < 5 || !preview?.count}>
-            <Send className="size-4" /> Send now to {preview?.count ?? 0}
+            <Send className="size-4" /> {tr("Send now to")} {preview?.count ?? 0}
           </Button>
         </div>
       </div>

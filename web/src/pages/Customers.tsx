@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Megaphone, Pencil, Search, Trash2, Upload, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
@@ -26,15 +27,15 @@ export function CustomersPage() {
   return (
     <>
       <PageHeader
-        title="Customers"
-        subtitle={`${data?.customers.length ?? 0} contacts · ${withPhone} on WhatsApp. Use them for offers, festival wishes and review requests.`}
+        title={tr("Customers")}
+        subtitle={tr("{n} contacts · {w} on WhatsApp. Use them for offers, festival wishes and review requests.", { n: data?.customers.length ?? 0, w: withPhone ?? 0 })}
         actions={
           <>
             <Button variant="secondary" onClick={() => setImporting(true)}>
-              <Upload className="size-4" /> Import
+              <Upload className="size-4" /> {tr("Import")}
             </Button>
             <Button onClick={() => setEditing("new")}>
-              <UserPlus className="size-4" /> Add customer
+              <UserPlus className="size-4" /> {tr("Add customer")}
             </Button>
           </>
         }
@@ -46,8 +47,8 @@ export function CustomersPage() {
             <Megaphone className="size-5" />
           </span>
           <span>
-            <span className="block text-sm font-semibold">Send a WhatsApp offer</span>
-            <span className="block text-xs text-slate-500">To all customers or a tag, with AI-written messages</span>
+            <span className="block text-sm font-semibold">{tr("Send a WhatsApp offer")}</span>
+            <span className="block text-xs text-slate-500">{tr("To all customers or a tag, with AI-written messages")}</span>
           </span>
         </Link>
         <Link to={aiHref("reviews")} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-200">
@@ -55,8 +56,8 @@ export function CustomersPage() {
             <MessageCircle className="size-5" />
           </span>
           <span>
-            <span className="block text-sm font-semibold">Ask for Google reviews</span>
-            <span className="block text-xs text-slate-500">WhatsApp your recent customers a review link</span>
+            <span className="block text-sm font-semibold">{tr("Ask for Google reviews")}</span>
+            <span className="block text-xs text-slate-500">{tr("WhatsApp your recent customers a review link")}</span>
           </span>
         </Link>
       </div>
@@ -65,7 +66,7 @@ export function CustomersPage() {
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-            <Input placeholder="Search name or mobile" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
+            <Input placeholder={tr("Search name or mobile")} value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
           </div>
           {tags && tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -75,7 +76,7 @@ export function CustomersPage() {
                   onClick={() => setTag(t)}
                   className={cx("rounded-full border px-3 py-1 text-xs font-semibold", tag === t ? "border-ink-900 bg-ink-900 text-white" : "border-slate-200 text-slate-600")}
                 >
-                  {t || "All"}
+                  {t || tr("All")}
                 </button>
               ))}
             </div>
@@ -86,9 +87,9 @@ export function CustomersPage() {
         ) : list.length === 0 ? (
           <EmptyState
             icon={<Users className="size-6" />}
-            title={q || tag ? "No customer found" : "Add your customers"}
-            text="Add customers with their WhatsApp number to send them offers, festival wishes and review requests."
-            action={<Button onClick={() => setImporting(true)}>Import contacts</Button>}
+            title={q || tag ? tr("No customer found") : tr("Add your customers")}
+            text={tr("Add customers with their WhatsApp number to send them offers, festival wishes and review requests.")}
+            action={<Button onClick={() => setImporting(true)}>{tr("Import contacts")}</Button>}
           />
         ) : (
           <ul className="divide-y divide-slate-100">
@@ -98,7 +99,7 @@ export function CustomersPage() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{c.name}</p>
                   <p className="truncate text-xs text-slate-500">
-                    {c.phone ? prettyPhone(c.phone) : "No mobile"} · added {timeAgo(c.createdAt)}
+                    {c.phone ? prettyPhone(c.phone) : tr("No mobile")} {tr("· added")} {timeAgo(c.createdAt)}
                   </p>
                   {c.tags.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">
@@ -111,11 +112,11 @@ export function CustomersPage() {
                   )}
                 </div>
                 {c.phone && (
-                  <a href={`https://wa.me/${c.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="rounded-lg p-2 text-[#128C7E] hover:bg-slate-100" title="Chat on WhatsApp">
+                  <a href={`https://wa.me/${c.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="rounded-lg p-2 text-[#128C7E] hover:bg-slate-100" title={tr("Chat on WhatsApp")}>
                     <MessageCircle className="size-4" />
                   </a>
                 )}
-                <button onClick={() => setEditing(c)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Edit">
+                <button onClick={() => setEditing(c)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title={tr("Edit")}>
                   <Pencil className="size-4" />
                 </button>
               </li>
@@ -148,12 +149,12 @@ function ContactModal({ customer, onClose }: { customer: Customer | null; onClos
   };
   const save = useMutation({
     mutationFn: () => (customer ? put(`/customers/${customer.id}`, body()) : post("/customers", body())),
-    onSuccess: () => done(customer ? "Customer updated" : "Customer added"),
+    onSuccess: () => done(customer ? tr("Customer updated") : tr("Customer added")),
     onError: (e) => toast(errorText(e), "error"),
   });
-  const remove = useMutation({ mutationFn: () => del(`/customers/${customer!.id}`), onSuccess: () => done("Customer removed") });
+  const remove = useMutation({ mutationFn: () => del(`/customers/${customer!.id}`), onSuccess: () => done(tr("Customer removed")) });
   return (
-    <Modal open onClose={onClose} title={customer ? "Edit customer" : "Add customer"}>
+    <Modal open onClose={onClose} title={customer ? tr("Edit customer") : tr("Add customer")}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -161,23 +162,23 @@ function ContactModal({ customer, onClose }: { customer: Customer | null; onClos
         }}
         className="space-y-4"
       >
-        <Field label="Name">
+        <Field label={tr("Name")}>
           <Input required autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </Field>
-        <Field label="WhatsApp number">
-          <Input inputMode="numeric" maxLength={13} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value.replace(/[^\d+]/g, "") })} placeholder="10-digit mobile" />
+        <Field label={tr("WhatsApp number")}>
+          <Input inputMode="numeric" maxLength={13} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value.replace(/[^\d+]/g, "") })} placeholder={tr("10-digit mobile")} />
         </Field>
-        <Field label="Tags" hint="Comma separated, e.g. regular, wholesale, vip. Send offers to a tag.">
+        <Field label={tr("Tags")} hint={tr("Comma separated, e.g. regular, wholesale, vip. Send offers to a tag.")}>
           <Input value={f.tags} onChange={(e) => setF({ ...f, tags: e.target.value })} />
         </Field>
         <div className="flex gap-2">
           {customer && (
             <Button type="button" variant="ghost" className="text-red-600" onClick={() => confirm(`Remove ${customer.name}?`) && remove.mutate()}>
-              <Trash2 className="size-4" /> Remove
+              <Trash2 className="size-4" /> {tr("Remove")}
             </Button>
           )}
           <Button type="submit" className="flex-1" loading={save.isPending}>
-            Save
+            {tr("Save")}
           </Button>
         </div>
       </form>
@@ -227,16 +228,16 @@ function ImportModal({ onClose }: { onClose: () => void }) {
     onError: (e) => toast(errorText(e), "error"),
   });
   return (
-    <Modal open onClose={onClose} title="Import customers">
+    <Modal open onClose={onClose} title={tr("Import customers")}>
       <div className="space-y-4">
-        <Field label="One customer per line: name and mobile" hint="Example: Ramesh Kumar, 9876543210">
+        <Field label={tr("One customer per line: name and mobile")} hint={tr("Example: Ramesh Kumar, 9876543210")}>
           <Textarea value={text} onChange={(e) => setText(e.target.value)} className="min-h-40 font-mono text-xs" placeholder={"Ramesh Kumar, 9876543210\nSunita Devi 9123456780"} />
         </Field>
-        <Field label="Tag for these customers (optional)">
-          <Input value={tag} onChange={(e) => setTag(e.target.value.trim())} placeholder="e.g. regular" />
+        <Field label={tr("Tag for these customers (optional)")}>
+          <Input value={tag} onChange={(e) => setTag(e.target.value.trim())} placeholder={tr("e.g. regular")} />
         </Field>
         <Button className="w-full" onClick={() => run.mutate()} loading={run.isPending} disabled={!rows.length}>
-          Add {rows.length} customer{rows.length === 1 ? "" : "s"}
+          {tr("Add")} {rows.length} {tr("customer")}{rows.length === 1 ? "" : "s"}
         </Button>
       </div>
     </Modal>

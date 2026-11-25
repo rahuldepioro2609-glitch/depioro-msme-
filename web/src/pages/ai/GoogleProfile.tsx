@@ -1,3 +1,4 @@
+import { dateLocale, tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarClock, CheckCircle2, CloudUpload, ImagePlus, Info, Lightbulb, Send, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -6,17 +7,17 @@ import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Spinner, 
 import { api, del, post } from "../../lib/api";
 import type { GoogleMediaT, GooglePostT } from "../../lib/types";
 
-const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString(dateLocale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 function TestModeNote() {
   const [, setParams] = useSearchParams();
   return (
     <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-      Test mode: your Google Business Profile is not connected, so items are only marked as posted in Depioro.{" "}
+      {tr("Test mode: your Google Business Profile is not connected, so items are only marked as posted in Depioro.")}{" "}
       <button onClick={() => setParams({ tab: "settings" })} className="font-bold underline">
-        Connect Google
+        {tr("Connect Google")}
       </button>{" "}
-      to post them on your real Google listing.
+      {tr("to post them on your real Google listing.")}
     </p>
   );
 }
@@ -60,9 +61,9 @@ export function GooglePostsTab() {
       <Card className="flex items-start gap-3 p-4">
         <Lightbulb className="mt-0.5 size-5 shrink-0 text-amber-500" />
         <div className="flex-1">
-          <p className="font-semibold">Google works best with keywords</p>
+          <p className="font-semibold">{tr("Google works best with keywords")}</p>
           <p className="text-sm text-slate-500">
-            Using your {data.keywords} tracked keywords, the AI writes updates for your Google profile and posts them on schedule (turn on/off in Settings).
+            {tr("Using your")} {data.keywords} {tr("tracked keywords, the AI writes updates for your Google profile and posts them on schedule (turn on/off in Settings).")}
           </p>
         </div>
       </Card>
@@ -70,14 +71,14 @@ export function GooglePostsTab() {
         value={tab}
         onChange={setTab}
         tabs={[
-          ["SCHEDULED", "Scheduled", CalendarClock, count("SCHEDULED")],
-          ["POSTED", "Posted", CheckCircle2, count("POSTED")],
-          ["FAILED", "Not posted", AlertCircle, count("FAILED")],
+          ["SCHEDULED", tr("Scheduled"), CalendarClock, count("SCHEDULED")],
+          ["POSTED", tr("Posted"), CheckCircle2, count("POSTED")],
+          ["FAILED", tr("Not posted"), AlertCircle, count("FAILED")],
         ]}
       />
       {list.length === 0 ? (
         <Card>
-          <EmptyState icon={<Send className="size-6" />} title={tab === "SCHEDULED" ? "No updates scheduled" : "Nothing here yet"} text="Text updates the AI agent writes for your Google profile will appear here." />
+          <EmptyState icon={<Send className="size-6" />} title={tab === "SCHEDULED" ? tr("No updates scheduled") : tr("Nothing here yet")} text={tr("Text updates the AI agent writes for your Google profile will appear here.")} />
         </Card>
       ) : (
         <div className="space-y-3">
@@ -86,17 +87,17 @@ export function GooglePostsTab() {
               <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
                 <Badge color={p.status === "POSTED" ? "green" : p.status === "FAILED" ? "red" : "blue"}>{p.status === "SCHEDULED" ? "scheduled" : p.status.toLowerCase()}</Badge>
                 {p.keyword && <Badge color="brand">🔑 {p.keyword}</Badge>}
-                <span className="text-slate-500">{p.status === "POSTED" && p.postedAt ? `Posted ${when(p.postedAt)}` : `For ${when(p.scheduledAt)}`}</span>
+                <span className="text-slate-500">{p.status === "POSTED" && p.postedAt ? tr("Posted {d}", { d: when(p.postedAt) }) : tr("For {d}", { d: when(p.scheduledAt) })}</span>
               </div>
               <p className="whitespace-pre-line text-sm text-slate-700">{p.summary}</p>
               {p.error && <p className="mt-1 text-xs text-red-600">{p.error}</p>}
               {p.status === "SCHEDULED" && (
                 <div className="mt-3 flex gap-2">
                   <Button size="sm" variant="secondary" onClick={() => now.mutate(p.id)} loading={now.isPending && now.variables === p.id}>
-                    <Send className="size-3.5" /> Post now
+                    <Send className="size-3.5" /> {tr("Post now")}
                   </Button>
                   <Button size="sm" variant="ghost" className="text-red-600" onClick={() => remove.mutate(p.id)}>
-                    <Trash2 className="size-3.5" /> Remove
+                    <Trash2 className="size-3.5" /> {tr("Remove")}
                   </Button>
                 </div>
               )}
@@ -106,10 +107,10 @@ export function GooglePostsTab() {
       )}
       <div className="sticky bottom-20 z-10 grid grid-cols-2 gap-2 lg:bottom-6">
         <Button size="lg" variant="secondary" onClick={() => setParams({ tab: "keywords" })}>
-          <SlidersHorizontal className="size-4" /> Optimise keywords
+          <SlidersHorizontal className="size-4" /> {tr("Optimise keywords")}
         </Button>
         <Button size="lg" onClick={() => setWriting(true)}>
-          <Sparkles className="size-4" /> Write an update
+          <Sparkles className="size-4" /> {tr("Write an update")}
         </Button>
       </div>
       {writing && <WriteUpdateModal onClose={() => setWriting(false)} onSaved={refresh} />}
@@ -130,31 +131,31 @@ function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
   const save = useMutation({
     mutationFn: () => post("/ai/google-posts", { summary, scheduledAt: at ? new Date(at).toISOString() : undefined }),
     onSuccess: () => {
-      toast(at ? "Update scheduled" : "Update will post in a few minutes");
+      toast(at ? tr("Update scheduled") : tr("Update will post in a few minutes"));
       onSaved();
       onClose();
     },
     onError: (e) => toast(errorText(e), "error"),
   });
   return (
-    <Modal open onClose={onClose} title="Google profile update">
+    <Modal open onClose={onClose} title={tr("Google profile update")}>
       <div className="space-y-4">
-        <Field label="Keyword (optional)">
+        <Field label={tr("Keyword (optional)")}>
           <div className="flex gap-2">
-            <Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="e.g. kirana store near me" />
+            <Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={tr("e.g. kirana store near me")} />
             <Button variant="secondary" onClick={() => ai.mutate()} loading={ai.isPending}>
-              <Sparkles className="size-4" /> AI write
+              <Sparkles className="size-4" /> {tr("AI write")}
             </Button>
           </div>
         </Field>
-        <Field label={`Update text (${summary.length}/1500)`}>
+        <Field label={tr("Update text ({n}/1500)", { n: summary.length })}>
           <Textarea value={summary} onChange={(e) => setSummary(e.target.value.slice(0, 1500))} className="min-h-40" />
         </Field>
-        <Field label="Schedule (optional)" hint="Leave empty to post now">
+        <Field label={tr("Schedule (optional)")} hint={tr("Leave empty to post now")}>
           <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
         </Field>
         <Button className="w-full" onClick={() => save.mutate()} loading={save.isPending} disabled={summary.trim().length < 10}>
-          Save update
+          {tr("Save update")}
         </Button>
       </div>
     </Modal>
@@ -164,12 +165,12 @@ function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
 // ---------------------------------------------------------------- Google media
 
 const CATEGORIES = [
-  ["ADDITIONAL", "General"],
-  ["PRODUCT", "Products"],
-  ["INTERIOR", "Inside the shop"],
-  ["EXTERIOR", "Shop front"],
-  ["TEAM", "Team"],
-  ["COVER", "Cover photo"],
+  ["ADDITIONAL", tr("General")],
+  ["PRODUCT", tr("Products")],
+  ["INTERIOR", tr("Inside the shop")],
+  ["EXTERIOR", tr("Shop front")],
+  ["TEAM", tr("Team")],
+  ["COVER", tr("Cover photo")],
 ] as const;
 
 export function GoogleMediaTab() {
@@ -195,7 +196,7 @@ export function GoogleMediaTab() {
       return Math.min(files.length, 10);
     },
     onSuccess: (n) => {
-      toast(`${n} photo${n > 1 ? "s" : ""} scheduled for Google`);
+      toast(tr(n > 1 ? "{n} photos scheduled for Google" : "{n} photo scheduled for Google", { n }));
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -210,26 +211,26 @@ export function GoogleMediaTab() {
     <div className="space-y-4">
       {!data.live && <TestModeNote />}
       <button onClick={() => setInfo(true)} className="flex w-full items-center justify-between rounded-2xl bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-slate-200/70">
-        <span className="text-slate-600">Where will it upload?</span>
+        <span className="text-slate-600">{tr("Where will it upload?")}</span>
         <span className="flex items-center gap-1 font-semibold text-brand-700">
-          <Info className="size-4" /> Click here to know
+          <Info className="size-4" /> {tr("Click here to know")}
         </span>
       </button>
       <StatusTabs
         value={tab}
         onChange={setTab}
         tabs={[
-          ["SCHEDULED", "Scheduled", CalendarClock, count("SCHEDULED")],
-          ["UPLOADED", "Uploaded", CloudUpload, count("UPLOADED")],
-          ["FAILED", "Not posted", AlertCircle, count("FAILED")],
+          ["SCHEDULED", tr("Scheduled"), CalendarClock, count("SCHEDULED")],
+          ["UPLOADED", tr("Uploaded"), CloudUpload, count("UPLOADED")],
+          ["FAILED", tr("Not posted"), AlertCircle, count("FAILED")],
         ]}
       />
       <p className="font-semibold">
-        {list.length} media {tab === "SCHEDULED" ? "scheduled" : tab === "UPLOADED" ? "uploaded" : "not posted"}
+        {tr(tab === "SCHEDULED" ? "{n} media scheduled" : tab === "UPLOADED" ? "{n} media uploaded" : "{n} media not posted", { n: list.length })}
       </p>
       {list.length === 0 ? (
         <Card>
-          <EmptyState icon={<ImagePlus className="size-6" />} title={tab === "SCHEDULED" ? "No media scheduled" : "Nothing here yet"} text="Upload shop, product and team photos to attract more customers on Google." />
+          <EmptyState icon={<ImagePlus className="size-6" />} title={tab === "SCHEDULED" ? tr("No media scheduled") : tr("Nothing here yet")} text={tr("Upload shop, product and team photos to attract more customers on Google.")} />
         </Card>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -239,10 +240,10 @@ export function GoogleMediaTab() {
               <div className="flex items-center justify-between gap-1 p-2">
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold">{CATEGORIES.find((c) => c[0] === m.category)?.[1] ?? m.category}</p>
-                  <p className="text-[11px] text-slate-500">{m.uploadedAt ? `Uploaded ${when(m.uploadedAt)}` : when(m.scheduledAt)}</p>
+                  <p className="text-[11px] text-slate-500">{m.uploadedAt ? tr("Uploaded {d}", { d: when(m.uploadedAt) }) : when(m.scheduledAt)}</p>
                 </div>
                 {m.status === "SCHEDULED" && (
-                  <button onClick={() => remove.mutate(m.id)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600" title="Remove">
+                  <button onClick={() => remove.mutate(m.id)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600" title={tr("Remove")}>
                     <Trash2 className="size-4" />
                   </button>
                 )}
@@ -252,7 +253,7 @@ export function GoogleMediaTab() {
         </div>
       )}
       <div className="sticky bottom-20 z-10 flex gap-2 lg:bottom-6">
-        <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-40 rounded-full bg-white" aria-label="Photo type">
+        <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-40 rounded-full bg-white" aria-label={tr("Photo type")}>
           {CATEGORIES.map(([k, l]) => (
             <option key={k} value={k}>
               {l}
@@ -260,7 +261,7 @@ export function GoogleMediaTab() {
           ))}
         </Select>
         <Button size="lg" className="flex-1" onClick={() => file.current?.click()} loading={upload.isPending}>
-          <CloudUpload className="size-5" /> Upload media
+          <CloudUpload className="size-5" /> {tr("Upload media")}
         </Button>
         <input
           ref={file}
@@ -274,12 +275,12 @@ export function GoogleMediaTab() {
           }}
         />
       </div>
-      <Modal open={info} onClose={() => setInfo(false)} title="Where will it upload?">
+      <Modal open={info} onClose={() => setInfo(false)} title={tr("Where will it upload?")}>
         <div className="space-y-3 text-sm text-slate-600">
-          <p>Photos go to the <b>Photos</b> section of your Google Business Profile (the listing customers see on Google Maps and Search).</p>
-          <p>To look natural to Google, Depioro spreads uploads out: one photo per day, in the order you add them.</p>
-          <p>Good photos: shop front (so people can find you), inside the shop, best-selling products, and your team. JPG or PNG, at least 720×720, max 5 MB.</p>
-          <p className="text-amber-700">Right now this runs in test mode until your Google Business Profile is connected.</p>
+          <p>{tr("Photos go to the")} <b>{tr("Photos")}</b> {tr("section of your Google Business Profile (the listing customers see on Google Maps and Search).")}</p>
+          <p>{tr("To look natural to Google, Depioro spreads uploads out: one photo per day, in the order you add them.")}</p>
+          <p>{tr("Good photos: shop front (so people can find you), inside the shop, best-selling products, and your team. JPG or PNG, at least 720×720, max 5 MB.")}</p>
+          <p className="text-amber-700">{tr("Right now this runs in test mode until your Google Business Profile is connected.")}</p>
         </div>
       </Modal>
     </div>

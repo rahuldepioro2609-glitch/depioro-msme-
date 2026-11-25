@@ -1,3 +1,4 @@
+import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Facebook, Instagram } from "lucide-react";
 import { useState } from "react";
@@ -21,7 +22,7 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
       setBusiness(b);
       qc.invalidateQueries({ queryKey: ["ai-status"] });
       setMeta((m) => ({ ...m, metaAccessToken: "" }));
-      toast("Saved");
+      toast(tr("Saved"));
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -31,17 +32,17 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
       <GoogleConnectCard />
       <AgentSettings />
       <Card className="space-y-4 p-5">
-        <h2 className="font-semibold">AI engine</h2>
+        <h2 className="font-semibold">{tr("AI engine")}</h2>
         <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm">
-          <span>Status</span>
-          {status.mode === "claude" ? <Badge color="green">Claude AI live ({status.model})</Badge> : <Badge color="amber">Test mode (templates)</Badge>}
+          <span>{tr("Status")}</span>
+          {status.mode === "claude" ? <Badge color="green">{tr("Claude AI live (")}{status.model})</Badge> : <Badge color="amber">{tr("Test mode (templates)")}</Badge>}
         </div>
         {status.mode === "mock" && (
           <p className="text-xs text-slate-500">
             To turn on real AI, create an API key at console.anthropic.com and set <code className="rounded bg-slate-100 px-1">ANTHROPIC_API_KEY</code> in <code className="rounded bg-slate-100 px-1">server/.env</code>, then restart the API.
           </p>
         )}
-        <Field label="Default language for posts and replies">
+        <Field label={tr("Default language for posts and replies")}>
           <Select value={language} onChange={(e) => setLanguage(e.target.value as typeof language)}>
             <option value="hinglish">Hinglish (Roman Hindi + English)</option>
             <option value="hindi">हिंदी (Devanagari)</option>
@@ -49,18 +50,18 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
           </Select>
         </Field>
         <Button onClick={() => save.mutate({ aiLanguage: language })} loading={save.isPending && !meta.metaAccessToken}>
-          Save language
+          {tr("Save language")}
         </Button>
         <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm">
-          <span>Google live data</span>
-          {status.googlePlaces ? <Badge color="green">Connected</Badge> : <Badge>Checklist mode</Badge>}
+          <span>{tr("Google live data")}</span>
+          {status.googlePlaces ? <Badge color="green">{tr("Connected")}</Badge> : <Badge>{tr("Checklist mode")}</Badge>}
         </div>
       </Card>
 
       <Card className="space-y-4 p-5">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">Facebook & Instagram</h2>
-          {business.metaConnected ? <Badge color="green">Connected</Badge> : <Badge>Not connected</Badge>}
+          {business.metaConnected ? <Badge color="green">{tr("Connected")}</Badge> : <Badge>{tr("Not connected")}</Badge>}
         </div>
         <p className="text-xs text-slate-500">
           Needs a Facebook Page linked to an Instagram Business account. In Meta Business Suite / Graph API Explorer, create a Page access token with
@@ -78,7 +79,7 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
             <Input value={meta.metaIgUserId} onChange={(e) => setMeta({ ...meta, metaIgUserId: e.target.value.replace(/\D/g, "") })} className="pl-9" placeholder="17841400000000000" />
           </div>
         </Field>
-        <Field label="Page access token" hint={business.metaConnected ? "A token is saved. Paste a new one only to replace it." : "Stored on your server, never shown again."}>
+        <Field label="Page access token" hint={business.metaConnected ? tr("A token is saved. Paste a new one only to replace it.") : tr("Stored on your server, never shown again.")}>
           <Input type="password" autoComplete="off" value={meta.metaAccessToken} onChange={(e) => setMeta({ ...meta, metaAccessToken: e.target.value.trim() })} placeholder="EAAG…" />
         </Field>
         <Button
@@ -91,7 +92,7 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
           }
           loading={save.isPending}
         >
-          Save connection
+          {tr("Save connection")}
         </Button>
       </Card>
     </div>
@@ -123,13 +124,13 @@ function AgentSettings() {
     <Card className="space-y-4 p-5 lg:col-span-2">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="font-semibold">AI content agent</h2>
-          <p className="text-xs text-slate-500">Plans a social post for every day; you approve, it posts</p>
+          <h2 className="font-semibold">{tr("AI content agent")}</h2>
+          <p className="text-xs text-slate-500">{tr("Plans a social post for every day; you approve, it posts")}</p>
         </div>
         <Toggle checked={agent.enabled} onChange={(v) => save.mutate({ type: "CONTENT_AGENT", body: { enabled: v } })} />
       </div>
       <div className="grid gap-3 sm:grid-cols-4">
-        <Field label="Post time">
+        <Field label={tr("Post time")}>
           <Select value={agent.config.hour ?? 11} onChange={(e) => save.mutate({ type: "CONTENT_AGENT", body: { config: { hour: Number(e.target.value) } } })}>
             {hours.map((h) => (
               <option key={h} value={h}>
@@ -138,7 +139,7 @@ function AgentSettings() {
             ))}
           </Select>
         </Field>
-        <Field label="Plan ahead">
+        <Field label={tr("Plan ahead")}>
           <Select value={agent.config.daysAhead ?? 3} onChange={(e) => save.mutate({ type: "CONTENT_AGENT", body: { config: { daysAhead: Number(e.target.value) } } })}>
             {[1, 2, 3, 5, 7].map((d) => (
               <option key={d} value={d}>
@@ -147,13 +148,13 @@ function AgentSettings() {
             ))}
           </Select>
         </Field>
-        <Field label="If not reviewed">
+        <Field label={tr("If not reviewed")}>
           <Select value={agent.config.autoPost === false ? "skip" : "post"} onChange={(e) => save.mutate({ type: "CONTENT_AGENT", body: { config: { autoPost: e.target.value === "post" } } })}>
-            <option value="post">Post automatically</option>
-            <option value="skip">Don't post</option>
+            <option value="post">{tr("Post automatically")}</option>
+            <option value="skip">{tr("Don't post")}</option>
           </Select>
         </Field>
-        <Field label="Post to">
+        <Field label={tr("Post to")}>
           <div className="flex gap-2 pt-2 text-sm">
             {["FACEBOOK", "INSTAGRAM"].map((c) => (
               <label key={c} className="flex items-center gap-1.5">
@@ -174,14 +175,14 @@ function AgentSettings() {
       </div>
       <div className="flex items-center justify-between border-t border-slate-100 pt-4">
         <div>
-          <h3 className="font-semibold">Google profile updates</h3>
-          <p className="text-xs text-slate-500">AI writes keyword-based updates for your Google profile</p>
+          <h3 className="font-semibold">{tr("Google profile updates")}</h3>
+          <p className="text-xs text-slate-500">{tr("AI writes keyword-based updates for your Google profile")}</p>
         </div>
         <div className="flex items-center gap-3">
-          <Select value={gp.config.everyDays ?? 2} onChange={(e) => save.mutate({ type: "GOOGLE_POSTS", body: { config: { everyDays: Number(e.target.value) } } })} className="w-36" aria-label="How often">
+          <Select value={gp.config.everyDays ?? 2} onChange={(e) => save.mutate({ type: "GOOGLE_POSTS", body: { config: { everyDays: Number(e.target.value) } } })} className="w-36" aria-label={tr("How often")}>
             {[1, 2, 3, 7].map((d) => (
               <option key={d} value={d}>
-                {d === 1 ? "Every day" : d === 7 ? "Every week" : `Every ${d} days`}
+                {d === 1 ? tr("Every day") : d === 7 ? tr("Every week") : tr("Every {n} days", { n: d })}
               </option>
             ))}
           </Select>

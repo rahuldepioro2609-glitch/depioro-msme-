@@ -1,4 +1,4 @@
-import { dateLocale } from "./i18n";
+import { dateLocale, tr } from "./i18n";
 
 /** ₹1,23,456.50 from paise. */
 export function rupees(paise: number, opts: { decimals?: boolean } = {}): string {
@@ -33,10 +33,10 @@ export function dateIN(d: string | Date, withTime = false): string {
 
 export function timeAgo(d: string | Date): string {
   const s = Math.round((Date.now() - new Date(d).getTime()) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} hr ago`;
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)} days ago`;
+  if (s < 60) return tr("just now");
+  if (s < 3600) return tr("{n} min ago", { n: Math.floor(s / 60) });
+  if (s < 86400) return tr("{n} hr ago", { n: Math.floor(s / 3600) });
+  if (s < 86400 * 30) return tr("{n} days ago", { n: Math.floor(s / 86400) });
   return dateIN(d);
 }
 

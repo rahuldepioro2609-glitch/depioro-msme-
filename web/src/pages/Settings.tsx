@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n";
 import { useMutation } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
@@ -33,7 +34,7 @@ export function SettingsPage() {
     mutationFn: () => put<Business>("/business", f),
     onSuccess: (b) => {
       setBusiness(b);
-      toast("Settings saved");
+      toast(tr("Settings saved"));
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -41,11 +42,11 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader
-        title="Settings"
-        subtitle="Shown on your website, posters, Google updates and WhatsApp messages"
+        title={tr("Settings")}
+        subtitle={tr("Shown on your website, posters, Google updates and WhatsApp messages")}
         actions={
           <Button variant="secondary" onClick={logout}>
-            <LogOut className="size-4" /> Log out
+            <LogOut className="size-4" /> {tr("Log out")}
           </Button>
         }
       />
@@ -56,46 +57,46 @@ export function SettingsPage() {
         }}
       >
         <Card className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
-          <h2 className="font-semibold sm:col-span-2">Business</h2>
-          <Field label="Business name">
+          <h2 className="font-semibold sm:col-span-2">{tr("Business")}</h2>
+          <Field label={tr("Business name")}>
             <Input required value={f.name} onChange={set("name")} />
           </Field>
-          <Field label="Owner name">
+          <Field label={tr("Owner name")}>
             <Input value={f.ownerName} onChange={set("ownerName")} />
           </Field>
-          <Field label="Business type">
+          <Field label={tr("Business type")}>
             <Input value={f.category} onChange={set("category")} />
           </Field>
-          <Field label="Business WhatsApp number" hint="Daily report and alerts come here; customers contact you on it">
+          <Field label={tr("Business WhatsApp number")} hint={tr("Daily report and alerts come here; customers contact you on it")}>
             <Input value={f.phone} onChange={set("phone")} />
           </Field>
-          <Field label="Email">
+          <Field label={tr("Email")}>
             <Input type="email" value={f.email} onChange={set("email")} />
           </Field>
           {BUSINESS_TOOLS && (
-            <Field label="UPI ID" hint="Used for pay links and QR codes">
+            <Field label="UPI ID" hint={tr("Used for pay links and QR codes")}>
               <Input value={f.upiId} onChange={set("upiId")} placeholder="name@okaxis" />
             </Field>
           )}
-          <Field label="Address" className="sm:col-span-2">
+          <Field label={tr("Address")} className="sm:col-span-2">
             <Input value={f.address} onChange={set("address")} />
           </Field>
-          <Field label="City">
+          <Field label={tr("City")}>
             <Input value={f.city} onChange={set("city")} />
           </Field>
-          <Field label="Pincode">
+          <Field label={tr("Pincode")}>
             <Input inputMode="numeric" maxLength={6} value={f.pincode} onChange={set("pincode")} />
           </Field>
 
           {BUSINESS_TOOLS && (
             <>
-              <h2 className="mt-4 font-semibold sm:col-span-2">GST & invoicing</h2>
-              <Field label="GSTIN" hint="State is picked from GSTIN automatically">
+              <h2 className="mt-4 font-semibold sm:col-span-2">{tr("GST & invoicing")}</h2>
+              <Field label="GSTIN" hint={tr("State is picked from GSTIN automatically")}>
                 <Input value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} placeholder="08ABCDE1234F1Z5" />
               </Field>
             </>
           )}
-          <Field label="State">
+          <Field label={tr("State")}>
             <Select value={f.stateCode} onChange={set("stateCode")} disabled={f.gstin.length === 15}>
               {meta?.states.map((s) => (
                 <option key={s.code} value={s.code}>
@@ -106,17 +107,17 @@ export function SettingsPage() {
           </Field>
           {BUSINESS_TOOLS && (
             <>
-              <Field label="Invoice number prefix" hint={`Next bill: ${f.invoicePrefix}-0001 style`}>
+              <Field label={tr("Invoice number prefix")} hint={`Next bill: ${f.invoicePrefix}-0001 style`}>
                 <Input value={f.invoicePrefix} maxLength={10} onChange={(e) => setF({ ...f, invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })} />
               </Field>
-              <Field label="Terms printed on bills" className="sm:col-span-2">
+              <Field label={tr("Terms printed on bills")} className="sm:col-span-2">
                 <Textarea value={f.invoiceTerms} onChange={set("invoiceTerms")} className="min-h-16" />
               </Field>
             </>
           )}
           <div className="sm:col-span-2">
             <Button type="submit" loading={save.isPending}>
-              Save settings
+              {tr("Save settings")}
             </Button>
           </div>
         </Card>

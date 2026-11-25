@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n";
 import { Download, Share2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useBusiness } from "../lib/auth";
@@ -35,7 +36,7 @@ export function PosterMaker() {
       await navigator.share({ files: [file], text: `${f.headline} · ${business.name}` }).catch(() => {});
     } else {
       downloadCanvas(canvas.current!, fileName);
-      toast("Poster downloaded. Share it on WhatsApp status or groups.");
+      toast(tr("Poster downloaded. Share it on WhatsApp status or groups."));
     }
   };
 
@@ -43,7 +44,7 @@ export function PosterMaker() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="space-y-4 p-5">
         <div>
-          <p className="mb-2 text-sm font-medium text-slate-700">Theme</p>
+          <p className="mb-2 text-sm font-medium text-slate-700">{tr("Theme")}</p>
           <div className="flex gap-2">
             {THEMES.map((t) => (
               <button key={t.id} onClick={() => setTheme(t.id)} className={cx("flex-1 rounded-xl p-0.5", theme === t.id ? "ring-2 ring-slate-900" : "")} title={t.name}>
@@ -53,24 +54,24 @@ export function PosterMaker() {
             ))}
           </div>
         </div>
-        <Field label="Offer badge">
+        <Field label={tr("Offer badge")}>
           <Input value={f.badge} maxLength={22} onChange={(e) => setF({ ...f, badge: e.target.value })} />
         </Field>
-        <Field label="Headline">
+        <Field label={tr("Headline")}>
           <Input value={f.headline} maxLength={50} onChange={(e) => setF({ ...f, headline: e.target.value })} />
         </Field>
-        <Field label="Details">
+        <Field label={tr("Details")}>
           <Input value={f.sub} maxLength={110} onChange={(e) => setF({ ...f, sub: e.target.value })} />
         </Field>
-        <Field label="Footer (store link / address)">
+        <Field label={tr("Footer (store link / address)")}>
           <Input value={f.footer} maxLength={60} onChange={(e) => setF({ ...f, footer: e.target.value })} />
         </Field>
         <div className="flex gap-2">
           <Button onClick={share} variant="whatsapp" className="flex-1">
-            <Share2 className="size-4" /> Share
+            <Share2 className="size-4" /> {tr("Share")}
           </Button>
           <Button onClick={() => downloadCanvas(canvas.current!, fileName)} variant="secondary" className="flex-1">
-            <Download className="size-4" /> Download PNG
+            <Download className="size-4" /> {tr("Download PNG")}
           </Button>
         </div>
       </Card>

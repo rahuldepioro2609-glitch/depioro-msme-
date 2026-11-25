@@ -1,3 +1,4 @@
+import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Frown, RefreshCw, Search, Smile, Swords } from "lucide-react";
 import { useState } from "react";
@@ -21,7 +22,7 @@ export function CompetitorsTab() {
     mutationFn: () => post<CompetitorSnapshotT>("/ai/competitors/analyze", { query: (query ?? data?.defaultQuery ?? "").trim() || undefined }),
     onSuccess: () => {
       ["ai-competitors", "ai-overview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      toast("Competitor analysis ready");
+      toast(tr("Competitor analysis ready"));
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -33,7 +34,7 @@ export function CompetitorsTab() {
   return (
     <div className="space-y-4">
       <Card className="p-4">
-        <p className="mb-2 text-sm font-semibold">Who do customers see instead of you?</p>
+        <p className="mb-2 text-sm font-semibold">{tr("Who do customers see instead of you?")}</p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -46,23 +47,23 @@ export function CompetitorsTab() {
             <Input value={q} onChange={(e) => setQuery(e.target.value)} className="pl-9" placeholder="e.g. kirana store Jaipur" />
           </div>
           <Button type="submit" loading={analyze.isPending}>
-            {s ? <RefreshCw className="size-4" /> : <Swords className="size-4" />} {s ? "Analyse again" : "Analyse competitors"}
+            {s ? <RefreshCw className="size-4" /> : <Swords className="size-4" />} {s ? tr("Analyse again") : tr("Analyse competitors")}
           </Button>
         </form>
-        {!data.placesEnabled && <p className="mt-2 text-xs text-amber-700">Google live data is off: results are sample competitors to show how this works.</p>}
+        {!data.placesEnabled && <p className="mt-2 text-xs text-amber-700">{tr("Google live data is off: results are sample competitors to show how this works.")}</p>}
       </Card>
 
       {!s ? (
         <Card>
-          <EmptyState icon={<Swords className="size-6" />} title="Know your competitors" text="See nearby businesses on Google Maps: their rating, reviews and photos compared with yours, plus AI tips to beat them." />
+          <EmptyState icon={<Swords className="size-6" />} title={tr("Know your competitors")} text={tr("See nearby businesses on Google Maps: their rating, reviews and photos compared with yours, plus AI tips to beat them.")} />
         </Card>
       ) : (
         <>
-          {s.sample && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">Sample data: these are not real businesses.</p>}
+          {s.sample && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{tr("Sample data: these are not real businesses.")}</p>}
           <div className="grid gap-4 lg:grid-cols-5">
             <Card className="overflow-hidden lg:col-span-3">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-                <h2 className="font-semibold">Competitor analysis</h2>
+                <h2 className="font-semibold">{tr("Competitor analysis")}</h2>
                 <span className="text-xs text-slate-500">
                   "{s.query}" · {dateIN(s.createdAt)}
                 </span>
@@ -71,16 +72,16 @@ export function CompetitorsTab() {
                 <table className="w-full text-sm">
                   <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
                     <tr className="border-b border-slate-100">
-                      <th className="px-4 py-2.5 font-medium">Business</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Rating</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Reviews</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Photos</th>
+                      <th className="px-4 py-2.5 font-medium">{tr("Business")}</th>
+                      <th className="px-3 py-2.5 text-right font-medium">{tr("Rating")}</th>
+                      <th className="px-3 py-2.5 text-right font-medium">{tr("Reviews")}</th>
+                      <th className="px-3 py-2.5 text-right font-medium">{tr("Photos")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     <tr className="bg-brand-50/60">
                       <td className="px-4 py-2.5">
-                        <span className="font-semibold">{s.you.name}</span> <Badge color="brand">You</Badge>
+                        <span className="font-semibold">{s.you.name}</span> <Badge color="brand">{tr("You")}</Badge>
                       </td>
                       <td className="px-3 py-2.5 text-right font-semibold">{s.you.rating ?? "-"} ★</td>
                       <td className="px-3 py-2.5 text-right font-semibold">{s.you.reviewCount}</td>
@@ -98,7 +99,7 @@ export function CompetitorsTab() {
                               r.name
                             )}
                           </p>
-                          {r.distanceKm != null && <p className="text-xs text-slate-500">{r.distanceKm} km away</p>}
+                          {r.distanceKm != null && <p className="text-xs text-slate-500">{r.distanceKm} {tr("km away")}</p>}
                         </td>
                         <Compare value={r.rating ?? 0} you={s.you.rating ?? 0} text={`${r.rating ?? "-"} ★`} />
                         <Compare value={r.reviewCount} you={s.you.reviewCount} text={String(r.reviewCount)} />
@@ -108,7 +109,7 @@ export function CompetitorsTab() {
                   </tbody>
                 </table>
               </div>
-              <p className="px-4 py-2 text-[11px] text-slate-400">Red = competitor is ahead of you, green = you are ahead.</p>
+              <p className="px-4 py-2 text-[11px] text-slate-400">{tr("Red = competitor is ahead of you, green = you are ahead.")}</p>
             </Card>
 
             <div className="space-y-3 lg:col-span-2">
@@ -117,7 +118,7 @@ export function CompetitorsTab() {
               </Card>
               <Card className="border-emerald-200 bg-emerald-50/50 p-4">
                 <h3 className="flex items-center gap-2 font-semibold text-emerald-800">
-                  <Smile className="size-4" /> Strengths
+                  <Smile className="size-4" /> {tr("Strengths")}
                 </h3>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
                   {s.insights.strengths.map((x, i) => (
@@ -127,7 +128,7 @@ export function CompetitorsTab() {
               </Card>
               <Card className="border-red-200 bg-red-50/50 p-4">
                 <h3 className="flex items-center gap-2 font-semibold text-red-700">
-                  <Frown className="size-4" /> Weaknesses
+                  <Frown className="size-4" /> {tr("Weaknesses")}
                 </h3>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
                   {s.insights.weaknesses.map((x, i) => (
@@ -138,7 +139,7 @@ export function CompetitorsTab() {
             </div>
           </div>
           <Card className="p-4">
-            <h3 className="font-semibold">How to beat them</h3>
+            <h3 className="font-semibold">{tr("How to beat them")}</h3>
             <ol className="mt-3 grid gap-3 md:grid-cols-2">
               {s.insights.actions.map((a, i) => (
                 <li key={i} className="flex gap-3 rounded-xl bg-slate-50 p-3">

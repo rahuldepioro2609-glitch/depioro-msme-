@@ -1,3 +1,4 @@
+import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw, Search, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import { useState } from "react";
@@ -12,7 +13,7 @@ interface KeywordData {
   googleConnected: boolean;
 }
 
-const POP = { HIGH: ["green", "High"], MEDIUM: ["amber", "Medium"], LOW: ["gray", "Low"] } as const;
+const POP = { HIGH: ["green", tr("High")], MEDIUM: ["amber", tr("Medium")], LOW: ["gray", tr("Low")] } as const;
 
 export function KeywordsTab() {
   const qc = useQueryClient();
@@ -23,7 +24,7 @@ export function KeywordsTab() {
   const suggest = useMutation({
     mutationFn: () => post<{ added: number }>("/ai/keywords/suggest"),
     onSuccess: (r) => {
-      toast(`AI suggested ${r.added} keywords`);
+      toast(tr("AI suggested {n} keywords", { n: r.added }));
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -39,7 +40,7 @@ export function KeywordsTab() {
   const check = useMutation({
     mutationFn: () => post<{ checked: number; sample: boolean }>("/ai/keywords/check"),
     onSuccess: (r) => {
-      toast(`Checked ${r.checked} keywords${r.sample ? " (sample data)" : ""}`);
+      toast(`${tr("Checked {n} keywords", { n: r.checked })}${r.sample ? tr(" (sample data)") : ""}`);
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -61,17 +62,17 @@ export function KeywordsTab() {
             </div>
             <div>
               <p className="text-lg font-extrabold">
-                {top3}/{list.length} keywords in Google's top 3
+                {top3}/{list.length} {tr("keywords in Google's top 3")}
               </p>
-              <p className="text-xs text-slate-500">Rank higher for the searches your customers type on Google Maps</p>
+              <p className="text-xs text-slate-500">{tr("Rank higher for the searches your customers type on Google Maps")}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2 sm:ml-auto">
             <Button size="sm" variant="secondary" onClick={() => suggest.mutate()} loading={suggest.isPending}>
-              <Sparkles className="size-3.5" /> AI suggest keywords
+              <Sparkles className="size-3.5" /> {tr("AI suggest keywords")}
             </Button>
             <Button size="sm" onClick={() => check.mutate()} loading={check.isPending} disabled={!list.length}>
-              <RefreshCw className="size-3.5" /> Check my ranks
+              <RefreshCw className="size-3.5" /> {tr("Check my ranks")}
             </Button>
           </div>
         </div>
@@ -84,35 +85,35 @@ export function KeywordsTab() {
         >
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-            <Input value={kw} onChange={(e) => setKw(e.target.value)} className="pl-9" placeholder="Add your own, e.g. atta chakki near me" maxLength={80} />
+            <Input value={kw} onChange={(e) => setKw(e.target.value)} className="pl-9" placeholder={tr("Add your own, e.g. atta chakki near me")} maxLength={80} />
           </div>
           <Button type="submit" variant="secondary" loading={add.isPending} disabled={kw.trim().length < 3}>
-            <Plus className="size-4" /> Add
+            <Plus className="size-4" /> {tr("Add")}
           </Button>
         </form>
         {!data.placesEnabled ? (
-          <p className="mt-2 text-xs text-amber-700">Google live data is off: ranks shown are sample numbers. Popularity is an AI estimate.</p>
+          <p className="mt-2 text-xs text-amber-700">{tr("Google live data is off: ranks shown are sample numbers. Popularity is an AI estimate.")}</p>
         ) : !data.googleConnected ? (
-          <p className="mt-2 text-xs text-amber-700">Find your business in the Google Score tab first, so we know which listing is yours.</p>
+          <p className="mt-2 text-xs text-amber-700">{tr("Find your business in the Google Score tab first, so we know which listing is yours.")}</p>
         ) : (
-          <p className="mt-2 text-xs text-slate-500">Each check searches Google Maps near your shop (up to 10 keywords at a time). Popularity is an AI estimate.</p>
+          <p className="mt-2 text-xs text-slate-500">{tr("Each check searches Google Maps near your shop (up to 10 keywords at a time). Popularity is an AI estimate.")}</p>
         )}
       </Card>
 
       {list.length === 0 ? (
         <Card>
-          <EmptyState icon={<Search className="size-6" />} title="No keywords yet" text="Tap 'AI suggest keywords' to find the searches customers use to find shops like yours." />
+          <EmptyState icon={<Search className="size-6" />} title={tr("No keywords yet")} text={tr("Tap 'AI suggest keywords' to find the searches customers use to find shops like yours.")} />
         </Card>
       ) : (
         <Card className="overflow-hidden">
-          {sample && <p className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">Sample ranks: not real Google results.</p>}
+          {sample && <p className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">{tr("Sample ranks: not real Google results.")}</p>}
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
               <tr className="border-b border-slate-100">
-                <th className="px-4 py-2.5 font-medium">Your rank</th>
-                <th className="px-3 py-2.5 font-medium">Keyword</th>
-                <th className="hidden px-3 py-2.5 font-medium sm:table-cell">Popularity</th>
-                <th className="hidden px-3 py-2.5 font-medium md:table-cell">Top on Google</th>
+                <th className="px-4 py-2.5 font-medium">{tr("Your rank")}</th>
+                <th className="px-3 py-2.5 font-medium">{tr("Keyword")}</th>
+                <th className="hidden px-3 py-2.5 font-medium sm:table-cell">{tr("Popularity")}</th>
+                <th className="hidden px-3 py-2.5 font-medium md:table-cell">{tr("Top on Google")}</th>
                 <th className="w-10" />
               </tr>
             </thead>
@@ -121,9 +122,9 @@ export function KeywordsTab() {
                 <tr key={k.id} className="group">
                   <td className="px-4 py-3">
                     {!k.checkedAt ? (
-                      <span className="text-xs text-slate-400">Not checked</span>
+                      <span className="text-xs text-slate-400">{tr("Not checked")}</span>
                     ) : k.rank == null ? (
-                      <Badge color="red">Not in top 20</Badge>
+                      <Badge color="red">{tr("Not in top 20")}</Badge>
                     ) : (
                       <span className={cx("inline-flex min-w-10 justify-center rounded-full px-2.5 py-1 text-sm font-extrabold", k.rank <= 3 ? "bg-emerald-100 text-emerald-800" : k.rank <= 10 ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-700")}>
                         #{k.rank}
@@ -132,14 +133,14 @@ export function KeywordsTab() {
                   </td>
                   <td className="px-3 py-3">
                     <p className="font-medium">{k.keyword}</p>
-                    {k.checkedAt && <p className="text-[11px] text-slate-400">checked {timeAgo(k.checkedAt)}</p>}
+                    {k.checkedAt && <p className="text-[11px] text-slate-400">{tr("checked")} {timeAgo(k.checkedAt)}</p>}
                   </td>
                   <td className="hidden px-3 py-3 sm:table-cell">
                     <Badge color={POP[k.popularity][0]}>{POP[k.popularity][1]}</Badge>
                   </td>
                   <td className="hidden px-3 py-3 text-xs text-slate-500 md:table-cell">{k.topResults?.join(" · ") ?? "-"}</td>
                   <td className="pr-3 text-right">
-                    <button onClick={() => remove.mutate(k.id)} className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-100 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100" title="Remove keyword">
+                    <button onClick={() => remove.mutate(k.id)} className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-100 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100" title={tr("Remove keyword")}>
                       <Trash2 className="size-4" />
                     </button>
                   </td>

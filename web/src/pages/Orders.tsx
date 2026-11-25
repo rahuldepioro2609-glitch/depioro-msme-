@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, MapPin, MessageCircle, ShoppingBag } from "lucide-react";
 import { useState } from "react";
@@ -9,11 +10,11 @@ import { prettyPhone, rupees, timeAgo } from "../lib/format";
 import type { Invoice, Order, OrderStatus } from "../lib/types";
 
 const STATUS: Record<OrderStatus, { label: string; color: "amber" | "blue" | "brand" | "green" | "gray" }> = {
-  NEW: { label: "New", color: "amber" },
-  ACCEPTED: { label: "Accepted", color: "blue" },
-  READY: { label: "Ready", color: "brand" },
-  DELIVERED: { label: "Delivered", color: "green" },
-  CANCELLED: { label: "Cancelled", color: "gray" },
+  NEW: { label: tr("New"), color: "amber" },
+  ACCEPTED: { label: tr("Accepted"), color: "blue" },
+  READY: { label: tr("Ready"), color: "brand" },
+  DELIVERED: { label: tr("Delivered"), color: "green" },
+  CANCELLED: { label: tr("Cancelled"), color: "gray" },
 };
 const NEXT: Partial<Record<OrderStatus, OrderStatus>> = { NEW: "ACCEPTED", ACCEPTED: "READY", READY: "DELIVERED" };
 
@@ -32,7 +33,7 @@ export function OrdersPage() {
   const setStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: OrderStatus }) => put(`/orders/${id}/status`, { status }),
     onSuccess: (_d, v) => {
-      toast(`Order ${STATUS[v.status].label.toLowerCase()}, customer notified on WhatsApp`);
+      toast(tr("Order {s}, customer notified on WhatsApp", { s: STATUS[v.status].label.toLowerCase() }));
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -50,10 +51,10 @@ export function OrdersPage() {
   return (
     <>
       <PageHeader
-        title="Online orders"
+        title={tr("Online orders")}
         subtitle={
           <>
-            Orders from your store{" "}
+            {tr("Orders from your store")}{" "}
             <a href={`/s/${business.storeSlug}`} target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline">
               /s/{business.storeSlug}
             </a>
@@ -63,7 +64,7 @@ export function OrdersPage() {
       <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 text-sm font-medium sm:inline-flex">
         {(["", "NEW", "ACCEPTED", "READY", "DELIVERED", "CANCELLED"] as const).map((s) => (
           <button key={s} onClick={() => setFilter(s)} className={cx("rounded-lg px-3 py-1.5 whitespace-nowrap", filter === s ? "bg-white shadow-sm" : "text-slate-600")}>
-            {s ? STATUS[s].label : "All"}
+            {s ? STATUS[s].label : tr("All")}
           </button>
         ))}
       </div>
@@ -74,11 +75,11 @@ export function OrdersPage() {
         <Card>
           <EmptyState
             icon={<ShoppingBag className="size-6" />}
-            title="No orders here"
-            text="Apna store link WhatsApp par share karein. Naye orders yahan aayenge aur aapko WhatsApp alert milega."
+            title={tr("No orders here")}
+            text={tr("Apna store link WhatsApp par share karein. Naye orders yahan aayenge aur aapko WhatsApp alert milega.")}
             action={
               <Link to="/store">
-                <Button>Share my store</Button>
+                <Button>{tr("Share my store")}</Button>
               </Link>
             }
           />
@@ -107,7 +108,7 @@ export function OrdersPage() {
                       <MapPin className="mt-0.5 size-3.5 shrink-0" /> {o.address}
                     </p>
                   )}
-                  {o.note && <p className="mt-1 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">Note: {o.note}</p>}
+                  {o.note && <p className="mt-1 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">{tr("Note:")} {o.note}</p>}
                 </div>
                 <ul className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-sm">
                   {o.items.map((it) => (
@@ -122,7 +123,7 @@ export function OrdersPage() {
                 <div className="mt-4 flex flex-wrap gap-2">
                   {next && (
                     <Button size="sm" onClick={() => setStatus.mutate({ id: o.id, status: next })} loading={setStatus.isPending && setStatus.variables?.id === o.id}>
-                      Mark {STATUS[next].label.toLowerCase()}
+                      {tr("Mark")} {STATUS[next].label.toLowerCase()}
                     </Button>
                   )}
                   {o.invoice ? (
@@ -134,18 +135,18 @@ export function OrdersPage() {
                   ) : (
                     o.status !== "CANCELLED" && (
                       <Button size="sm" variant="secondary" onClick={() => bill.mutate(o.id)} loading={bill.isPending && bill.variables === o.id}>
-                        <FileText className="size-4" /> Create bill
+                        <FileText className="size-4" /> {tr("Create bill")}
                       </Button>
                     )
                   )}
                   <a href={`https://wa.me/${o.customerPhone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">
                     <Button size="sm" variant="ghost">
-                      <MessageCircle className="size-4" /> Chat
+                      <MessageCircle className="size-4" /> {tr("Chat")}
                     </Button>
                   </a>
                   {o.status !== "CANCELLED" && o.status !== "DELIVERED" && (
-                    <Button size="sm" variant="ghost" className="text-red-600" onClick={() => confirm("Cancel this order?") && setStatus.mutate({ id: o.id, status: "CANCELLED" })}>
-                      Cancel
+                    <Button size="sm" variant="ghost" className="text-red-600" onClick={() => confirm(tr("Cancel this order?")) && setStatus.mutate({ id: o.id, status: "CANCELLED" })}>
+                      {tr("Cancel")}
                     </Button>
                   )}
                 </div>

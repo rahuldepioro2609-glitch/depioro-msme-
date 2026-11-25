@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n";
 import { useState } from "react";
 import { post } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -35,28 +36,28 @@ export function OnboardingPage() {
         <div className="mb-6 flex items-center gap-3">
           <Logo size="md" markOnly />
           <div>
-            <h1 className="text-xl font-bold">Set up your business</h1>
-            <p className="text-sm text-slate-500">Bas 1 minute. AI inhi details se aapke posts, Google updates aur website banayega.</p>
+            <h1 className="text-xl font-bold">{tr("Set up your business")}</h1>
+            <p className="text-sm text-slate-500">{tr("Bas 1 minute. AI inhi details se aapke posts, Google updates aur website banayega.")}</p>
           </div>
         </div>
         <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-          <Field label="Business name *" className="sm:col-span-2">
-            <Input required autoFocus placeholder="e.g. Sharma Kirana Store" value={form.name} onChange={set("name")} />
+          <Field label={tr("Business name *")} className="sm:col-span-2">
+            <Input required autoFocus placeholder={tr("e.g. Sharma Kirana Store")} value={form.name} onChange={set("name")} />
           </Field>
-          <Field label="Your name">
-            <Input placeholder="Owner name" value={form.ownerName} onChange={set("ownerName")} />
+          <Field label={tr("Your name")}>
+            <Input placeholder={tr("Owner name")} value={form.ownerName} onChange={set("ownerName")} />
           </Field>
-          <Field label="Business type">
+          <Field label={tr("Business type")}>
             <Select value={form.category} onChange={set("category")}>
               {CATEGORIES.map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </Select>
           </Field>
-          <Field label="City">
+          <Field label={tr("City")}>
             <Input placeholder="Jaipur" value={form.city} onChange={set("city")} />
           </Field>
-          <Field label="State">
+          <Field label={tr("State")}>
             <Select value={form.stateCode} onChange={set("stateCode")}>
               {meta?.states.map((s) => (
                 <option key={s.code} value={s.code}>
@@ -67,10 +68,10 @@ export function OnboardingPage() {
           </Field>
           {BUSINESS_TOOLS && (
             <>
-              <Field label="GSTIN (optional)" hint="Without GSTIN, bills are made as non-GST">
+              <Field label={tr("GSTIN (optional)")} hint={tr("Without GSTIN, bills are made as non-GST")}>
                 <Input placeholder="08ABCDE1234F1Z5" value={form.gstin} onChange={set("gstin")} className="uppercase" maxLength={15} />
               </Field>
-              <Field label="UPI ID (optional)" hint="Customers pay you directly">
+              <Field label={tr("UPI ID (optional)")} hint={tr("Customers pay you directly")}>
                 <Input placeholder="yourname@okaxis" value={form.upiId} onChange={set("upiId")} />
               </Field>
             </>
@@ -78,10 +79,10 @@ export function OnboardingPage() {
           {error && <p className="text-sm text-red-600 sm:col-span-2">{error}</p>}
           <div className="flex items-center justify-between gap-3 pt-2 sm:col-span-2">
             <button type="button" onClick={logout} className="text-sm text-slate-500 hover:text-slate-800">
-              Log out
+              {tr("Log out")}
             </button>
             <Button type="submit" size="lg" loading={loading}>
-              Start using Depioro
+              {tr("Start using Depioro")}
             </Button>
           </div>
         </form>

@@ -1,3 +1,4 @@
+import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Megaphone, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +9,7 @@ import { useAuth } from "../../lib/auth";
 import { aiHref } from "../../lib/features";
 import type { AiChatMessage, AiStatus } from "../../lib/types";
 
-const SUGGESTIONS = ["Google par zyada customers kaise aayein?", "Agle festival ke liye kya post karun?", "Customers ke liye weekend offer message likho", "Mere competitors se aage kaise niklun?", "Reviews badhane ke tips do", "Is hafte kya marketing karun?"];
+const SUGGESTIONS = [tr("Google par zyada customers kaise aayein?"), tr("Agle festival ke liye kya post karun?"), tr("Customers ke liye weekend offer message likho"), tr("Mere competitors se aage kaise niklun?"), tr("Reviews badhane ke tips do"), tr("Is hafte kya marketing karun?")];
 
 interface ChatResult {
   message: AiChatMessage;
@@ -43,7 +44,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const createCampaign = useMutation({
     mutationFn: (c: NonNullable<ChatResult["campaign"]>) => post("/campaigns", { ...c, channel: "WHATSAPP" }),
     onSuccess: () => {
-      toast("Campaign saved as draft. Review and send it in Marketing.");
+      toast(tr("Campaign saved as draft. Review and send it in Marketing."));
       navigate("/marketing");
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -81,11 +82,11 @@ export function AssistantTab({ status }: { status: AiStatus }) {
           </div>
           <div>
             <p className="text-sm font-semibold">Depioro AI</p>
-            <p className="text-[11px] text-slate-500">Aapki marketing ka data dekh kar jawab deta hai</p>
+            <p className="text-[11px] text-slate-500">{tr("Aapki marketing ka data dekh kar jawab deta hai")}</p>
           </div>
         </div>
         {messages.length > 0 && (
-          <button onClick={() => confirm("Clear the chat?") && clear.mutate()} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Clear chat">
+          <button onClick={() => confirm(tr("Clear the chat?")) && clear.mutate()} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title={tr("Clear chat")}>
             <Trash2 className="size-4" />
           </button>
         )}
@@ -97,9 +98,9 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         ) : messages.length === 0 && !pending ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
             <Sparkles className="size-10 text-brand-500" />
-            <p className="mt-2 font-semibold">Namaste{user?.name ? ` ${user.name.split(" ")[0]}` : ""}! Main Depioro AI hoon.</p>
-            <p className="mt-1 max-w-sm text-sm text-slate-500">Google, reviews, posts, offers ya competitors ke baare mein kuch bhi poochhiye.</p>
-            {status.mode === "mock" && <p className="mt-2 text-xs text-amber-700">Test mode: add ANTHROPIC_API_KEY on the server for real AI answers.</p>}
+            <p className="mt-2 font-semibold">{tr("Namaste")}{user?.name ? ` ${user.name.split(" ")[0]}` : ""}{tr("! Main Depioro AI hoon.")}</p>
+            <p className="mt-1 max-w-sm text-sm text-slate-500">{tr("Google, reviews, posts, offers ya competitors ke baare mein kuch bhi poochhiye.")}</p>
+            {status.mode === "mock" && <p className="mt-2 text-xs text-amber-700">{tr("Test mode: add ANTHROPIC_API_KEY on the server for real AI answers.")}</p>}
           </div>
         ) : (
           messages.map((m) => (
@@ -108,16 +109,16 @@ export function AssistantTab({ status }: { status: AiStatus }) {
                 <p className="whitespace-pre-line">{m.content}</p>
                 {actions[m.id]?.campaign && (
                   <div className="mt-2 rounded-xl bg-white p-2.5 text-slate-700">
-                    <p className="text-xs font-semibold text-brand-700">WhatsApp campaign draft · {actions[m.id].campaign!.audience === "DUE" ? "customers with dues" : "all customers"}</p>
+                    <p className="text-xs font-semibold text-brand-700">{tr("WhatsApp campaign draft ·")} {actions[m.id].campaign!.audience === "DUE" ? tr("customers with dues") : tr("all customers")}</p>
                     <p className="mt-1 whitespace-pre-line text-xs">{actions[m.id].campaign!.message}</p>
                     <Button size="sm" className="mt-2" onClick={() => createCampaign.mutate(actions[m.id].campaign!)} loading={createCampaign.isPending}>
-                      <Megaphone className="size-3.5" /> Create campaign
+                      <Megaphone className="size-3.5" /> {tr("Create campaign")}
                     </Button>
                   </div>
                 )}
                 {actions[m.id]?.post && (
                   <Button size="sm" className="mt-2" onClick={() => navigate(aiHref("posts", `occasion=${encodeURIComponent(actions[m.id].post!.occasion)}&kind=${actions[m.id].post!.kind}`))}>
-                    <Wand2 className="size-3.5" /> Create post: {actions[m.id].post!.occasion}
+                    <Wand2 className="size-3.5" /> {tr("Create post:")} {actions[m.id].post!.occasion}
                   </Button>
                 )}
               </div>
@@ -162,10 +163,10 @@ export function AssistantTab({ status }: { status: AiStatus }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={1000}
-            placeholder="Depioro AI se poochhiye…"
+            placeholder={tr("Depioro AI se poochhiye…")}
             className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100"
           />
-          <Button type="submit" disabled={!text.trim()} loading={send.isPending} aria-label="Send">
+          <Button type="submit" disabled={!text.trim()} loading={send.isPending} aria-label={tr("Send")}>
             <Send className="size-4" />
           </Button>
         </form>

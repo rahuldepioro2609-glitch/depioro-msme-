@@ -1,3 +1,4 @@
+import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, Copy, ExternalLink, MapPin, MessageSquareReply, RefreshCw, Search, Star, XCircle } from "lucide-react";
 import { ScoreGauge } from "../../components/ScoreGauge";
@@ -15,7 +16,7 @@ interface GoogleData {
   placeId: string | null;
 }
 
-const verdict = (s: number) => (s >= 75 ? { label: "Strong", color: "green" as const } : s >= 50 ? { label: "Needs work", color: "amber" as const } : { label: "Weak", color: "red" as const });
+const verdict = (s: number) => (s >= 75 ? { label: tr("Strong"), color: "green" as const } : s >= 50 ? { label: tr("Needs work"), color: "amber" as const } : { label: tr("Weak"), color: "red" as const });
 
 export function GoogleTab({ status }: { status: AiStatus }) {
   const qc = useQueryClient();
@@ -27,7 +28,7 @@ export function GoogleTab({ status }: { status: AiStatus }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["ai-google"] });
       setSetup(false);
-      toast("Google score updated");
+      toast(tr("Google score updated"));
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -52,19 +53,19 @@ export function GoogleTab({ status }: { status: AiStatus }) {
           <p className="mt-2 font-semibold">{a.profile.name}</p>
           {a.profile.address && <p className="text-xs text-slate-500">{a.profile.address}</p>}
           <p className="mt-1 flex items-center gap-1 text-sm text-slate-600">
-            <Star className="size-4 fill-amber-400 text-amber-400" /> {a.profile.rating ?? "-"} · {a.profile.reviewCount} reviews · {a.profile.photoCount} photos
+            <Star className="size-4 fill-amber-400 text-amber-400" /> {a.profile.rating ?? "-"} · {a.profile.reviewCount} {tr("reviews ·")} {a.profile.photoCount} {tr("photos")}
           </p>
           {prev && (
             <p className="mt-2 text-xs text-slate-500">
-              {a.score - prev.score >= 0 ? "▲" : "▼"} {Math.abs(a.score - prev.score)} points since {dateIN(prev.createdAt)}
+              {a.score - prev.score >= 0 ? "▲" : "▼"} {Math.abs(a.score - prev.score)} {tr("points since")} {dateIN(prev.createdAt)}
             </p>
           )}
           <p className="mt-1 text-[11px] text-slate-400">
-            Checked {dateIN(a.createdAt, true)} · {a.source === "PLACES" ? "live Google data" : "your checklist"}
+            {tr("Checked")} {dateIN(a.createdAt, true)} · {a.source === "PLACES" ? tr("live Google data") : tr("your checklist")}
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setSetup(true)}>
-              <RefreshCw className="size-3.5" /> Check again
+              <RefreshCw className="size-3.5" /> {tr("Check again")}
             </Button>
             {a.profile.mapsUrl && (
               <a href={a.profile.mapsUrl} target="_blank" rel="noreferrer">
@@ -78,9 +79,9 @@ export function GoogleTab({ status }: { status: AiStatus }) {
 
         <Card className="p-5 lg:col-span-2">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Detailed report</h2>
+            <h2 className="font-semibold">{tr("Detailed report")}</h2>
             <span className="text-xs text-slate-500">
-              {a.breakdown.filter((b) => b.points === b.max).length}/{a.breakdown.length} checks passed
+              {a.breakdown.filter((b) => b.points === b.max).length}/{a.breakdown.length} {tr("checks passed")}
             </span>
           </div>
           <ul className="divide-y divide-slate-100">
@@ -89,17 +90,17 @@ export function GoogleTab({ status }: { status: AiStatus }) {
               return (
                 <li key={b.key} className="flex items-start gap-3 py-2.5">
                   {state === "done" ? (
-                    <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-label="Done" />
+                    <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-label={tr("Done")} />
                   ) : state === "partial" ? (
-                    <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-500" aria-label="Partly done" />
+                    <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-500" aria-label={tr("Partly done")} />
                   ) : (
-                    <XCircle className="mt-0.5 size-5 shrink-0 text-red-500" aria-label="Missing" />
+                    <XCircle className="mt-0.5 size-5 shrink-0 text-red-500" aria-label={tr("Missing")} />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2 text-sm">
                       <span className="font-medium text-slate-800">{b.label}</span>
                       <span className="shrink-0 text-xs font-semibold text-slate-500">
-                        {b.points}/{b.max} pts
+                        {b.points}/{b.max} {tr("pts")}
                       </span>
                     </div>
                     {state !== "done" && <p className="mt-0.5 text-xs text-slate-500">{b.tip}</p>}
@@ -112,7 +113,7 @@ export function GoogleTab({ status }: { status: AiStatus }) {
       </div>
 
       <Card className="p-5">
-        <h2 className="font-semibold">AI action plan</h2>
+        <h2 className="font-semibold">{tr("AI action plan")}</h2>
         <p className="mt-1 text-sm text-slate-600">{a.actions.summary}</p>
         <ol className="mt-4 space-y-3">
           {a.actions.actions.map((x, i) => (
@@ -124,7 +125,7 @@ export function GoogleTab({ status }: { status: AiStatus }) {
                   <Badge color={x.impact === "HIGH" ? "brand" : "gray"}>{x.impact.toLowerCase()} impact</Badge>
                 </div>
                 <p className="mt-0.5 text-sm text-slate-600">{x.why}</p>
-                <p className="mt-1 text-xs text-slate-500">How: {x.how}</p>
+                <p className="mt-1 text-xs text-slate-500">{tr("How:")} {x.how}</p>
               </div>
             </li>
           ))}
@@ -133,7 +134,7 @@ export function GoogleTab({ status }: { status: AiStatus }) {
 
       {a.reviews && a.reviews.length > 0 && (
         <Card className="p-5">
-          <h2 className="mb-3 font-semibold">Recent reviews · AI reply drafts</h2>
+          <h2 className="mb-3 font-semibold">{tr("Recent reviews · AI reply drafts")}</h2>
           <div className="space-y-3">
             {a.reviews.map((r, i) => (
               <ReviewReply key={i} author={r.author} rating={r.rating} text={r.text} when={r.when} reply={r.reply} />
@@ -162,16 +163,16 @@ function ReviewReply({ author, rating, text, when, reply }: { author: string; ra
       {text && <p className="mt-1 text-sm text-slate-600">{text}</p>}
       {reply && (
         <div className="mt-2 rounded-lg bg-brand-50 p-2.5">
-          <p className="text-xs font-semibold text-brand-700">Suggested reply</p>
+          <p className="text-xs font-semibold text-brand-700">{tr("Suggested reply")}</p>
           <p className="mt-0.5 text-sm text-slate-700">{reply}</p>
           <button
             onClick={() => {
               navigator.clipboard.writeText(reply);
-              toast("Reply copied. Paste it on Google Maps.");
+              toast(tr("Reply copied. Paste it on Google Maps."));
             }}
             className="mt-1 flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline"
           >
-            <Copy className="size-3" /> Copy reply
+            <Copy className="size-3" /> {tr("Copy reply")}
           </button>
         </div>
       )}
@@ -191,22 +192,22 @@ function ReplyHelper({ aiMode }: { aiMode: string }) {
   return (
     <Card className="p-5">
       <h2 className="flex items-center gap-2 font-semibold">
-        <MessageSquareReply className="size-4 text-brand-600" /> Reply to any review
+        <MessageSquareReply className="size-4 text-brand-600" /> {tr("Reply to any review")}
       </h2>
-      <p className="mt-1 text-sm text-slate-500">Paste a Google review, AI writes a polite reply.{aiMode === "mock" ? " (test mode: template reply)" : ""}</p>
+      <p className="mt-1 text-sm text-slate-500">{tr("Paste a Google review, AI writes a polite reply.")}{aiMode === "mock" ? " (test mode: template reply)" : ""}</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
-        <Input placeholder="Customer name" value={f.author} onChange={(e) => setF({ ...f, author: e.target.value })} />
-        <div className="flex items-center gap-1" role="radiogroup" aria-label="Stars">
+        <Input placeholder={tr("Customer name")} value={f.author} onChange={(e) => setF({ ...f, author: e.target.value })} />
+        <div className="flex items-center gap-1" role="radiogroup" aria-label={tr("Stars")}>
           {[1, 2, 3, 4, 5].map((n) => (
             <button key={n} role="radio" aria-checked={f.rating === n} onClick={() => setF({ ...f, rating: n })} className={cx("text-2xl", n <= f.rating ? "text-amber-400" : "text-slate-300")}>
               ★
             </button>
           ))}
         </div>
-        <Textarea placeholder="Review text" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} className="min-h-16 sm:col-span-2" />
+        <Textarea placeholder={tr("Review text")} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} className="min-h-16 sm:col-span-2" />
       </div>
       <Button className="mt-3" onClick={() => run.mutate()} loading={run.isPending}>
-        Write reply
+        {tr("Write reply")}
       </Button>
       {reply && <ReviewReply author={f.author || "Customer"} rating={f.rating} text={f.text} reply={reply} />}
     </Card>
@@ -230,12 +231,12 @@ function AuditSetup({ placesEnabled, running, onRun, onCancel }: { placesEnabled
     <Card className="p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Check your Google profile score</h2>
-          <p className="mt-1 text-sm text-slate-500">Google Maps par aapki dukaan kitni achhi dikhti hai? Score aur AI action plan paiye.</p>
+          <h2 className="text-lg font-semibold">{tr("Check your Google profile score")}</h2>
+          <p className="mt-1 text-sm text-slate-500">{tr("Google Maps par aapki dukaan kitni achhi dikhti hai? Score aur AI action plan paiye.")}</p>
         </div>
         {onCancel && (
           <Button size="sm" variant="ghost" onClick={onCancel}>
-            Cancel
+            {tr("Cancel")}
           </Button>
         )}
       </div>
@@ -243,10 +244,10 @@ function AuditSetup({ placesEnabled, running, onRun, onCancel }: { placesEnabled
       {placesEnabled && (
         <div className="mt-4 inline-flex gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
           <button onClick={() => setManual(false)} className={cx("rounded-lg px-3 py-1.5", !manual ? "bg-white shadow-sm" : "text-slate-600")}>
-            Find on Google
+            {tr("Find on Google")}
           </button>
           <button onClick={() => setManual(true)} className={cx("rounded-lg px-3 py-1.5", manual ? "bg-white shadow-sm" : "text-slate-600")}>
-            Fill checklist
+            {tr("Fill checklist")}
           </button>
         </div>
       )}
@@ -254,12 +255,12 @@ function AuditSetup({ placesEnabled, running, onRun, onCancel }: { placesEnabled
       {!manual ? (
         <div className="mt-4 space-y-3">
           <div className="flex gap-2">
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Business name and city" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Business name and city")} />
             <Button onClick={() => search.mutate()} loading={search.isPending}>
-              <Search className="size-4" /> Search
+              <Search className="size-4" /> {tr("Search")}
             </Button>
           </div>
-          {results?.length === 0 && <p className="text-sm text-slate-500">No business found. Try another name or fill the checklist.</p>}
+          {results?.length === 0 && <p className="text-sm text-slate-500">{tr("No business found. Try another name or fill the checklist.")}</p>}
           {results?.map((r) => (
             <button key={r.placeId} disabled={running} onClick={() => onRun({ placeId: r.placeId })} className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-3 text-left hover:border-brand-500 hover:bg-brand-50 disabled:opacity-50">
               <div>
@@ -271,7 +272,7 @@ function AuditSetup({ placesEnabled, running, onRun, onCancel }: { placesEnabled
               </span>
             </button>
           ))}
-          {running && <p className="text-sm text-slate-500">Checking your profile…</p>}
+          {running && <p className="text-sm text-slate-500">{tr("Checking your profile…")}</p>}
         </div>
       ) : (
         <form
@@ -295,34 +296,34 @@ function AuditSetup({ placesEnabled, running, onRun, onCancel }: { placesEnabled
         >
           {!placesEnabled && (
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 sm:col-span-2">
-              Open Google Maps, search your shop and fill these numbers. (Add GOOGLE_PLACES_API_KEY on the server to fetch them automatically.)
+              {tr("Open Google Maps, search your shop and fill these numbers. (Add GOOGLE_PLACES_API_KEY on the server to fetch them automatically.)")}
               <a href={`https://www.google.com/maps/search/${encodeURIComponent(`${business.name} ${business.city ?? ""}`)}`} target="_blank" rel="noreferrer" className="ml-1 inline-flex items-center gap-0.5 font-semibold text-brand-600">
-                Open Maps <ExternalLink className="size-3" />
+                {tr("Open Maps")} <ExternalLink className="size-3" />
               </a>
             </p>
           )}
-          <Field label="Business name on Google">
+          <Field label={tr("Business name on Google")}>
             <Input value={m.name} onChange={(e) => setM({ ...m, name: e.target.value })} />
           </Field>
-          <Field label="Star rating (e.g. 4.3)">
+          <Field label={tr("Star rating (e.g. 4.3)")}>
             <Input inputMode="decimal" value={m.rating} onChange={(e) => setM({ ...m, rating: e.target.value.replace(/[^\d.]/g, "") })} />
           </Field>
-          <Field label="Number of reviews">
+          <Field label={tr("Number of reviews")}>
             <Input inputMode="numeric" value={m.reviewCount} onChange={(e) => setM({ ...m, reviewCount: e.target.value.replace(/\D/g, "") })} />
           </Field>
-          <Field label="Number of photos">
+          <Field label={tr("Number of photos")}>
             <Input inputMode="numeric" value={m.photoCount} onChange={(e) => setM({ ...m, photoCount: e.target.value.replace(/\D/g, "") })} />
           </Field>
-          <Field label="Days since the newest review">
+          <Field label={tr("Days since the newest review")}>
             <Input inputMode="numeric" value={m.latestReviewDays} onChange={(e) => setM({ ...m, latestReviewDays: e.target.value.replace(/\D/g, "") })} />
           </Field>
           <div className="space-y-2 sm:col-span-2">
             {(
               [
-                ["hasHours", "Opening hours are added"],
-                ["hasPhone", "Phone number is added"],
-                ["hasWebsite", "Website / store link is added"],
-                ["hasDescription", "Business description is written"],
+                ["hasHours", tr("Opening hours are added")],
+                ["hasPhone", tr("Phone number is added")],
+                ["hasWebsite", tr("Website / store link is added")],
+                ["hasDescription", tr("Business description is written")],
               ] as const
             ).map(([k, label]) => (
               <label key={k} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm">
@@ -332,7 +333,7 @@ function AuditSetup({ placesEnabled, running, onRun, onCancel }: { placesEnabled
             ))}
           </div>
           <Button type="submit" size="lg" className="sm:col-span-2" loading={running}>
-            Get my score
+            {tr("Get my score")}
           </Button>
         </form>
       )}

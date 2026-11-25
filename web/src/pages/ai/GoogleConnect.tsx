@@ -1,3 +1,4 @@
+import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ExternalLink, LogOut, MapPin } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -8,8 +9,8 @@ import { useAuth } from "../../lib/auth";
 import type { Business, GbpLocationT, GoogleStatusT } from "../../lib/types";
 
 const REASONS: Record<string, string> = {
-  access_denied: "You cancelled the Google sign-in.",
-  expired: "The sign-in link expired. Please try again.",
+  access_denied: tr("You cancelled the Google sign-in."),
+  expired: tr("The sign-in link expired. Please try again."),
   no_refresh_token: "Google didn't give long-term access. Remove Depioro from your Google account's third-party access and connect again.",
 };
 
@@ -36,7 +37,7 @@ export function GoogleConnectCard() {
     if (!g || handled.current) return;
     handled.current = true;
     if (g === "connected") {
-      toast("Google account connected ✅ Now pick your business location.");
+      toast(tr("Google account connected ✅ Now pick your business location."));
       setPicking(true);
       refresh();
     } else toast(REASONS[params.get("reason") ?? ""] ?? `Google sign-in failed: ${params.get("reason") ?? "unknown error"}`, "error");
@@ -54,7 +55,7 @@ export function GoogleConnectCard() {
   const disconnect = useMutation({
     mutationFn: () => post("/google/disconnect"),
     onSuccess: () => {
-      toast("Google disconnected");
+      toast(tr("Google disconnected"));
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -75,11 +76,11 @@ export function GoogleConnectCard() {
             <span className="text-[#4285F4]">G</span>
           </span>
           <div>
-            <h2 className="font-semibold">Google Business Profile</h2>
-            <p className="text-xs text-slate-500">Reply to reviews, post updates and photos on Google, and see views & calls</p>
+            <h2 className="font-semibold">{tr("Google Business Profile")}</h2>
+            <p className="text-xs text-slate-500">{tr("Reply to reviews, post updates and photos on Google, and see views & calls")}</p>
           </div>
         </div>
-        {status.connected ? <Badge color="green">Connected</Badge> : status.signedIn ? <Badge color="amber">Pick a location</Badge> : <Badge>Not connected</Badge>}
+        {status.connected ? <Badge color="green">{tr("Connected")}</Badge> : status.signedIn ? <Badge color="amber">{tr("Pick a location")}</Badge> : <Badge>{tr("Not connected")}</Badge>}
       </div>
 
       {!status.configured ? (
@@ -99,40 +100,40 @@ export function GoogleConnectCard() {
           <CheckCircle2 className="size-5 text-emerald-600" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold">{status.location?.title}</p>
-            <p className="text-xs text-slate-500">Replies, posts and photos now go to this Google listing</p>
+            <p className="text-xs text-slate-500">{tr("Replies, posts and photos now go to this Google listing")}</p>
           </div>
           <Button size="sm" variant="secondary" onClick={() => setPicking(true)}>
-            <MapPin className="size-3.5" /> Change location
+            <MapPin className="size-3.5" /> {tr("Change location")}
           </Button>
-          <Button size="sm" variant="ghost" className="text-red-600" onClick={() => confirm("Disconnect Google? Depioro will stop posting to your Google profile.") && disconnect.mutate()} loading={disconnect.isPending}>
-            <LogOut className="size-3.5" /> Disconnect
+          <Button size="sm" variant="ghost" className="text-red-600" onClick={() => confirm(tr("Disconnect Google? Depioro will stop posting to your Google profile.")) && disconnect.mutate()} loading={disconnect.isPending}>
+            <LogOut className="size-3.5" /> {tr("Disconnect")}
           </Button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={() => connect.mutate()} loading={connect.isPending}>
-            Connect with Google <ExternalLink className="size-3.5" />
+            {tr("Connect with Google")} <ExternalLink className="size-3.5" />
           </Button>
           {status.signedIn && (
             <Button variant="secondary" onClick={() => setPicking(true)}>
-              <MapPin className="size-4" /> Pick location
+              <MapPin className="size-4" /> {tr("Pick location")}
             </Button>
           )}
-          <p className="text-xs text-slate-500">Sign in with the Google account that manages your shop on Google Maps.</p>
+          <p className="text-xs text-slate-500">{tr("Sign in with the Google account that manages your shop on Google Maps.")}</p>
         </div>
       )}
 
       {autoReply && (
         <div className={cx("flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4", !status.connected && "opacity-60")}>
           <div>
-            <p className="font-semibold">Auto-reply to good reviews</p>
-            <p className="text-xs text-slate-500">AI replies on Google to new reviews with at least this many stars; lower ratings wait for you</p>
+            <p className="font-semibold">{tr("Auto-reply to good reviews")}</p>
+            <p className="text-xs text-slate-500">{tr("AI replies on Google to new reviews with at least this many stars; lower ratings wait for you")}</p>
           </div>
           <div className="flex items-center gap-3">
-            <Select value={autoReply.config.minStars ?? 4} onChange={(e) => saveRule.mutate({ config: { minStars: Number(e.target.value) } })} className="w-28" aria-label="Minimum stars">
+            <Select value={autoReply.config.minStars ?? 4} onChange={(e) => saveRule.mutate({ config: { minStars: Number(e.target.value) } })} className="w-28" aria-label={tr("Minimum stars")}>
               {[5, 4, 3].map((n) => (
                 <option key={n} value={n}>
-                  {n}★ and up
+                  {n}{tr("★ and up")}
                 </option>
               ))}
             </Select>
@@ -152,20 +153,20 @@ function LocationPicker({ onClose, onSaved }: { onClose: () => void; onSaved: ()
   const choose = useMutation({
     mutationFn: (l: GbpLocationT) => post("/google/location", { account: l.account, location: l.location, title: l.title, placeId: l.placeId, mapsUri: l.mapsUri }),
     onSuccess: () => {
-      toast("Location connected ✅");
+      toast(tr("Location connected ✅"));
       onSaved();
       onClose();
     },
     onError: (e) => toast(errorText(e), "error"),
   });
   return (
-    <Modal open onClose={onClose} title="Pick your business on Google">
+    <Modal open onClose={onClose} title={tr("Pick your business on Google")}>
       {isLoading ? (
         <Spinner />
       ) : error ? (
         <p className="text-sm text-red-600">{errorText(error)}</p>
       ) : !data?.length ? (
-        <p className="text-sm text-slate-500">No business locations found in this Google account. Sign in with the account that manages your Google Maps listing.</p>
+        <p className="text-sm text-slate-500">{tr("No business locations found in this Google account. Sign in with the account that manages your Google Maps listing.")}</p>
       ) : (
         <div className="space-y-2">
           {data.map((l) => (
