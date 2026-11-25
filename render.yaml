@@ -1,5 +1,10 @@
 # Render Blueprint: Render dashboard → New → Blueprint → pick this GitHub repo.
-# It creates the Depioro app (API + web, Singapore), a 1 GB disk for poster images and a Postgres database.
+# FREE DEMO setup: the Depioro app (API + web, Singapore) and a Postgres database, both on Render's free plans.
+#   - the app sleeps after 15 minutes without visitors (first visit then takes about a minute),
+#     and the scheduler (auto-posting, reminders, daily report) does not run while it sleeps
+#   - no disk: poster images are lost on every sleep, restart or deploy
+#   - the database expires 30 days after it is created and has no backups
+# Before real customers use it, follow "Moving from free to paid" in README.md.
 # Secrets (Anthropic, Google, Meta, WhatsApp, Twilio keys) are added later in the service's Environment tab.
 # Spec: https://render.com/docs/blueprint-spec
 
@@ -8,17 +13,13 @@ services:
     name: depioro
     runtime: docker
     region: singapore
-    plan: 0.5c-512mb # always on (the free plan sleeps, which would stop the scheduler and AI posting)
+    plan: free # must be written: leaving it out picks a paid plan
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /api/health
     autoDeployTrigger: commit # every push to main goes live
     domains:
       - app.depioro9.in
-    disk:
-      name: uploads
-      mountPath: /data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
@@ -28,15 +29,15 @@ services:
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
-      - key: WEB_URL
+      # Lets the app work on the custom domain too. Share links use the onrender.com address
+      # until WEB_URL=https://app.depioro9.in is added in the Environment tab (after the domain is verified).
+      - key: CORS_ORIGINS
         value: https://app.depioro9.in
-      - key: UPLOAD_DIR
-        value: /data/uploads
 
 databases:
   - name: depioro-db
     databaseName: depioro
     user: depioro
     region: singapore
-    plan: 0.1c-256mb
+    plan: free
     postgresMajorVersion: "17"

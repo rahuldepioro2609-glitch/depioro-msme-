@@ -131,10 +131,24 @@ In production one server runs the API **and** serves the built web app on the sa
 
 ### Render (set up in `render.yaml`)
 
-1. Render dashboard → **New → Blueprint** → connect GitHub → pick this repo → **Apply**. This creates the `depioro` web service (Singapore, always on), a 1 GB disk for poster images (`/data`) and the `depioro-db` Postgres database. `JWT_SECRET` is generated for you.
-2. Custom domain `app.depioro9.in`: at your domain provider add a **CNAME** record `app` → `depioro.onrender.com` (the service's own address), remove any AAAA record for `app`, then click **Verify** in the service's *Settings → Custom Domains*. HTTPS is set up automatically.
-3. Add keys in the service's **Environment** tab as you get them (each change redeploys): `ANTHROPIC_API_KEY` (real AI), `GOOGLE_PLACES_API_KEY`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `SOCIAL_PROVIDER=meta`, `WHATSAPP_*`, `SMS_PROVIDER=twilio` + `TWILIO_*`. See `server/.env.example` for the full list.
+`render.yaml` currently uses Render's **free plans, for a demo only**: the app sleeps after 15 minutes without visitors (so the scheduler and auto-posting stop), poster images are lost on every sleep, restart or deploy, and the free database expires 30 days after creation with no backups.
+
+1. Render dashboard → **New → Blueprint** → connect GitHub → pick this repo → **Apply**. This creates the `depioro` web service (Singapore) and the `depioro-db` Postgres database. `JWT_SECRET` is generated for you.
+2. Custom domain `app.depioro9.in`: at your domain provider add a **CNAME** record `app` → the service's own `onrender.com` address, remove any AAAA record for `app`, then click **Verify** in the service's *Settings → Custom Domains*. HTTPS is set up automatically. Then add `WEB_URL=https://app.depioro9.in` in the **Environment** tab, so share links use your domain.
+3. Add keys in the **Environment** tab as you get them (each change redeploys): `ANTHROPIC_API_KEY` (real AI), `GOOGLE_PLACES_API_KEY`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `SOCIAL_PROVIDER=meta`, `WHATSAPP_*`, `SMS_PROVIDER=twilio` + `TWILIO_*`. See `server/.env.example` for the full list.
 4. Every push to `main` deploys automatically.
+
+**Moving from free to paid** (do this before real customers use it, and within 30 days to keep the data). In `render.yaml`: set the service to `plan: 0.5c-512mb` and the database to `plan: 0.1c-256mb`, and give the service a disk and its folder:
+
+```yaml
+    disk:
+      name: uploads
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: UPLOAD_DIR
+        value: /data/uploads
+```
 
 **Login before an SMS provider is set:** with `SMS_PROVIDER=mock`, OTPs are not sent by SMS and are not shown in the app (production). They appear only in the service **Logs** (`[sms:mock] … is your Depioro login OTP`), so only the team can log in. Set up an SMS provider before inviting customers; Indian SMS needs DLT registration.
 
