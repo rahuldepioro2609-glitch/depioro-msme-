@@ -19,6 +19,7 @@ export interface Business {
   brandColor: string;
   aiLanguage?: "hinglish" | "hindi" | "english";
   googlePlaceId?: string | null;
+  googleReviewUrl?: string | null;
   metaPageId?: string | null;
   metaIgUserId?: string | null;
   metaConnected?: boolean;
@@ -30,6 +31,7 @@ export interface User {
   id: string;
   phone: string;
   name: string | null;
+  isAdmin?: boolean;
 }
 
 export interface Customer {

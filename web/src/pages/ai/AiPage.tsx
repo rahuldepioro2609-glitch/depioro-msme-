@@ -12,19 +12,20 @@ import { GoogleTab } from "./GoogleScore";
 import { KeywordsTab } from "./Keywords";
 import { OverviewTab } from "./Overview";
 import { ReviewsTab } from "./Reviews";
+import { tr } from "../../lib/i18n";
 import { StudioTab } from "./Studio";
 
 const TABS = [
-  { id: "overview", title: "Home", subtitle: "Your Google, social media and reviews in one place" },
-  { id: "reviews", title: "Review Replies", subtitle: "Reply to Google reviews with AI and ask happy customers for more" },
-  { id: "posts", title: "AI Post", subtitle: "Your AI content agent plans posts; you approve, it posts to Facebook & Instagram" },
-  { id: "gposts", title: "Google Post", subtitle: "Keyword-rich updates for your Google Business Profile" },
-  { id: "gmedia", title: "Google Media", subtitle: "Photos for your Google Business Profile" },
-  { id: "google", title: "Google Score", subtitle: "How strong your Google Maps profile is, and what to fix" },
-  { id: "competitors", title: "Competitors", subtitle: "Who customers see instead of you, and how to beat them" },
-  { id: "keywords", title: "Keywords", subtitle: "Where you rank when people search on Google Maps" },
-  { id: "assistant", title: "AI Assistant", subtitle: "Ask anything about your marketing" },
-  { id: "settings", title: "Marketing Settings", subtitle: "Google, Facebook & Instagram connections, AI agent and language" },
+  { id: "overview", title: tr("Home"), subtitle: tr("Your Google, social media and reviews in one place") },
+  { id: "reviews", title: tr("Review Replies"), subtitle: tr("Reply to Google reviews with AI and ask happy customers for more") },
+  { id: "posts", title: tr("AI Post"), subtitle: tr("Your AI content agent plans posts; you approve, it posts to Facebook & Instagram") },
+  { id: "gposts", title: tr("Google Post"), subtitle: tr("Keyword-rich updates for your Google Business Profile") },
+  { id: "gmedia", title: tr("Google Media"), subtitle: tr("Photos for your Google Business Profile") },
+  { id: "google", title: tr("Google Score"), subtitle: tr("How strong your Google Maps profile is, and what to fix") },
+  { id: "competitors", title: tr("Competitors"), subtitle: tr("Who customers see instead of you, and how to beat them") },
+  { id: "keywords", title: tr("Keywords"), subtitle: tr("Where you rank when people search on Google Maps") },
+  { id: "assistant", title: tr("AI Assistant"), subtitle: tr("Ask anything about your marketing") },
+  { id: "settings", title: tr("Marketing Settings"), subtitle: tr("Google, Facebook & Instagram connections, AI agent and language") },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -43,7 +44,7 @@ export function AiPage() {
         actions={
           status && (
             <Badge color={status.mode === "claude" ? "green" : "amber"} className="px-3 py-1">
-              <Sparkles className="size-3.5" /> {status.mode === "claude" ? "Claude AI live" : "Test mode"}
+              <Sparkles className="size-3.5" /> {status.mode === "claude" ? tr("Claude AI live") : tr("Test mode")}
             </Badge>
           )
         }

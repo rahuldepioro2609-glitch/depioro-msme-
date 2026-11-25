@@ -4,14 +4,16 @@ import { useState } from "react";
 import { post } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { Business, User } from "../lib/types";
+import { tr } from "../lib/i18n";
+import { LanguageSwitch } from "../components/LanguageSwitch";
 import { Button, Field, Input, errorText } from "../components/ui";
 
 const FEATURES = [
-  { icon: MapPin, title: "Google Maps growth", text: "Google score, keywords & competitors near you" },
-  { icon: MessageSquareReply, title: "Review replies with AI", text: "Reply to every Google review in one tap" },
-  { icon: Sparkles, title: "AI posts every day", text: "Festival, offer & product posts for Facebook + Instagram" },
-  { icon: MessageCircle, title: "WhatsApp marketing", text: "Offers, festival wishes & review requests" },
-  { icon: Store, title: "Your own website", text: "Products, prices and WhatsApp ordering" },
+  { icon: MapPin, title: tr("Google Maps growth"), text: tr("Google score, keywords & competitors near you") },
+  { icon: MessageSquareReply, title: tr("Review replies with AI"), text: tr("Reply to every Google review in one tap") },
+  { icon: Sparkles, title: tr("AI posts every day"), text: tr("Festival, offer & product posts for Facebook + Instagram") },
+  { icon: MessageCircle, title: tr("WhatsApp marketing"), text: tr("Offers, festival wishes & review requests") },
+  { icon: Store, title: tr("Your own website"), text: tr("Products, prices and WhatsApp ordering") },
 ];
 
 export function LoginPage() {
@@ -57,11 +59,11 @@ export function LoginPage() {
       <div className="bg-night-gradient relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col">
         <Logo size="lg" light />
         <div className="my-auto max-w-md">
-          <p className="mb-4 inline-flex rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white/80">AI marketing app for local businesses</p>
+          <p className="mb-4 inline-flex rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white/80">{tr("AI marketing app for local businesses")}</p>
           <h1 className="text-4xl font-extrabold leading-tight">
-            Apne dhande ki <span className="text-brand-gradient">AI marketing.</span>
+            {tr("Apne dhande ki")} <span className="text-brand-gradient">{tr("AI marketing.")}</span>
           </h1>
-          <p className="mt-3 text-lg text-white/80">Google, Instagram, Facebook aur WhatsApp par AI se marketing. Zyada customers, kam mehnat.</p>
+          <p className="mt-3 text-lg text-white/80">{tr("Google, Instagram, Facebook aur WhatsApp par AI se marketing. Zyada customers, kam mehnat.")}</p>
           <div className="mt-10 space-y-4">
             {FEATURES.map((f) => (
               <div key={f.title} className="flex items-center gap-4">
@@ -85,13 +87,14 @@ export function LoginPage() {
             <Logo size="lg" />
           </div>
 
+          <LanguageSwitch className="mb-6 w-44" />
           {step === "phone" ? (
             <form onSubmit={requestOtp} className="space-y-5">
               <div>
-                <h2 className="text-2xl font-bold">Login / Sign up</h2>
-                <p className="mt-1 text-sm text-slate-500">Apna mobile number daalein, hum OTP bhejenge.</p>
+                <h2 className="text-2xl font-bold">{tr("Login / Sign up")}</h2>
+                <p className="mt-1 text-sm text-slate-500">{tr("Apna mobile number daalein, hum OTP bhejenge.")}</p>
               </div>
-              <Field label="Mobile number" error={error}>
+              <Field label={tr("Mobile number")} error={error}>
                 <div className="flex">
                   <span className="flex items-center rounded-l-xl border border-r-0 border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-600">+91</span>
                   <Input
@@ -106,18 +109,18 @@ export function LoginPage() {
                 </div>
               </Field>
               <Button type="submit" size="lg" className="w-full" loading={loading} disabled={phone.length !== 10}>
-                Get OTP
+                {tr("Get OTP")}
               </Button>
               {import.meta.env.DEV && <p className="text-center text-xs text-slate-400">Demo account: 9999999999</p>}
             </form>
           ) : (
             <form onSubmit={verify} className="space-y-5">
               <button type="button" onClick={() => setStep("phone")} className="flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800">
-                <ArrowLeft className="size-4" /> Change number
+                <ArrowLeft className="size-4" /> {tr("Change number")}
               </button>
               <div>
-                <h2 className="text-2xl font-bold">Enter OTP</h2>
-                <p className="mt-1 text-sm text-slate-500">6-digit code sent to +91 {phone}</p>
+                <h2 className="text-2xl font-bold">{tr("Enter OTP")}</h2>
+                <p className="mt-1 text-sm text-slate-500">{tr("6-digit code sent to +91")} {phone}</p>
               </div>
               {devOtp && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -136,10 +139,10 @@ export function LoginPage() {
                 />
               </Field>
               <Button type="submit" size="lg" className="w-full" loading={loading} disabled={code.length !== 6}>
-                Verify & continue
+                {tr("Verify & continue")}
               </Button>
               <button type="button" onClick={() => requestOtp()} className="w-full text-center text-sm font-medium text-brand-600 hover:underline">
-                Resend OTP
+                {tr("Resend OTP")}
               </button>
             </form>
           )}

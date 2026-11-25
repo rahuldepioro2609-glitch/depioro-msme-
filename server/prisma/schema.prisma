@@ -58,6 +58,7 @@ model Business {
   googleLng         Float?
   googleCategory    String? // e.g. "Grocery store" (from Google)
   googleMapsUrl     String?
+  googleReviewUrl   String? // "write a review" link pasted by the owner (QR poster, review requests)
   // Google Business Profile (OAuth) connection
   gbpRefreshToken   String? // AES-256-GCM encrypted, never returned by the API
   gbpAccount        String? // "accounts/123"
@@ -88,6 +89,7 @@ model Business {
   storeStats  StoreStat[]
   gPosts      GooglePost[]
   gMedia      GoogleMedia[]
+  images      StoredImage[]
 }
 
 model Customer {
@@ -378,6 +380,7 @@ model SocialPost {
   forDate     String? // IST date (YYYY-MM-DD) an agent post is planned for
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
+  image       StoredImage?
 
   @@index([businessId, createdAt])
 }
@@ -513,6 +516,24 @@ model GoogleMedia {
   provider    String?
   error       String?
   createdAt   DateTime  @default(now())
+  image       StoredImage?
 
   @@index([businessId, scheduledAt])
+}
+
+/// Posters and Google photos, kept in the database so they survive hosts that wipe their disk. Removed with their post.
+model StoredImage {
+  path       String       @id // public path, e.g. /uploads/posts/abc.jpg
+  businessId String
+  business   Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  postId     String?      @unique
+  post       SocialPost?  @relation(fields: [postId], references: [id], onDelete: Cascade)
+  mediaId    String?      @unique
+  media      GoogleMedia? @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  mime       String
+  size       Int
+  data       Bytes
+  createdAt  DateTime     @default(now())
+
+  @@index([businessId])
 }

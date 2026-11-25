@@ -3,7 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
-import { requireAuth, signToken } from "../lib/auth.js";
+import { isAdminPhone, requireAuth, signToken } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { normalizePhone } from "../lib/phone.js";
 import { publicBusiness } from "../lib/serialize.js";
@@ -62,10 +62,10 @@ authRouter.post("/otp/verify", async (req, res) => {
     create: { phone },
     include: { business: true },
   });
-  res.json({ token: signToken(user.id), user: { id: user.id, phone: user.phone, name: user.name }, business: user.business ? publicBusiness(user.business) : null });
+  res.json({ token: signToken(user.id), user: { id: user.id, phone: user.phone, name: user.name, isAdmin: isAdminPhone(user.phone) }, business: user.business ? publicBusiness(user.business) : null });
 });
 
 authRouter.get("/me", requireAuth, async (req, res) => {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId }, include: { business: true } });
-  res.json({ user: { id: user.id, phone: user.phone, name: user.name }, business: user.business ? publicBusiness(user.business) : null });
+  res.json({ user: { id: user.id, phone: user.phone, name: user.name, isAdmin: isAdminPhone(user.phone) }, business: user.business ? publicBusiness(user.business) : null });
 });

@@ -6,6 +6,7 @@ import { useBusiness } from "../lib/auth";
 import { dateIN } from "../lib/format";
 import type { AgentState, CalendarStatus, SocialPost } from "../lib/types";
 import { PosterCanvas } from "./PosterCanvas";
+import { dateLocale, tr } from "../lib/i18n";
 import { Badge, Button, Card, EmptyState, Spinner, cx, errorText, useToast } from "./ui";
 
 type AgentPost = AgentState["upcoming"][number];
@@ -20,11 +21,11 @@ function useAgentActions() {
   const refresh = () => ["ai-agent", "ai-calendar", "ai-posts", "ai-growth"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const accept = useMutation({
     mutationFn: async ({ post, canvas }: { post: AgentPost; canvas: HTMLCanvasElement | null }) => {
-      if (!post.imagePath && canvas) await apiPost(`/ai/posts/${post.id}/image`, { dataUrl: canvas.toDataURL("image/png") });
+      if (!post.imagePath && canvas) await apiPost(`/ai/posts/${post.id}/image`, { dataUrl: canvas.toDataURL("image/jpeg", 0.9) });
       return apiPost(`/ai/agent/posts/${post.id}/approve`);
     },
     onSuccess: () => {
-      toast("Approved. It will be posted on time ✅");
+      toast(tr("Approved. It will be posted on time ✅"));
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -32,7 +33,7 @@ function useAgentActions() {
   const reject = useMutation({
     mutationFn: (post: AgentPost) => apiPost<{ replacement: SocialPost | null }>(`/ai/agent/posts/${post.id}/reject`),
     onSuccess: (r) => {
-      toast(r.replacement ? "Rejected. AI made a new post for that day" : "Rejected");
+      toast(r.replacement ? tr("Rejected. AI made a new post for that day") : tr("Rejected"));
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -49,7 +50,7 @@ function useEnsurePoster(post: AgentPost | null, canvas: React.RefObject<HTMLCan
     done.current = post.id;
     const t = setTimeout(() => {
       if (!canvas.current) return;
-      apiPost(`/ai/posts/${post.id}/image`, { dataUrl: canvas.current.toDataURL("image/png") })
+      apiPost(`/ai/posts/${post.id}/image`, { dataUrl: canvas.current.toDataURL("image/jpeg", 0.9) })
         .then(() => qc.invalidateQueries({ queryKey: ["ai-agent"] }))
         .catch(() => {});
     }, 300);
@@ -74,7 +75,7 @@ export function Countdown({ to }: { to: string }) {
   );
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString(dateLocale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** "Next post scheduled at …" card with Accept / Reject. */
 export function NextPostCard() {
@@ -90,19 +91,19 @@ export function NextPostCard() {
   if (!data?.config.enabled)
     return (
       <Card className="p-5 text-center text-sm text-slate-500">
-        The AI content agent is off. Turn it on in Marketing Settings to get a post planned for every day.
+        {tr("The AI content agent is off. Turn it on in Marketing Settings to get a post planned for every day.")}
       </Card>
     );
-  if (!post) return <Card className="p-5 text-center text-sm text-slate-500">No posts planned yet. The agent plans new posts every few hours.</Card>;
+  if (!post) return <Card className="p-5 text-center text-sm text-slate-500">{tr("No posts planned yet. The agent plans new posts every few hours.")}</Card>;
   const place = [b.city, b.address].filter(Boolean)[0];
 
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-b border-slate-100 px-5 py-3 text-center">
         <p className="text-sm font-semibold">
-          Next post scheduled at <span className="text-red-600">{when(post.scheduledAt!)}</span>
+          {tr("Next post scheduled at")} <span className="text-red-600">{when(post.scheduledAt!)}</span>
         </p>
-        {post.approval === "APPROVED" ? <Badge color="blue">Approved</Badge> : <Badge color="amber">Waiting for approval</Badge>}
+        {post.approval === "APPROVED" ? <Badge color="blue">{tr("Approved")}</Badge> : <Badge color="amber">{tr("Waiting for approval")}</Badge>}
       </div>
       <div className="grid gap-0 md:grid-cols-2">
         <PosterCanvas ref={canvas} post={post} className="aspect-square w-full" />
@@ -126,7 +127,7 @@ export function NextPostCard() {
           </div>
           <p className={cx("whitespace-pre-line text-sm text-slate-700", !more && "line-clamp-4")}>{post.caption}</p>
           <button onClick={() => setMore(!more)} className="mt-1 self-start text-sm font-semibold text-brand-700">
-            {more ? "See less" : "See more"}
+            {more ? tr("See less") : tr("See more")}
           </button>
           <p className="mt-2 text-xs text-brand-700">{post.hashtags.join(" ")}</p>
           <div className="mt-auto pt-4">
@@ -138,22 +139,22 @@ export function NextPostCard() {
                     disabled={reject.isPending || accept.isPending}
                     className="flex items-center justify-center gap-1.5 rounded-full border-2 border-red-500 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-60"
                   >
-                    {reject.isPending ? <RefreshCw className="size-4 animate-spin" /> : <X className="size-4" />} Reject
+                    {reject.isPending ? <RefreshCw className="size-4 animate-spin" /> : <X className="size-4" />} {tr("Reject")}
                   </button>
                   <button
                     onClick={() => accept.mutate({ post, canvas: canvas.current })}
                     disabled={reject.isPending || accept.isPending}
                     className="flex items-center justify-center gap-1.5 rounded-full border-2 border-emerald-600 py-2.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-60"
                   >
-                    {accept.isPending ? <RefreshCw className="size-4 animate-spin" /> : <Check className="size-4" />} Accept
+                    {accept.isPending ? <RefreshCw className="size-4 animate-spin" /> : <Check className="size-4" />} {tr("Accept")}
                   </button>
                 </div>
                 <p className="mt-2 text-center text-xs text-slate-500">
-                  {data.config.autoPost ? "If not rejected, it will be approved 2 hours before posting." : "If not approved in time, it won't be posted."} Reject makes a new one.
+                  {data.config.autoPost ? tr("If not rejected, it will be approved 2 hours before posting.") : tr("If not approved in time, it won't be posted.")} {tr("Reject makes a new one.")}
                 </p>
               </>
             ) : (
-              <p className="text-center text-sm text-emerald-700">✓ Approved. Goes out on {post.channels.map((c) => c.toLowerCase()).join(" & ")} at {when(post.scheduledAt!)}.</p>
+              <p className="text-center text-sm text-emerald-700">{tr("✓ Approved. Goes out on {ch} at {d}.", { ch: post.channels.map((c) => c.toLowerCase()).join(" & "), d: when(post.scheduledAt!) })}</p>
             )}
           </div>
         </div>
@@ -163,10 +164,10 @@ export function NextPostCard() {
 }
 
 const STATUS: Record<CalendarStatus, { label: string; dot: string; day: string }> = {
-  GENERATED: { label: "Generated", dot: "bg-amber-400", day: "bg-amber-300 text-amber-950" },
-  APPROVED: { label: "Approved", dot: "bg-blue-500", day: "bg-blue-500 text-white" },
-  POSTED: { label: "Posted", dot: "bg-emerald-500", day: "bg-emerald-500 text-white" },
-  NOT_POSTED: { label: "No post", dot: "bg-slate-400", day: "bg-slate-200 text-slate-600" },
+  GENERATED: { label: tr("Generated"), dot: "bg-amber-400", day: "bg-amber-300 text-amber-950" },
+  APPROVED: { label: tr("Approved"), dot: "bg-blue-500", day: "bg-blue-500 text-white" },
+  POSTED: { label: tr("Posted"), dot: "bg-emerald-500", day: "bg-emerald-500 text-white" },
+  NOT_POSTED: { label: tr("No post"), dot: "bg-slate-400", day: "bg-slate-200 text-slate-600" },
 };
 
 /** Month grid showing what the agent planned / posted each day. */
@@ -189,33 +190,33 @@ export function SocialCalendar({ onOpenPending }: { onOpenPending?: () => void }
 
   return (
     <Card className="p-5">
-      <h2 className="mb-3 text-lg font-bold">Social calendar</h2>
+      <h2 className="mb-3 text-lg font-bold">{tr("Social calendar")}</h2>
       {agent && agent.pendingCount > 0 && (
         <button onClick={onOpenPending} className="bg-brand-gradient mb-4 flex w-full items-center gap-2 rounded-2xl px-3 py-3 text-left text-ink-900 shadow-sm min-[360px]:gap-3 min-[360px]:px-4">
           <span className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-white/40 min-[360px]:flex">
             <Clock className="size-4" />
           </span>
           <span className="min-w-0 flex-1 text-sm font-bold">
-            {agent.pendingCount} poster{agent.pendingCount > 1 ? "s" : ""} pending for approval
+            {tr(agent.pendingCount > 1 ? "{n} posters pending for approval" : "{n} poster pending for approval", { n: agent.pendingCount })}
           </span>
           <span className="flex shrink-0 items-center text-xs font-bold">
-            <span className="hidden min-[360px]:inline">Review</span> <ChevronRight className="size-4" />
+            <span className="hidden min-[360px]:inline">{tr("Review")}</span> <ChevronRight className="size-4" />
           </span>
         </button>
       )}
       <div className="mb-3 flex items-center justify-between">
-        <button onClick={() => shift(-1)} className="rounded-full border-2 border-red-400 p-1 text-red-500 hover:bg-red-50" aria-label="Previous month">
+        <button onClick={() => shift(-1)} className="rounded-full border-2 border-red-400 p-1 text-red-500 hover:bg-red-50" aria-label={tr("Previous month")}>
           <ChevronLeft className="size-4" />
         </button>
-        <p className="font-bold">{first.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" })}</p>
-        <button onClick={() => shift(1)} className="rounded-full border-2 border-red-400 p-1 text-red-500 hover:bg-red-50" aria-label="Next month">
+        <p className="font-bold">{first.toLocaleDateString(dateLocale, { month: "long", year: "numeric", timeZone: "UTC" })}</p>
+        <button onClick={() => shift(1)} className="rounded-full border-2 border-red-400 p-1 text-red-500 hover:bg-red-50" aria-label={tr("Next month")}>
           <ChevronRight className="size-4" />
         </button>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-slate-500">
         {["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((d) => (
           <span key={d} className="py-1">
-            {d}
+            {tr(d)}
           </span>
         ))}
         {Array.from({ length: lead }, (_, i) => (
@@ -262,7 +263,7 @@ export function AgentQueue() {
   const generate = useMutation({
     mutationFn: () => apiPost("/ai/agent/generate"),
     onSuccess: () => {
-      toast("AI planned a new post");
+      toast(tr("AI planned a new post"));
       ["ai-agent", "ai-calendar"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -279,23 +280,23 @@ export function AgentQueue() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold">
-            <Sparkles className="size-5 text-brand-600" /> AI content agent
+            <Sparkles className="size-5 text-brand-600" /> {tr("AI content agent")}
           </h2>
           <p className="text-xs text-slate-500">
-            Plans a post for each of the next {data.config.daysAhead} days at {data.config.hour}:00 · {data.config.enabled ? "on" : "off (turn on in Settings)"}
+            {tr("Plans a post for each of the next {n} days at {h}:00", { n: data.config.daysAhead, h: data.config.hour })} · {data.config.enabled ? tr("on") : tr("off (turn on in Settings)")}
           </p>
         </div>
         <Button onClick={() => generate.mutate()} loading={generate.isPending}>
-          <Sparkles className="size-4" /> Generate AI post
+          <Sparkles className="size-4" /> {tr("Generate AI post")}
         </Button>
       </div>
 
       <div className="grid grid-cols-3 gap-2 text-sm font-semibold">
         {(
           [
-            ["SCHEDULED", "Scheduled"],
-            ["POSTED", "Posted"],
-            ["NOT_POSTED", "Not posted"],
+            ["SCHEDULED", tr("Scheduled")],
+            ["POSTED", tr("Posted")],
+            ["NOT_POSTED", tr("Not posted")],
           ] as const
         ).map(([k, l]) => (
           <button key={k} onClick={() => setView(k)} className={cx("rounded-full border py-2", view === k ? "border-ink-900 bg-ink-900 text-white" : "border-slate-200 text-slate-600")}>
@@ -307,8 +308,8 @@ export function AgentQueue() {
         <div className="mt-2 grid grid-cols-2 gap-2 text-sm font-semibold">
           {(
             [
-              ["PENDING", "Pending"],
-              ["APPROVED", "Approved"],
+              ["PENDING", tr("Pending")],
+              ["APPROVED", tr("Approved")],
             ] as const
           ).map(([k, l]) => (
             <button key={k} onClick={() => setApproval(k)} className={cx("rounded-full border py-1.5", approval === k ? "border-amber-400 bg-amber-50 text-amber-800" : "border-slate-200 text-slate-600")}>
@@ -320,15 +321,15 @@ export function AgentQueue() {
 
       {view === "SCHEDULED" && approval === "PENDING" && list.length > 0 && data.nextAutoPostAt && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold">Review {list.length} pending posts</p>
+          <p className="font-semibold">{tr("Review {n} pending posts", { n: list.length })}</p>
           <p className="flex items-center gap-2 whitespace-nowrap text-sm text-slate-500">
-            {data.config.autoPost ? "Auto-approve in" : "Expires in"} <Countdown to={data.nextAutoPostAt} />
+            {data.config.autoPost ? tr("Auto-approve in") : tr("Expires in")} <Countdown to={data.nextAutoPostAt} />
           </p>
         </div>
       )}
 
       {list.length === 0 ? (
-        <EmptyState icon={<Sparkles className="size-6" />} title="Nothing here" text={view === "SCHEDULED" ? "No posts in this list." : "No posts yet."} />
+        <EmptyState icon={<Sparkles className="size-6" />} title={tr("Nothing here")} text={view === "SCHEDULED" ? tr("No posts in this list.") : tr("No posts yet.")} />
       ) : (
         <div className="mt-3 space-y-3">
           {list.map((p) => (
@@ -355,18 +356,18 @@ function QueueItem({ post, pending, onAccept, onReject, busy }: { post: AgentPos
           )}
         >
           {post.status === "PUBLISHED"
-            ? `Posted ${post.publishedAt ? dateIN(post.publishedAt) : ""}`
+            ? tr("Posted {d}", { d: post.publishedAt ? dateIN(post.publishedAt) : "" })
             : post.status === "FAILED"
-              ? `Not posted${failedReason ? `: ${failedReason}` : ""}`
-              : `${pending ? "Pending" : "Approved"} for ${post.forDate ? dateIN(post.forDate) : when(post.scheduledAt!)}`}
+              ? `${tr("Not posted")}${failedReason ? `: ${failedReason}` : ""}`
+              : tr(pending ? "Pending for {d}" : "Approved for {d}", { d: post.forDate ? dateIN(post.forDate) : when(post.scheduledAt!) })}
         </p>
         {pending && (
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={onReject} disabled={busy}>
-              <RefreshCw className="size-3.5" /> Reject
+              <RefreshCw className="size-3.5" /> {tr("Reject")}
             </Button>
             <Button size="sm" variant="success" onClick={() => onAccept(canvas.current)} disabled={busy}>
-              <Check className="size-3.5" /> Accept
+              <Check className="size-3.5" /> {tr("Accept")}
             </Button>
           </div>
         )}

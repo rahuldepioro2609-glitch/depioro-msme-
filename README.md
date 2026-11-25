@@ -131,7 +131,7 @@ In production one server runs the API **and** serves the built web app on the sa
 
 ### Render (set up in `render.yaml`)
 
-`render.yaml` currently uses Render's **free plans, for a demo only**: the app sleeps after 15 minutes without visitors (so the scheduler and auto-posting stop), poster images are lost on every sleep, restart or deploy, and the free database expires 30 days after creation with no backups.
+`render.yaml` currently uses Render's **free plans, for a demo only**: the app sleeps after 15 minutes without visitors (so the scheduler and auto-posting stop), and the free database (1 GB, which also holds the poster images) expires 30 days after creation with no backups.
 
 1. Render dashboard → **New → Blueprint** → connect GitHub → pick this repo → **Apply**. This creates the `depioro` web service (Singapore) and the `depioro-db` Postgres database. `JWT_SECRET` is generated for you.
 2. Custom domain `app.depioro9.in`: at your domain provider add a **CNAME** record `app` → the service's own `onrender.com` address, remove any AAAA record for `app`, then click **Verify** in the service's *Settings → Custom Domains*. HTTPS is set up automatically. Then add `WEB_URL=https://app.depioro9.in` in the **Environment** tab, so share links use your domain.

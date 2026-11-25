@@ -7,6 +7,7 @@ import { HttpError } from "../lib/http.js";
 import { publicId, slugify } from "../lib/ids.js";
 import { normalizePhone } from "../lib/phone.js";
 import { publicBusiness } from "../lib/serialize.js";
+import { isGoogleReviewUrl } from "../lib/reviewLink.js";
 import { optional } from "../lib/validate.js";
 import { listRules } from "../services/automation.js";
 
@@ -40,6 +41,7 @@ const businessSchema = z.object({
   storeEnabled: z.boolean().optional(),
   storeTagline: optional(z.string().max(120)),
   storeDeliveryNote: optional(z.string().max(300)),
+  googleReviewUrl: optional(z.string().trim().max(500).refine(isGoogleReviewUrl, "Paste your Google review link (it starts with https://g.page/ or https://search.google.com/)")),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 });
 

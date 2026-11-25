@@ -6,6 +6,7 @@ import { providers } from "./services/notify.js";
 import { runScheduledAutomations } from "./services/automation.js";
 import { ensureAgentPosts } from "./services/contentAgent.js";
 import { ensureGooglePosts, publishDueGoogle } from "./services/googleQueue.js";
+import { forgetLostPosters } from "./services/images.js";
 import { publishDuePosts } from "./services/posts.js";
 import { autoReplyReviews } from "./services/reviews.js";
 
@@ -15,6 +16,10 @@ const server = app.listen(config.port, () => {
   console.log(`\n🚀 Depioro API running on http://localhost:${config.port}`);
   console.log(`   WhatsApp: ${providers.whatsapp} · Calls: ${providers.voice} · SMS: ${config.smsProvider}`);
 });
+
+forgetLostPosters()
+  .then((n) => n && console.log(`[images] ${n} lost poster(s) will be drawn again`))
+  .catch((err) => console.error("[images] check failed", err));
 
 let running = false;
 cron.schedule(config.automationCron, async () => {

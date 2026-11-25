@@ -1,9 +1,8 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import { reviewLinkOf } from "../lib/reviewLink.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
 import { dateInput } from "../lib/validate.js";
@@ -16,7 +15,7 @@ import { ensureGooglePosts } from "../services/googleQueue.js";
 import { growthActions } from "../services/growthActions.js";
 import { autoApproveAt } from "../services/posts.js";
 import { sendWhatsApp } from "../services/notify.js";
-import { UPLOAD_DIR } from "./ai.js";
+import { storeImage } from "../services/images.js";
 
 /** Content agent (approve/reject + calendar), growth actions, performance, Google posts & photos. */
 export const agentRouter = Router();
@@ -149,9 +148,7 @@ agentRouter.get("/reviews/trend", async (req, res) => {
 agentRouter.post("/reviews/request", async (req, res) => {
   const b = biz(req);
   const { limit } = z.object({ limit: z.number().int().min(1).max(25).default(5) }).parse(req.body ?? {});
-  const link = b.googlePlaceId
-    ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(b.googlePlaceId)}`
-    : b.googleMapsUrl ?? `https://www.google.com/search?q=${encodeURIComponent(`${b.name} ${b.city ?? ""}`.trim())}`;
+  const link = reviewLinkOf(b) ?? b.googleMapsUrl ?? `https://www.google.com/search?q=${encodeURIComponent(`${b.name} ${b.city ?? ""}`.trim())}`;
   const asked = await prisma.messageLog.findMany({
     where: { businessId: b.id, kind: "REVIEW_REQUEST", createdAt: { gte: new Date(Date.now() - 30 * 86400_000) } },
     select: { customerId: true },
@@ -242,13 +239,16 @@ agentRouter.post("/google-media", async (req, res) => {
   const buf = Buffer.from(m[2], "base64");
   if (buf.length > 5_000_000) throw new HttpError(400, "Photo is too large (max 5 MB)");
   if (buf.length < 10_000) throw new HttpError(400, "Photo is too small; Google needs at least 10 KB");
-  await mkdir(path.join(UPLOAD_DIR, "google"), { recursive: true });
-  const file = `${b.id}-${publicId(8)}.${m[1] === "jpeg" ? "jpg" : m[1]}`;
-  await writeFile(path.join(UPLOAD_DIR, "google", file), buf);
+  const imagePath = `/uploads/google/${b.id}-${publicId(8)}.${m[1] === "jpeg" ? "jpg" : m[1]}`;
   // spread uploads out: one photo per day after the last scheduled one
   const last = await prisma.googleMedia.findFirst({ where: { businessId: b.id, status: "SCHEDULED" }, orderBy: { scheduledAt: "desc" } });
   const next = body.scheduledAt ?? (last ? new Date(Math.max(last.scheduledAt.getTime() + 86400_000, Date.now() + 5 * 60_000)) : new Date(Date.now() + 5 * 60_000));
-  res.status(201).json(await prisma.googleMedia.create({ data: { businessId: b.id, imagePath: `/uploads/google/${file}`, category: body.category, scheduledAt: next } }));
+  const media = await prisma.$transaction(async (tx) => {
+    const created = await tx.googleMedia.create({ data: { businessId: b.id, imagePath, category: body.category, scheduledAt: next } });
+    await storeImage(tx, { path: imagePath, businessId: b.id, mediaId: created.id, mime: `image/${m[1]}`, data: buf });
+    return created;
+  });
+  res.status(201).json(media);
 });
 
 agentRouter.delete("/google-media/:id", async (req, res) => {

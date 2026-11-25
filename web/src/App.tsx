@@ -3,6 +3,7 @@ import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
 import { BUSINESS_TOOLS } from "./lib/features";
+import { AdminPage } from "./pages/Admin";
 import { AiPage } from "./pages/ai/AiPage";
 import { CustomersPage } from "./pages/Customers";
 import { AutomationPage } from "./pages/Automation";
@@ -43,6 +44,8 @@ export function App() {
       <Route path="/p/:publicId" element={<PublicPayPage />} />
 
       <Route path="/login" element={!ready ? <Spinner className="min-h-screen" /> : user ? <Navigate to={business ? "/" : "/onboarding"} replace /> : <LoginPage />} />
+      {/* Depioro team only; the server checks the number on every request */}
+      <Route path="/admin" element={!ready ? <Spinner className="min-h-screen" /> : !user ? <Navigate to="/login" replace /> : user.isAdmin ? <AdminPage /> : <Navigate to="/" replace />} />
       <Route
         path="/onboarding"
         element={!ready ? <Spinner className="min-h-screen" /> : !user ? <Navigate to="/login" replace /> : business ? <Navigate to="/" replace /> : <OnboardingPage />}

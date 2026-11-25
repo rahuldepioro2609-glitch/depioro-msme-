@@ -1,5 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { Router } from "express";
 import { z } from "zod";
 import { config } from "../config.js";
@@ -16,14 +14,13 @@ import { socialLive } from "../providers/social.js";
 import { aiStatus, chatReply, generatePosts, googleAdvice, reviewReplies, type Lang } from "../services/ai.js";
 import { scoreProfile, type ProfileFacts } from "../services/googleScore.js";
 import { businessSnapshot } from "../services/insights.js";
+import { storeImage } from "../services/images.js";
 import { publishSocialPost } from "../services/posts.js";
 
 export const aiRouter = Router();
 
 const lang = z.enum(["hinglish", "hindi", "english"]);
 const langOf = (b: { aiLanguage: string }, v?: string): Lang => (lang.safeParse(v).success ? (v as Lang) : (lang.safeParse(b.aiLanguage).success ? (b.aiLanguage as Lang) : "hinglish"));
-
-export const UPLOAD_DIR = path.resolve(config.uploadDir);
 
 aiRouter.get("/status", (req, res) => {
   const b = biz(req);
@@ -123,10 +120,13 @@ aiRouter.post("/posts/:id/image", async (req, res) => {
   if (!m) throw new HttpError(400, "Poster must be a PNG or JPEG image");
   const buf = Buffer.from(m[2], "base64");
   if (buf.length > 4_000_000) throw new HttpError(400, "Poster image is too large (max 4 MB)");
-  await mkdir(path.join(UPLOAD_DIR, "posts"), { recursive: true });
-  const file = `${p.id}-${publicId(6)}.${m[1] === "jpeg" ? "jpg" : "png"}`;
-  await writeFile(path.join(UPLOAD_DIR, "posts", file), buf);
-  res.json(await prisma.socialPost.update({ where: { id: p.id }, data: { imagePath: `/uploads/posts/${file}` } }));
+  const imagePath = `/uploads/posts/${p.id}-${publicId(6)}.${m[1] === "jpeg" ? "jpg" : "png"}`;
+  res.json(
+    await prisma.$transaction(async (tx) => {
+      await storeImage(tx, { path: imagePath, businessId: b.id, postId: p.id, mime: `image/${m[1]}`, data: buf });
+      return tx.socialPost.update({ where: { id: p.id }, data: { imagePath } });
+    }),
+  );
 });
 
 aiRouter.post("/posts/:id/publish", async (req, res) => {

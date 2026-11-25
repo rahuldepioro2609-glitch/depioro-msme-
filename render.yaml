@@ -2,7 +2,7 @@
 # FREE DEMO setup: the Depioro app (API + web, Singapore) and a Postgres database, both on Render's free plans.
 #   - the app sleeps after 15 minutes without visitors (first visit then takes about a minute),
 #     and the scheduler (auto-posting, reminders, daily report) does not run while it sleeps
-#   - no disk: poster images are lost on every sleep, restart or deploy
+#   - no disk: poster images are kept in the database instead (1 GB for everything on the free plan)
 #   - the database expires 30 days after it is created and has no backups
 # Before real customers use it, follow "Moving from free to paid" in README.md.
 # Secrets (Anthropic, Google, Meta, WhatsApp, Twilio keys) are added later in the service's Environment tab.

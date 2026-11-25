@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { tryNormalizePhone } from "./lib/phone.js";
 
 function env(name: string, fallback?: string): string {
   const value = process.env[name] ?? fallback;
@@ -27,6 +28,13 @@ export const config = {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
+  /** Phone numbers of the Depioro team that may open the admin panel. Empty = nobody. */
+  adminPhones: new Set(
+    env("ADMIN_PHONES", "")
+      .split(",")
+      .map((s) => tryNormalizePhone(s))
+      .filter((s): s is string => s !== null),
+  ),
   smsProvider: env("SMS_PROVIDER", "mock"),
   whatsapp: {
     provider: env("WHATSAPP_PROVIDER", "mock"),

@@ -7,14 +7,15 @@ import { api, del, post } from "../../lib/api";
 import { useBusiness } from "../../lib/auth";
 import { dateIN, prettyPhone, rupees } from "../../lib/format";
 import { THEMES, downloadCanvas, drawPoster } from "../../lib/poster";
+import { tr } from "../../lib/i18n";
 import type { AiStatus, Festival, PostIdea, PosterThemeId, Product, SocialPost } from "../../lib/types";
 
 const KINDS = [
-  ["FESTIVAL", "Festival / greeting"],
-  ["OFFER", "Offer / sale"],
-  ["PRODUCT", "Product promotion"],
-  ["GREETING", "Good morning / thank you"],
-  ["TIP", "Helpful tip"],
+  ["FESTIVAL", tr("Festival / greeting")],
+  ["OFFER", tr("Offer / sale")],
+  ["PRODUCT", tr("Product promotion")],
+  ["GREETING", tr("Good morning / thank you")],
+  ["TIP", tr("Helpful tip")],
 ] as const;
 
 function usePoster(idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { badge?: string | null }) {
@@ -72,8 +73,8 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
       <AgentQueue />
       <Card className="p-5">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">Upcoming festivals</h2>
-          <span className="text-xs text-slate-500">Tap one to create posts</span>
+          <h2 className="font-semibold">{tr("Upcoming festivals")}</h2>
+          <span className="text-xs text-slate-500">{tr("Tap one to create posts")}</span>
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1">
           {festivals?.slice(0, 12).map((f) => (
@@ -87,7 +88,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
                 {dateIN(f.date)}
                 {f.approx ? " (approx)" : ""}
               </p>
-              <p className={cx("mt-1 text-xs font-semibold", f.daysLeft <= 7 ? "text-red-600" : "text-brand-600")}>{f.daysLeft === 0 ? "Today" : `${f.daysLeft} days left`}</p>
+              <p className={cx("mt-1 text-xs font-semibold", f.daysLeft <= 7 ? "text-red-600" : "text-brand-600")}>{f.daysLeft === 0 ? tr("Today") : tr("{n} days left", { n: f.daysLeft })}</p>
             </button>
           ))}
         </div>
@@ -95,7 +96,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
 
       <Card className="p-5">
         <h2 className="mb-4 flex items-center gap-2 font-semibold">
-          <Wand2 className="size-4 text-brand-600" /> Create posts with AI
+          <Wand2 className="size-4 text-brand-600" /> {tr("Create posts with AI")}
         </h2>
         <form
           onSubmit={(e) => {
@@ -104,7 +105,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
           }}
           className="grid gap-4 md:grid-cols-2"
         >
-          <Field label="Post type">
+          <Field label={tr("Post type")}>
             <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
               {KINDS.map(([k, l]) => (
                 <option key={k} value={k}>
@@ -113,14 +114,14 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
               ))}
             </Select>
           </Field>
-          <Field label="Occasion (optional)">
-            <Input value={form.occasion} onChange={(e) => setForm({ ...form, occasion: e.target.value })} placeholder="e.g. Diwali, Weekend sale, New arrivals" />
+          <Field label={tr("Occasion (optional)")}>
+            <Input value={form.occasion} onChange={(e) => setForm({ ...form, occasion: e.target.value })} placeholder={tr("e.g. Diwali, Weekend sale, New arrivals")} />
           </Field>
-          <Field label="What should the post say? (optional)" className="md:col-span-2" hint="Mention real offers only, e.g. '10% off on all sweets till Sunday'. AI won't invent discounts.">
+          <Field label={tr("What should the post say? (optional)")} className="md:col-span-2" hint={tr("Mention real offers only, e.g. '10% off on all sweets till Sunday'. AI won't invent discounts.")}>
             <Textarea value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} className="min-h-16" />
           </Field>
           {(form.kind === "PRODUCT" || form.kind === "OFFER") && (
-            <Field label="Feature products (up to 5)" className="md:col-span-2">
+            <Field label={tr("Feature products (up to 5)")} className="md:col-span-2">
               <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
                 {products?.map((p) => {
                   const on = form.productIds.includes(p.id);
@@ -138,7 +139,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
               </div>
             </Field>
           )}
-          <Field label="Language">
+          <Field label={tr("Language")}>
             <Select value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value as typeof form.language })}>
               <option value="hinglish">Hinglish</option>
               <option value="hindi">हिंदी</option>
@@ -147,7 +148,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
           </Field>
           <div className="flex items-end">
             <Button type="submit" size="lg" className="w-full" loading={generate.isPending}>
-              <Sparkles className="size-4" /> Generate 3 posts
+              <Sparkles className="size-4" /> {tr("Generate 3 posts")}
             </Button>
           </div>
         </form>
@@ -156,7 +157,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
       {generate.isPending && <Spinner />}
       {ideas.length > 0 && !generate.isPending && (
         <div>
-          <h2 className="mb-3 font-semibold">Pick a post</h2>
+          <h2 className="mb-3 font-semibold">{tr("Pick a post")}</h2>
           <div className="grid gap-4 lg:grid-cols-3">
             {ideas.map((idea, i) => (
               <IdeaCard key={i + idea.headline} idea={idea} kind={form.kind} occasion={form.occasion} language={form.language} />
@@ -180,13 +181,13 @@ function IdeaCard({ idea: initial, kind, occasion, language }: { idea: PostIdea;
   const save = useMutation({
     mutationFn: async () => {
       const p = await post<SocialPost>("/ai/posts", { ...idea, badge: idea.badge || null, kind, occasion: occasion || null, language });
-      await post(`/ai/posts/${p.id}/image`, { dataUrl: canvas.current!.toDataURL("image/png") });
+      await post(`/ai/posts/${p.id}/image`, { dataUrl: canvas.current!.toDataURL("image/jpeg", 0.9) });
       return p;
     },
     onSuccess: (p) => {
       setSavedId(p.id);
       qc.invalidateQueries({ queryKey: ["ai-posts"] });
-      toast("Saved to your post library");
+      toast(tr("Saved to your post library"));
     },
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -207,26 +208,26 @@ function IdeaCard({ idea: initial, kind, occasion, language }: { idea: PostIdea;
             />
           ))}
         </div>
-        <Input value={idea.headline} onChange={(e) => setIdea({ ...idea, headline: e.target.value })} aria-label="Poster headline" />
-        <Input value={idea.badge} onChange={(e) => setIdea({ ...idea, badge: e.target.value })} placeholder="Badge (optional)" aria-label="Poster badge" />
-        <Textarea value={idea.caption} onChange={(e) => setIdea({ ...idea, caption: e.target.value })} className="min-h-28 text-xs" aria-label="Caption" />
+        <Input value={idea.headline} onChange={(e) => setIdea({ ...idea, headline: e.target.value })} aria-label={tr("Poster headline")} />
+        <Input value={idea.badge} onChange={(e) => setIdea({ ...idea, badge: e.target.value })} placeholder={tr("Badge (optional)")} aria-label={tr("Poster badge")} />
+        <Textarea value={idea.caption} onChange={(e) => setIdea({ ...idea, caption: e.target.value })} className="min-h-28 text-xs" aria-label={tr("Caption")} />
         <p className="text-xs text-brand-700">{idea.hashtags.join(" ")}</p>
         <div className="grid grid-cols-2 gap-2">
           <Button size="sm" onClick={() => save.mutate()} loading={save.isPending} disabled={!!savedId}>
-            <Save className="size-3.5" /> {savedId ? "Saved" : "Save"}
+            <Save className="size-3.5" /> {savedId ? tr("Saved") : tr("Save")}
           </Button>
           <Button
             size="sm"
             variant="secondary"
             onClick={() => {
               navigator.clipboard.writeText(fullCaption);
-              toast("Caption copied");
+              toast(tr("Caption copied"));
             }}
           >
-            <Copy className="size-3.5" /> Copy
+            <Copy className="size-3.5" /> {tr("Copy")}
           </Button>
           <Button size="sm" variant="secondary" onClick={() => downloadCanvas(canvas.current!, "depioro-post.png")}>
-            <Download className="size-3.5" /> Poster
+            <Download className="size-3.5" /> {tr("Poster")}
           </Button>
           <a href={`https://wa.me/?text=${encodeURIComponent(fullCaption)}`} target="_blank" rel="noreferrer">
             <Button size="sm" variant="whatsapp" className="w-full">
@@ -253,12 +254,12 @@ function Library({ status }: { status: AiStatus }) {
 
   return (
     <div>
-      <h2 className="mb-3 font-semibold">My post library</h2>
+      <h2 className="mb-3 font-semibold">{tr("My post library")}</h2>
       {isLoading ? (
         <Spinner />
       ) : !data?.length ? (
         <Card>
-          <EmptyState icon={<Sparkles className="size-6" />} title="No saved posts yet" text="AI se post banaiye aur 'Save' dabaiye. Yahan se Facebook aur Instagram par post kar sakte hain." />
+          <EmptyState icon={<Sparkles className="size-6" />} title={tr("No saved posts yet")} text={tr("AI se post banaiye aur 'Save' dabaiye. Yahan se Facebook aur Instagram par post kar sakte hain.")} />
         </Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -272,7 +273,7 @@ function Library({ status }: { status: AiStatus }) {
                 </div>
                 <p className="line-clamp-3 text-xs text-slate-600">{p.caption}</p>
                 <p className="text-[11px] text-slate-400">
-                  {p.status === "SCHEDULED" && p.scheduledAt ? `Posts ${dateIN(p.scheduledAt, true)}` : p.publishedAt ? `Posted ${dateIN(p.publishedAt, true)}` : `Saved ${dateIN(p.createdAt)}`}
+                  {p.status === "SCHEDULED" && p.scheduledAt ? tr("Posts {d}", { d: dateIN(p.scheduledAt, true) }) : p.publishedAt ? tr("Posted {d}", { d: dateIN(p.publishedAt, true) }) : tr("Saved {d}", { d: dateIN(p.createdAt) })}
                   {p.channels.length > 0 && ` · ${p.channels.map((c) => c.toLowerCase()).join(", ")}`}
                 </p>
                 {p.status === "FAILED" && p.results && (
@@ -285,19 +286,19 @@ function Library({ status }: { status: AiStatus }) {
                 )}
                 <div className="mt-auto flex gap-1.5">
                   <Button size="sm" className="flex-1" onClick={() => setPublishing(p)}>
-                    <Send className="size-3.5" /> Post
+                    <Send className="size-3.5" /> {tr("Post")}
                   </Button>
                   <button
                     onClick={() => {
                       navigator.clipboard.writeText(`${p.caption}\n\n${p.hashtags.join(" ")}`);
-                      toast("Caption copied");
+                      toast(tr("Caption copied"));
                     }}
                     className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                    title="Copy caption"
+                    title={tr("Copy caption")}
                   >
                     <Copy className="size-4" />
                   </button>
-                  <button onClick={() => confirm("Delete this post?") && remove.mutate(p.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-red-600" title="Delete">
+                  <button onClick={() => confirm(tr("Delete this post?")) && remove.mutate(p.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-red-600" title={tr("Delete")}>
                     <Trash2 className="size-4" />
                   </button>
                 </div>
@@ -320,7 +321,7 @@ function PublishModal({ post: p, status, onClose }: { post: SocialPost; status: 
     mutationFn: () => post<SocialPost>(`/ai/posts/${p.id}/publish`, { channels, scheduledAt: when ? new Date(when).toISOString() : null }),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["ai-posts"] });
-      toast(r.status === "SCHEDULED" ? "Post scheduled" : r.status === "PUBLISHED" ? (status.social.live ? "Posted ✅" : "Posted in test mode ✅") : "Some channels failed", r.status === "FAILED" ? "error" : "success");
+      toast(r.status === "SCHEDULED" ? tr("Post scheduled") : r.status === "PUBLISHED" ? (status.social.live ? tr("Posted ✅") : tr("Posted in test mode ✅")) : tr("Some channels failed"), r.status === "FAILED" ? "error" : "success");
       onClose();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -328,17 +329,17 @@ function PublishModal({ post: p, status, onClose }: { post: SocialPost; status: 
   const toggle = (c: string) => setChannels((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
 
   return (
-    <Modal open onClose={onClose} title="Post to social media">
+    <Modal open onClose={onClose} title={tr("Post to social media")}>
       <div className="space-y-4">
         {!status.social.live && (
           <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            Test mode: the post is saved as posted but not sent to Facebook/Instagram. Connect your Page in the AI Settings tab and set SOCIAL_PROVIDER=meta to go live.
+            {tr("Test mode: the post is saved as posted but not sent to Facebook/Instagram. Connect your Page in the AI Settings tab and set SOCIAL_PROVIDER=meta to go live.")}
           </p>
         )}
         <div className="grid grid-cols-2 gap-2">
           {(
             [
-              ["FACEBOOK", "Facebook Page", Facebook],
+              ["FACEBOOK", tr("Facebook Page"), Facebook],
               ["INSTAGRAM", "Instagram", Instagram],
             ] as const
           ).map(([c, label, Icon]) => (
@@ -351,17 +352,17 @@ function PublishModal({ post: p, status, onClose }: { post: SocialPost; status: 
             </button>
           ))}
         </div>
-        <Field label="Schedule (optional)" hint="Leave empty to post now">
+        <Field label={tr("Schedule (optional)")} hint={tr("Leave empty to post now")}>
           <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
         </Field>
         <Button className="w-full" onClick={() => publish.mutate()} loading={publish.isPending} disabled={!channels.length}>
           {when ? (
             <>
-              <CalendarClock className="size-4" /> Schedule post
+              <CalendarClock className="size-4" /> {tr("Schedule post")}
             </>
           ) : (
             <>
-              <Send className="size-4" /> Post now
+              <Send className="size-4" /> {tr("Post now")}
             </>
           )}
         </Button>

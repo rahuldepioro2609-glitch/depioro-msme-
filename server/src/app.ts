@@ -5,11 +5,12 @@ import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 import { config } from "./config.js";
-import { requireAuth, requireBusiness } from "./lib/auth.js";
+import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler, HttpError } from "./lib/http.js";
+import { adminRouter } from "./routes/admin.js";
 import { agentRouter } from "./routes/agent.js";
-import { aiRouter, UPLOAD_DIR } from "./routes/ai.js";
+import { aiRouter } from "./routes/ai.js";
 import { authRouter } from "./routes/auth.js";
 import { businessRouter } from "./routes/business.js";
 import { customersRouter } from "./routes/customers.js";
@@ -21,6 +22,7 @@ import { ordersRouter } from "./routes/orders.js";
 import { productsRouter } from "./routes/products.js";
 import { publicRouter } from "./routes/public.js";
 import { reportsRouter } from "./routes/reports.js";
+import { serveStoredImage, UPLOAD_DIR } from "./services/images.js";
 
 export function createApp() {
   const app = express();
@@ -52,7 +54,7 @@ export function createApp() {
   );
   app.use(express.json({ limit: "6mb" })); // poster images are uploaded as data URLs
   if (!config.isProd) app.use(morgan("dev"));
-  app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "7d", fallthrough: false }));
+  app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "7d" }), serveStoredImage);
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, name: "depioro-api" });
@@ -66,6 +68,8 @@ export function createApp() {
   app.use("/api/google", googlePublicRouter);
 
   app.use("/api/business", requireAuth, businessRouter);
+
+  app.use("/api/admin", requireAuth, requireAdmin, adminRouter);
 
   const authed = [requireAuth, requireBusiness];
   app.use("/api/customers", ...authed, customersRouter);

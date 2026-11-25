@@ -10,6 +10,7 @@ declare global {
   namespace Express {
     interface Request {
       userId?: string;
+      userPhone?: string;
       business?: Business;
     }
   }
@@ -34,7 +35,16 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   const user = await prisma.user.findUnique({ where: { id: sub }, include: { business: true } });
   if (!user) throw new HttpError(401, "Account not found");
   req.userId = user.id;
+  req.userPhone = user.phone;
   req.business = user.business ?? undefined;
+  next();
+}
+
+export const isAdminPhone = (phone?: string) => Boolean(phone && config.adminPhones.has(phone));
+
+/** Use after requireAuth. Checked on every request, so removing a number from ADMIN_PHONES locks it out at once. */
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  if (!isAdminPhone(req.userPhone)) throw new HttpError(403, "Only the Depioro team can open this page");
   next();
 }
 

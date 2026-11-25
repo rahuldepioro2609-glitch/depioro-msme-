@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, MessageSquareReply, Plus, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, MessageSquareReply, Plus, QrCode, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { ColumnChart } from "../../components/ColumnChart";
+import { ReviewQrPosterModal } from "../../components/ReviewQrPoster";
 import { api, del, post, put } from "../../lib/api";
 import { dateIN } from "../../lib/format";
+import { dateLocale, tr } from "../../lib/i18n";
 import type { ReviewItem } from "../../lib/types";
 
 interface ReviewsData {
@@ -16,10 +18,10 @@ interface ReviewsData {
 }
 
 const FILTERS = [
-  ["", "All"],
-  ["PENDING", "Needs reply"],
-  ["DRAFTED", "AI drafted"],
-  ["REPLIED", "Replied"],
+  ["", tr("All")],
+  ["PENDING", tr("Needs reply")],
+  ["DRAFTED", tr("AI drafted")],
+  ["REPLIED", tr("Replied")],
 ] as const;
 
 export function ReviewsTab() {
@@ -27,13 +29,14 @@ export function ReviewsTab() {
   const toast = useToast();
   const [filter, setFilter] = useState<"" | ReviewItem["replyStatus"]>("");
   const [adding, setAdding] = useState(false);
+  const [poster, setPoster] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ["ai-reviews", filter], queryFn: () => api<ReviewsData>(`/ai/reviews${filter ? `?status=${filter}` : ""}`) });
   const refresh = () => ["ai-reviews", "ai-overview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
 
   const sync = useMutation({
     mutationFn: () => post<{ added: number; updated: number }>("/ai/reviews/sync"),
     onSuccess: (r) => {
-      toast(r.added || r.updated ? `${r.added} new reviews, ${r.updated} updated from Google` : "No new reviews on Google");
+      toast(r.added || r.updated ? tr("{a} new reviews, {u} updated from Google", { a: r.added, u: r.updated }) : tr("No new reviews on Google"));
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -41,7 +44,7 @@ export function ReviewsTab() {
   const draftAll = useMutation({
     mutationFn: () => post<{ drafted: number }>("/ai/reviews/draft"),
     onSuccess: (r) => {
-      toast(r.drafted ? `AI wrote ${r.drafted} replies` : "No reviews waiting for a reply");
+      toast(r.drafted ? tr("AI wrote {n} replies", { n: r.drafted }) : tr("No reviews waiting for a reply"));
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -50,7 +53,7 @@ export function ReviewsTab() {
   const ask = useMutation({
     mutationFn: () => post<{ sent: number }>("/ai/reviews/request", { limit: 5 }),
     onSuccess: (r) => {
-      toast(`Review request sent to ${r.sent} customers on WhatsApp`);
+      toast(tr("Review request sent to {n} customers on WhatsApp", { n: r.sent }));
       qc.invalidateQueries({ queryKey: ["ai-growth"] });
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -62,27 +65,37 @@ export function ReviewsTab() {
   return (
     <div className="space-y-4">
       <ReviewsTrend onAsk={() => ask.mutate()} asking={ask.isPending} />
+      <button onClick={() => setPoster(true)} className="bg-night-gradient flex w-full items-center gap-3 rounded-2xl p-4 text-left text-white shadow-sm">
+        <span className="bg-brand-gradient flex size-11 shrink-0 items-center justify-center rounded-2xl text-ink-900">
+          <QrCode className="size-6" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold">{tr("Google review QR poster")}</span>
+          <span className="block text-xs text-white/70">{tr("Print karke counter par lagaiye, customers scan karke review denge")}</span>
+        </span>
+        <span aria-hidden>›</span>
+      </button>
       <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3">
           <div className="flex size-11 items-center justify-center rounded-2xl bg-red-50 text-red-600">
             <MessageSquareReply className="size-5" />
           </div>
           <div>
-            <p className="text-lg font-extrabold">{pending} replies pending</p>
+            <p className="text-lg font-extrabold">{tr("{n} replies pending", { n: pending })}</p>
             <p className="text-xs text-slate-500">
-              {total} reviews tracked · replying to every review helps your Google ranking
+              {tr("{n} reviews tracked · replying to every review helps your Google ranking", { n: total })}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <Button size="sm" onClick={() => draftAll.mutate()} loading={draftAll.isPending} disabled={!data?.counts.PENDING}>
-            <Sparkles className="size-3.5" /> Reply all with AI
+            <Sparkles className="size-3.5" /> {tr("Reply all with AI")}
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => sync.mutate()} loading={sync.isPending} title={data?.canSync ? "Fetch latest reviews from Google" : "Needs Google live data"}>
-            <RefreshCw className="size-3.5" /> Sync Google
+          <Button size="sm" variant="secondary" onClick={() => sync.mutate()} loading={sync.isPending} title={data?.canSync ? tr("Fetch latest reviews from Google") : tr("Needs Google live data")}>
+            <RefreshCw className="size-3.5" /> {tr("Sync Google")}
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setAdding(true)}>
-            <Plus className="size-3.5" /> Add review
+            <Plus className="size-3.5" /> {tr("Add review")}
           </Button>
         </div>
       </Card>
@@ -102,9 +115,9 @@ export function ReviewsTab() {
         <Card>
           <EmptyState
             icon={<MessageSquareReply className="size-6" />}
-            title="No reviews here"
-            text={data.canSync ? "Tap 'Sync Google' to bring in your latest Google reviews." : "Add a review from Google Maps, and AI will write a polite reply for it."}
-            action={<Button onClick={() => setAdding(true)}>Add review</Button>}
+            title={tr("No reviews here")}
+            text={data.canSync ? tr("Tap 'Sync Google' to bring in your latest Google reviews.") : tr("Add a review from Google Maps, and AI will write a polite reply for it.")}
+            action={<Button onClick={() => setAdding(true)}>{tr("Add review")}</Button>}
           />
         </Card>
       ) : (
@@ -115,6 +128,7 @@ export function ReviewsTab() {
           ))}
         </div>
       )}
+      {poster && <ReviewQrPosterModal onClose={() => setPoster(false)} />}
       {adding && <AddReviewModal onClose={() => setAdding(false)} onSaved={refresh} />}
     </div>
   );
@@ -137,7 +151,7 @@ function ReviewCard({ review: r, mapsUrl, live, onChange }: { review: ReviewItem
   const publish = useMutation({
     mutationFn: () => post(`/ai/reviews/${r.id}/post-reply`, { reply }),
     onSuccess: () => {
-      toast("Reply posted on Google ✅");
+      toast(tr("Reply posted on Google ✅"));
       onChange();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -145,7 +159,7 @@ function ReviewCard({ review: r, mapsUrl, live, onChange }: { review: ReviewItem
 
   const copyAndOpen = () => {
     navigator.clipboard.writeText(reply);
-    toast("Reply copied. Paste it under the review on Google Maps.");
+    toast(tr("Reply copied. Paste it under the review on Google Maps."));
     const url = r.reviewUrl ?? mapsUrl;
     if (url) window.open(url, "_blank", "noreferrer");
   };
@@ -162,44 +176,44 @@ function ReviewCard({ review: r, mapsUrl, live, onChange }: { review: ReviewItem
               <span className="text-slate-300">{"★".repeat(5 - r.rating)}</span>
             </span>
             <span className="text-xs text-slate-400">
-              {r.reviewedAt ? dateIN(r.reviewedAt) : dateIN(r.createdAt)} · {r.source === "GOOGLE" ? "Google" : "added by you"}
+              {r.reviewedAt ? dateIN(r.reviewedAt) : dateIN(r.createdAt)} · {r.source === "GOOGLE" ? "Google" : tr("added by you")}
             </span>
           </div>
           {r.text && <p className="mt-2 text-sm text-slate-700">{r.text}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {r.replyStatus === "REPLIED" ? <Badge color="green">Replied</Badge> : r.replyStatus === "DRAFTED" ? <Badge color="brand">AI draft</Badge> : <Badge color="red">Needs reply</Badge>}
-          <button onClick={() => confirm("Remove this review from Depioro?") && remove.mutate()} className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-100 hover:text-red-600" title="Remove">
+          {r.replyStatus === "REPLIED" ? <Badge color="green">{tr("Replied")}</Badge> : r.replyStatus === "DRAFTED" ? <Badge color="brand">{tr("AI draft")}</Badge> : <Badge color="red">{tr("Needs reply")}</Badge>}
+          <button onClick={() => confirm(tr("Remove this review from Depioro?")) && remove.mutate()} className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-100 hover:text-red-600" title={tr("Remove")}>
             <Trash2 className="size-4" />
           </button>
         </div>
       </div>
 
       <div className="mt-3 rounded-xl bg-slate-50 p-3">
-        <p className="mb-1.5 text-xs font-semibold text-slate-500">Your reply</p>
-        <Textarea id={`reply-${r.id}`} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Tap 'Reply with AI' or write your own reply" className="min-h-16 bg-white text-sm" />
+        <p className="mb-1.5 text-xs font-semibold text-slate-500">{tr("Your reply")}</p>
+        <Textarea id={`reply-${r.id}`} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={tr("Tap 'Reply with AI' or write your own reply")} className="min-h-16 bg-white text-sm" />
         <div className="mt-2 flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => draft.mutate()} loading={draft.isPending}>
-            <Sparkles className="size-3.5" /> {reply ? "Rewrite with AI" : "Reply with AI"}
+            <Sparkles className="size-3.5" /> {reply ? tr("Rewrite with AI") : tr("Reply with AI")}
           </Button>
           {reply && live && (r.replyStatus !== "REPLIED" || reply !== (r.reply ?? "")) && (
             <Button size="sm" onClick={() => publish.mutate()} loading={publish.isPending}>
-              <Send className="size-3.5" /> {r.replyStatus === "REPLIED" ? "Update reply on Google" : "Post to Google"}
+              <Send className="size-3.5" /> {r.replyStatus === "REPLIED" ? tr("Update reply on Google") : tr("Post to Google")}
             </Button>
           )}
           {reply && !live && (
             <>
               <Button size="sm" variant="secondary" onClick={copyAndOpen}>
-                <Copy className="size-3.5" /> Copy & open Google <ExternalLink className="size-3" />
+                <Copy className="size-3.5" /> {tr("Copy & open Google")} <ExternalLink className="size-3" />
               </Button>
               {r.replyStatus !== "REPLIED" ? (
                 <Button size="sm" onClick={() => save.mutate({ reply, replyStatus: "REPLIED" })} loading={save.isPending}>
-                  <Check className="size-3.5" /> Mark as replied
+                  <Check className="size-3.5" /> {tr("Mark as replied")}
                 </Button>
               ) : (
                 reply !== (r.reply ?? "") && (
                   <Button size="sm" onClick={() => save.mutate({ reply })} loading={save.isPending}>
-                    Save reply
+                    {tr("Save reply")}
                   </Button>
                 )
               )}
@@ -217,14 +231,14 @@ function AddReviewModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
   const save = useMutation({
     mutationFn: () => post("/ai/reviews", f),
     onSuccess: () => {
-      toast("Review added");
+      toast(tr("Review added"));
       onSaved();
       onClose();
     },
     onError: (e) => toast(errorText(e), "error"),
   });
   return (
-    <Modal open onClose={onClose} title="Add a Google review">
+    <Modal open onClose={onClose} title={tr("Add a Google review")}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -232,11 +246,11 @@ function AddReviewModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
         }}
         className="space-y-4"
       >
-        <Field label="Customer name (as on Google)">
+        <Field label={tr("Customer name (as on Google)")}>
           <Input required autoFocus value={f.author} onChange={(e) => setF({ ...f, author: e.target.value })} />
         </Field>
-        <Field label="Stars">
-          <div className="flex gap-1" role="radiogroup" aria-label="Stars">
+        <Field label={tr("Stars")}>
+          <div className="flex gap-1" role="radiogroup" aria-label={tr("Stars")}>
             {[1, 2, 3, 4, 5].map((n) => (
               <button type="button" key={n} role="radio" aria-checked={f.rating === n} onClick={() => setF({ ...f, rating: n })} className={cx("text-3xl", n <= f.rating ? "text-amber-400" : "text-slate-300")}>
                 ★
@@ -244,11 +258,11 @@ function AddReviewModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
             ))}
           </div>
         </Field>
-        <Field label="Review text">
+        <Field label={tr("Review text")}>
           <Textarea value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} />
         </Field>
         <Button type="submit" className="w-full" loading={save.isPending}>
-          Add review
+          {tr("Add review")}
         </Button>
       </form>
     </Modal>
@@ -270,29 +284,29 @@ function ReviewsTrend({ onAsk, asking }: { onAsk: () => void; asking: boolean })
     <Card className="p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-bold">Reviews trend</h2>
-          <p className="text-xs text-slate-500">New reviews per week · {total} this month</p>
+          <h2 className="text-lg font-bold">{tr("Reviews trend")}</h2>
+          <p className="text-xs text-slate-500">{tr("New reviews per week · {n} this month", { n: total })}</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => shift(-1)} className="rounded-full border border-slate-200 px-2 py-1 text-sm hover:bg-slate-50" aria-label="Previous month">
+          <button onClick={() => shift(-1)} className="rounded-full border border-slate-200 px-2 py-1 text-sm hover:bg-slate-50" aria-label={tr("Previous month")}>
             ‹
           </button>
-          <span className="text-sm font-semibold">{new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" })}</span>
-          <button onClick={() => shift(1)} className="rounded-full border border-slate-200 px-2 py-1 text-sm hover:bg-slate-50" aria-label="Next month">
+          <span className="text-sm font-semibold">{new Date(`${month}-01T00:00:00Z`).toLocaleDateString(dateLocale, { month: "short", year: "numeric", timeZone: "UTC" })}</span>
+          <button onClick={() => shift(1)} className="rounded-full border border-slate-200 px-2 py-1 text-sm hover:bg-slate-50" aria-label={tr("Next month")}>
             ›
           </button>
-          <Button size="sm" variant="whatsapp" onClick={onAsk} loading={asking} title="WhatsApp 5 recent customers a link to review you on Google">
-            Ask for reviews
+          <Button size="sm" variant="whatsapp" onClick={onAsk} loading={asking} title={tr("WhatsApp 5 recent customers a link to review you on Google")}>
+            {tr("Ask for reviews")}
           </Button>
         </div>
       </div>
       {data && (
         <ColumnChart
-          ariaLabel="New Google reviews per week"
+          ariaLabel={tr("New Google reviews per week")}
           height={130}
           data={data.weeks.map((w) => ({ label: w.label, tooltip: `${w.label}${w.avgRating ? ` · avg ${w.avgRating}★` : ""}`, value: w.count }))}
-          format={(v) => `${v} review${v === 1 ? "" : "s"}`}
-          emptyText="No reviews this month yet. Ask happy customers for one!"
+          format={(v) => tr(v === 1 ? "{n} review" : "{n} reviews", { n: v })}
+          emptyText={tr("No reviews this month yet. Ask happy customers for one!")}
         />
       )}
     </Card>

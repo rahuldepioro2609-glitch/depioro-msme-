@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { aiHref, type AiTab } from "../lib/features";
 import type { GrowthActionT } from "../lib/types";
+import { tr } from "../lib/i18n";
 import { Button, Modal, cx } from "./ui";
 
 export function useGrowth() {
@@ -22,8 +23,8 @@ export function GrowthActionsModal({ open, onClose }: { open: boolean; onClose: 
     navigate(tab === "campaign" ? "/marketing" : aiHref(tab as AiTab));
   };
   return (
-    <Modal open={open} onClose={onClose} title={`This week: ${data.done}/${total} done`}>
-      <div className="mb-4 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={data.done} aria-valuemax={total} aria-label="Weekly growth actions">
+    <Modal open={open} onClose={onClose} title={tr("This week: {a}/{b} done", { a: data.done, b: total })}>
+      <div className="mb-4 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={data.done} aria-valuemax={total} aria-label={tr("Weekly growth actions")}>
         <div className="bg-brand-gradient h-full rounded-full" style={{ width: `${(data.done / total) * 100}%` }} />
       </div>
       <ul className="space-y-2">
@@ -33,10 +34,10 @@ export function GrowthActionsModal({ open, onClose }: { open: boolean; onClose: 
               onClick={() => go(a.tab)}
               className={cx("flex w-full items-start gap-3 rounded-xl border p-3 text-left transition", a.done ? "border-emerald-100 bg-emerald-50/50" : "border-slate-200 hover:border-brand-200 hover:bg-brand-50/40")}
             >
-              {a.done ? <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-label="Done" /> : <Circle className="mt-0.5 size-5 shrink-0 text-slate-300" aria-label="To do" />}
+              {a.done ? <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-label={tr("Done")} /> : <Circle className="mt-0.5 size-5 shrink-0 text-slate-300" aria-label={tr("To do")} />}
               <span className="min-w-0 flex-1">
-                <span className={cx("block text-sm font-semibold", a.done && "text-slate-500 line-through")}>{a.title}</span>
-                <span className="block text-xs text-slate-500">{a.why}</span>
+                <span className={cx("block text-sm font-semibold", a.done && "text-slate-500 line-through")}>{tr(a.title)}</span>
+                <span className="block text-xs text-slate-500">{tr(a.why)}</span>
               </span>
               <span className="shrink-0 text-xs font-semibold text-slate-500">
                 {a.progress}/{a.target}
@@ -45,7 +46,7 @@ export function GrowthActionsModal({ open, onClose }: { open: boolean; onClose: 
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-center text-xs text-slate-400">Goals reset every Monday</p>
+      <p className="mt-3 text-center text-xs text-slate-400">{tr("Goals reset every Monday")}</p>
     </Modal>
   );
 }
@@ -64,27 +65,27 @@ export function GrowthActionsBar() {
         <button
           onClick={() => setOpen(true)}
           className="bg-night-gradient pointer-events-auto flex min-w-0 max-w-md flex-1 items-center gap-2 rounded-full py-2 pl-2 pr-3 text-left text-white shadow-xl ring-1 ring-white/10 transition hover:scale-[1.01] min-[360px]:gap-3 min-[360px]:pr-4"
-          aria-label={`Growth actions: ${data.done} of ${total} done this week`}
+          aria-label={tr("Growth actions: {a} of {b} done this week", { a: data.done, b: total })}
         >
           <span className="bg-brand-gradient flex size-9 shrink-0 items-center justify-center rounded-full text-ink-900 min-[360px]:size-10">
             <Zap className="size-5" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline gap-1 whitespace-nowrap text-sm font-bold">
-              <span className="truncate">Growth action</span>
+              <span className="truncate">{tr("Growth action")}</span>
               <span className="shrink-0 text-teal-accent">
                 {data.done}/{total}
               </span>
             </span>
-            <span className="block truncate text-[11px] text-white/65">{next ? `Next: ${next.title}` : "All done this week 🎉"}</span>
+            <span className="block truncate text-[11px] text-white/65">{next ? tr("Next: {t}", { t: tr(next.title) }) : tr("All done this week 🎉")}</span>
           </span>
           <ChevronRight className="hidden size-4 shrink-0 text-white/60 min-[360px]:block" />
         </button>
         <button
           onClick={() => setAsking(true)}
           className="bg-brand-gradient pointer-events-auto flex size-12 shrink-0 items-center justify-center rounded-full text-ink-900 shadow-xl ring-4 ring-white transition hover:scale-105 min-[360px]:size-14"
-          aria-label="Ask Depioro AI by voice"
-          title="Ask Depioro AI by voice"
+          aria-label={tr("Ask Depioro AI by voice")}
+          title={tr("Ask Depioro AI by voice")}
         >
           <Mic className="size-6" />
         </button>
@@ -145,7 +146,7 @@ function VoiceAsk({ onClose }: { onClose: () => void }) {
       finalText = parts.map((p) => p[0].transcript).join(" ");
       setText(finalText);
     };
-    r.onerror = (e) => setError(e.error === "not-allowed" ? "Microphone permission is blocked. Allow it in the browser, or type your question." : "Couldn't hear that. Try again or type.");
+    r.onerror = (e) => setError(e.error === "not-allowed" ? tr("Microphone permission is blocked. Allow it in the browser, or type your question.") : tr("Couldn't hear that. Try again or type."));
     r.onend = () => {
       setListening(false);
       if (finalText.trim()) ask(finalText);
@@ -162,19 +163,19 @@ function VoiceAsk({ onClose }: { onClose: () => void }) {
   }, []);
 
   return (
-    <Modal open onClose={onClose} title="Ask Depioro AI">
+    <Modal open onClose={onClose} title={tr("Ask Depioro AI")}>
       <div className="flex flex-col items-center gap-3 py-2 text-center">
         <button
           onClick={() => (listening ? rec.current?.stop() : listen())}
           disabled={!supported}
           className={cx("flex size-20 items-center justify-center rounded-full text-white transition", listening ? "mic-pulse bg-red-500" : "bg-brand-gradient text-ink-900", !supported && "opacity-40")}
-          aria-label={listening ? "Stop listening" : "Start listening"}
+          aria-label={listening ? tr("Stop listening") : tr("Start listening")}
         >
           <Mic className="size-8" />
         </button>
-        <p className="text-sm font-semibold">{!supported ? "Voice isn't supported in this browser. Type your question below." : listening ? "Listening… bolo (Hindi ya English)" : "Tap the mic and speak"}</p>
+        <p className="text-sm font-semibold">{!supported ? tr("Voice isn't supported in this browser. Type your question below.") : listening ? tr("Listening… bolo (Hindi ya English)") : tr("Tap the mic and speak")}</p>
         {error && <p className="text-xs text-red-600">{error}</p>}
-        <p className="text-xs text-slate-500">Example: “Is hafte Google par zyada customers kaise laaun?”</p>
+        <p className="text-xs text-slate-500">{tr("Example: “Is hafte Google par zyada customers kaise laaun?”")}</p>
       </div>
       <form
         className="mt-3 flex gap-2"
@@ -186,11 +187,11 @@ function VoiceAsk({ onClose }: { onClose: () => void }) {
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Ya yahan likho…"
+          placeholder={tr("Ya yahan likho…")}
           className="min-w-0 flex-1 rounded-full border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
         />
         <Button type="submit" disabled={!text.trim()}>
-          <Send className="size-4" /> Ask
+          <Send className="size-4" /> {tr("Ask")}
         </Button>
       </form>
     </Modal>

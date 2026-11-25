@@ -1,3 +1,5 @@
+import { dateLocale } from "./i18n";
+
 /** ₹1,23,456.50 from paise. */
 export function rupees(paise: number, opts: { decimals?: boolean } = {}): string {
   const value = paise / 100;
@@ -21,7 +23,7 @@ export const toRupeeInput = (paise: number | null | undefined) => (paise == null
 
 export function dateIN(d: string | Date, withTime = false): string {
   const date = typeof d === "string" ? new Date(d) : d;
-  return date.toLocaleString("en-IN", {
+  return date.toLocaleString(dateLocale, {
     day: "2-digit",
     month: "short",
     year: "numeric",
