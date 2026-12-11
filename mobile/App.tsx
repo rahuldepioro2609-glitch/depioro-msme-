@@ -4,7 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthProvider, NavProvider, useAuth, useNav, type Route, type Tab } from "./src/context";
 import { AiChatScreen, AiPostsScreen } from "./src/screens/Ai";
 import { CustomersScreen } from "./src/screens/Customers";
-import { MarketingHome, PostsSection, ReviewsScreen } from "./src/screens/Marketing";
+import { CompetitorsScreen, GoogleAuditScreen, KeywordsScreen, MarketingHome, PostsSection, ReviewsScreen } from "./src/screens/Marketing";
 import { LoginScreen, OnboardingScreen } from "./src/screens/Auth";
 import { BillScreen, BillsScreen, NewBillScreen } from "./src/screens/Bills";
 import { CustomerScreen, KhataScreen } from "./src/screens/Khata";
@@ -34,6 +34,9 @@ const TITLES: Record<Route["name"], string> = {
   bills: "Bills",
   billing: "Billing & Credits",
   support: "Help & Support",
+  googleAudit: "Google Score Audit",
+  keywords: "SEO Keywords",
+  competitors: "Competitor Analysis",
   aiPosts: "AI posts",
 };
 
@@ -65,6 +68,12 @@ function renderRoute(r: Route) {
       return <BillingScreen />;
     case "support":
       return <SupportScreen />;
+    case "googleAudit":
+      return <GoogleAuditScreen />;
+    case "keywords":
+      return <KeywordsScreen />;
+    case "competitors":
+      return <CompetitorsScreen />;
     case "aiPosts":
       return <AiPostsScreen occasion={r.occasion} />;
   }

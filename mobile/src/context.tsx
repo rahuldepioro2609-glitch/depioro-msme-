@@ -108,6 +108,9 @@ export type Route =
   | { name: "bills" }
   | { name: "billing" }
   | { name: "support" }
+  | { name: "googleAudit" }
+  | { name: "keywords" }
+  | { name: "competitors" }
   | { name: "aiPosts"; occasion?: string };
 
 interface NavState {

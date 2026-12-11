@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Share, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
 import { api, post, useApi } from "../api";
 import { useAuth, useNav } from "../context";
-import { initials, prettyPhone } from "../format";
-import { Badge, Button, C, Card, EmptyState, ErrorBox, Loading, T, s, useToast } from "../ui";
+import { initials, prettyPhone, timeAgo } from "../format";
+import { Badge, Button, C, Card, EmptyState, ErrorBox, Input, Loading, T, s, useToast } from "../ui";
 import { AiPostsScreen } from "./Ai";
 
 type Section = "home" | "reviews" | "posts" | "chat";
@@ -29,6 +29,9 @@ interface AgentState {
 interface Overview {
   google: { score: number; label: string; change: number | null } | null;
   reviews: { total: number; pending: number; avgRating: number | null };
+  keywords?: { total: number; top3: number; checked: number };
+  competitors?: { count: number; ratingRank: number | null; sample: boolean } | null;
+  postsLast30Days?: number;
 }
 
 // same four zones as the web meter; the zone name is always written next to the colour
@@ -205,7 +208,7 @@ export function MarketingHome() {
 
         <Card style={{ alignItems: "center" }}>
           <T muted bold>
-            Marketing score
+            Google Marketing Score
           </T>
           <Text style={{ fontSize: 52, fontWeight: "900", color: C.text, marginTop: 4 }}>
             {g ? g.score : "–"}
@@ -215,17 +218,54 @@ export function MarketingHome() {
             <Text style={{ backgroundColor: zone.soft, color: zone.ink, fontWeight: "800", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 4, overflow: "hidden" }}>{zone.label}</Text>
           ) : (
             <T muted size={12}>
-              Not checked yet · run your first audit on the web app
+              Tap below to run your free Google visibility audit
             </T>
           )}
           <ScoreMeter score={g?.score ?? 0} empty={!g} />
-          {!business?.gbpConnected && (
-            <View style={[s.between, { alignSelf: "stretch", backgroundColor: "#fef2f2", borderRadius: 14, padding: 12, marginTop: 12 }]}>
-              <Text style={{ color: "#b91c1c", fontWeight: "700" }}>⚠ Google not connected</Text>
-              <Text style={{ color: C.text, fontWeight: "800", fontSize: 12 }}>Connect in web app ›</Text>
-            </View>
-          )}
+          <Button
+            small
+            title={g ? "Re-check Google Score" : "✨ Run Free Google Audit"}
+            onPress={() => nav.push({ name: "googleAudit" })}
+            style={{ marginTop: 14, alignSelf: "stretch" }}
+          />
         </Card>
+
+        {/* Dhanda-style Local Growth Radar */}
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Pressable onPress={() => nav.push({ name: "keywords" })} style={{ flex: 1 }}>
+            <Card style={{ padding: 12, alignItems: "center", gap: 4 }}>
+              <Text style={{ fontSize: 20 }}>🗝️</Text>
+              <T bold size={16}>
+                {overview.data.keywords ? `${overview.data.keywords.top3}/${overview.data.keywords.total}` : "0"}
+              </T>
+              <T muted size={11} style={{ textAlign: "center" }}>
+                Top 3 Keywords
+              </T>
+            </Card>
+          </Pressable>
+          <Pressable onPress={() => nav.push({ name: "competitors" })} style={{ flex: 1 }}>
+            <Card style={{ padding: 12, alignItems: "center", gap: 4 }}>
+              <Text style={{ fontSize: 20 }}>🏆</Text>
+              <T bold size={16}>
+                {overview.data.competitors?.ratingRank ? `#${overview.data.competitors.ratingRank}` : "Check"}
+              </T>
+              <T muted size={11} style={{ textAlign: "center" }}>
+                Local Rank
+              </T>
+            </Card>
+          </Pressable>
+          <Pressable onPress={() => onGo("posts")} style={{ flex: 1 }}>
+            <Card style={{ padding: 12, alignItems: "center", gap: 4 }}>
+              <Text style={{ fontSize: 20 }}>📱</Text>
+              <T bold size={16}>
+                {overview.data.postsLast30Days ?? 0}
+              </T>
+              <T muted size={11} style={{ textAlign: "center" }}>
+                Posts (30d)
+              </T>
+            </Card>
+          </Pressable>
+        </View>
 
         {growth.data && (
           <Pressable onPress={() => setShowGoals(!showGoals)} style={{ backgroundColor: C.ink, borderRadius: 18, padding: 14 }}>
@@ -467,6 +507,318 @@ export function PostsSection() {
         </View>
       )}
       <AiPostsScreen />
+    </ScrollView>
+  );
+}
+
+// ---------------------------------------------------------------- Dhanda-style Growth Screens
+
+interface AuditItem {
+  id: string;
+  score: number;
+  createdAt: string;
+  breakdown: { label: string; score: number; max: number; tip?: string }[];
+  actions: { summary?: string; steps?: string[] } | string[];
+}
+interface GoogleState {
+  latest: AuditItem | null;
+  placesEnabled: boolean;
+  placeId: string | null;
+}
+
+export function GoogleAuditScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const { business } = useAuth();
+  const { data, loading, error, reload } = useApi<GoogleState>("/ai/google", nav.version);
+  const [query, setQuery] = useState(`${business?.name ?? ""} ${business?.city ?? ""}`.trim());
+  const [places, setPlaces] = useState<{ placeId: string; name: string; address: string }[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [manual, setManual] = useState({
+    rating: "4.2",
+    reviewCount: "18",
+    photoCount: "8",
+    hasHours: true,
+    hasPhone: true,
+    hasWebsite: Boolean(business?.storeSlug),
+    hasDescription: true,
+  });
+
+  async function search() {
+    if (query.trim().length < 3) return;
+    setSearching(true);
+    try {
+      setPlaces(await post<{ placeId: string; name: string; address: string }[]>("/ai/google/search", { query: query.trim() }));
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function runAudit(placeId?: string) {
+    setRunning(true);
+    try {
+      await post("/ai/google/audit", placeId ? { placeId } : {
+        manual: {
+          name: business?.name ?? "My Business",
+          rating: Number(manual.rating) || 4.0,
+          reviewCount: Number(manual.reviewCount) || 0,
+          photoCount: Number(manual.photoCount) || 0,
+          hasHours: manual.hasHours,
+          hasPhone: manual.hasPhone,
+          hasWebsite: manual.hasWebsite,
+          hasDescription: manual.hasDescription,
+          latestReviewDays: 14,
+        },
+      });
+      toast("Google Score Audit complete ✅");
+      setPlaces([]);
+      reload();
+      nav.refresh();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+
+  const latest = data.latest;
+  const zone = zoneOf(latest?.score ?? 0);
+  const actionSteps = Array.isArray(latest?.actions) ? latest.actions : latest?.actions?.steps ?? [];
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+      {latest && (
+        <Card style={{ alignItems: "center" }}>
+          <T muted bold>Latest Google Score</T>
+          <Text style={{ fontSize: 48, fontWeight: "900", color: C.text, marginTop: 4 }}>{latest.score}%</Text>
+          <Badge text={zone.label} color={zone.ink} bg={zone.soft} />
+          <ScoreMeter score={latest.score} empty={false} />
+          <T muted size={11} style={{ marginTop: 8 }}>Checked {timeAgo(latest.createdAt)}</T>
+        </Card>
+      )}
+
+      <Card style={{ gap: 10 }}>
+        <T bold size={16}>Run Google Audit</T>
+        {data.placesEnabled ? (
+          <>
+            <T muted size={12}>Search your shop on Google Maps to pull live score & reviews:</T>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TextInput value={query} onChangeText={setQuery} placeholder="Shop name + city" placeholderTextColor={C.faint} style={[s.input, { flex: 1 }]} />
+              <Button small title="Search" onPress={search} loading={searching} />
+            </View>
+            {places.map((p) => (
+              <Pressable key={p.placeId} onPress={() => runAudit(p.placeId)} style={{ borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 12 }}>
+                <T bold>{p.name}</T>
+                <T muted size={12}>{p.address}</T>
+              </Pressable>
+            ))}
+            {data.placeId && <Button title="Re-audit linked Google profile" onPress={() => runAudit(data.placeId!)} loading={running} />}
+          </>
+        ) : (
+          <>
+            <T muted size={12}>Enter your current Google profile stats for an instant AI audit:</T>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <View style={{ flex: 1 }}><Input label="Rating (1-5)" keyboardType="decimal-pad" value={manual.rating} onChangeText={(rating) => setManual({ ...manual, rating })} /></View>
+              <View style={{ flex: 1 }}><Input label="Reviews" keyboardType="number-pad" value={manual.reviewCount} onChangeText={(reviewCount) => setManual({ ...manual, reviewCount })} /></View>
+              <View style={{ flex: 1 }}><Input label="Photos" keyboardType="number-pad" value={manual.photoCount} onChangeText={(photoCount) => setManual({ ...manual, photoCount })} /></View>
+            </View>
+            {(
+              [
+                ["hasHours", "Opening hours added"],
+                ["hasPhone", "Phone number added"],
+                ["hasWebsite", "Website / store link added"],
+                ["hasDescription", "Business description added"],
+              ] as const
+            ).map(([key, label]) => (
+              <View key={key} style={[s.between, { paddingVertical: 4 }]}>
+                <T size={13}>{label}</T>
+                <Switch value={manual[key]} onValueChange={(v) => setManual({ ...manual, [key]: v })} trackColor={{ true: C.brand, false: "#cbd5e1" }} thumbColor="#fff" />
+              </View>
+            ))}
+            <Button title="✨ Calculate Google Score" onPress={() => runAudit()} loading={running} style={{ marginTop: 6 }} />
+          </>
+        )}
+      </Card>
+
+      {latest && (
+        <Card style={{ gap: 10 }}>
+          <T bold size={16}>Score Breakdown & AI Action Plan</T>
+          {latest.breakdown.map((b, i) => (
+            <View key={i} style={[s.between, { paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9" }]}>
+              <View style={{ flex: 1 }}>
+                <T bold size={13}>{b.label}</T>
+                {!!b.tip && <T muted size={11}>{b.tip}</T>}
+              </View>
+              <Badge text={`${b.score}/${b.max}`} color={b.score >= b.max ? C.got : C.amber} bg={b.score >= b.max ? "#ecfdf5" : C.amberSoft} />
+            </View>
+          ))}
+          {actionSteps.length > 0 && (
+            <View style={{ backgroundColor: C.brandSoft, borderRadius: 12, padding: 12, gap: 6, marginTop: 4 }}>
+              <T bold size={13} style={{ color: C.brandDark }}>Recommended Next Steps</T>
+              {actionSteps.map((step, i) => (
+                <T key={i} size={12}>• {typeof step === "string" ? step : JSON.stringify(step)}</T>
+              ))}
+            </View>
+          )}
+        </Card>
+      )}
+    </ScrollView>
+  );
+}
+
+interface KeywordItem {
+  id: string;
+  keyword: string;
+  popularity: string;
+  rank: number | null;
+  checkedAt: string | null;
+}
+
+export function KeywordsScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const { data, loading, error, reload } = useApi<{ keywords: KeywordItem[]; placesEnabled: boolean }>("/ai/keywords", nav.version);
+  const [kw, setKw] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function act(key: string, fn: () => Promise<unknown>, msg: string) {
+    setBusy(key);
+    try {
+      await fn();
+      toast(msg);
+      reload();
+      nav.refresh();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button small title="✨ AI Suggest Keywords" onPress={() => act("suggest", () => post("/ai/keywords/suggest"), "AI keywords added ✅")} loading={busy === "suggest"} style={{ flex: 1 }} />
+        <Button small variant="secondary" title="Check Ranks" onPress={() => act("check", () => post("/ai/keywords/check"), "Keyword ranks updated ✅")} loading={busy === "check"} style={{ flex: 1 }} />
+      </View>
+
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <TextInput value={kw} onChangeText={setKw} placeholder="Add keyword, e.g. best salon indore" placeholderTextColor={C.faint} style={[s.input, { flex: 1 }]} />
+        <Button small title="Add" disabled={kw.trim().length < 3} loading={busy === "add"} onPress={() => act("add", async () => { await post("/ai/keywords", { keyword: kw.trim() }); setKw(""); }, "Keyword added")} />
+      </View>
+
+      {data.keywords.length === 0 ? (
+        <EmptyState icon="🗝️" title="No keywords tracked yet" subtitle="Tap 'AI Suggest Keywords' to find high-intent local search terms customers use on Google." />
+      ) : (
+        <Card style={{ paddingVertical: 4 }}>
+          {data.keywords.map((k, i) => (
+            <View key={k.id} style={[s.between, { paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9", gap: 10 }]}>
+              <View style={{ flex: 1 }}>
+                <T bold>{k.keyword}</T>
+                <T muted size={11}>{k.popularity} search demand {k.checkedAt ? `· checked ${timeAgo(k.checkedAt)}` : ""}</T>
+              </View>
+              <Badge
+                text={k.rank ? `Rank #${k.rank}` : "Not ranked"}
+                color={k.rank && k.rank <= 3 ? C.got : k.rank ? C.brandDark : C.muted}
+                bg={k.rank && k.rank <= 3 ? "#ecfdf5" : k.rank ? C.brandSoft : "#f1f5f9"}
+              />
+            </View>
+          ))}
+        </Card>
+      )}
+    </ScrollView>
+  );
+}
+
+interface CompetitorSnapshot {
+  query: string;
+  you: { name: string; rating: number | null; reviewCount: number; photoCount: number };
+  rows: { name: string; rating: number | null; reviewCount: number; address?: string }[];
+  insights: { summary?: string; actions?: string[] } | string[] | null;
+  createdAt: string;
+}
+
+export function CompetitorsScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const { data, loading, error, reload } = useApi<{ snapshot: CompetitorSnapshot | null; defaultQuery: string }>("/ai/competitors", nav.version);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function analyze() {
+    setBusy(true);
+    try {
+      await post("/ai/competitors/analyze", { query: (query || data?.defaultQuery || "").trim() || undefined });
+      toast("Competitor analysis updated ✅");
+      reload();
+      nav.refresh();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+
+  const snap = data.snapshot;
+  const insightList = Array.isArray(snap?.insights) ? snap.insights : snap?.insights?.actions ?? [];
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+      <Card style={{ gap: 10 }}>
+        <T bold size={15}>Analyze Nearby Competitors</T>
+        <TextInput value={query || data.defaultQuery} onChangeText={setQuery} placeholder="Category + city" placeholderTextColor={C.faint} style={s.input} />
+        <Button title="🏆 Run Competitor Analysis" onPress={analyze} loading={busy} />
+      </Card>
+
+      {!snap ? (
+        <EmptyState icon="🏆" title="No competitor report yet" subtitle="See how your rating and review count compare to top businesses near you." />
+      ) : (
+        <>
+          <Card style={{ backgroundColor: C.ink, borderColor: C.ink, gap: 4 }}>
+            <Text style={{ color: C.teal, fontSize: 11, fontWeight: "800" }}>YOUR BUSINESS</Text>
+            <Text style={{ color: "#fff", fontSize: 17, fontWeight: "800" }}>{snap.you.name}</Text>
+            <Text style={{ color: "#ffffffcc", fontSize: 13 }}>
+              ★ {snap.you.rating ?? "–"} · {snap.you.reviewCount} reviews · {snap.you.photoCount} photos
+            </Text>
+          </Card>
+
+          <Card style={{ paddingVertical: 4 }}>
+            {snap.rows.map((r, i) => (
+              <View key={i} style={[s.between, { paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9", gap: 10 }]}>
+                <View style={{ flex: 1 }}>
+                  <T bold>{r.name}</T>
+                  {!!r.address && <T muted size={11}>{r.address}</T>}
+                </View>
+                <View style={{ alignItems: "flex-end" }}>
+                  <T bold style={{ color: "#d97706" }}>★ {r.rating ?? "–"}</T>
+                  <T muted size={11}>{r.reviewCount} reviews</T>
+                </View>
+              </View>
+            ))}
+          </Card>
+
+          {insightList.length > 0 && (
+            <Card style={{ backgroundColor: C.brandSoft, borderColor: "#d8ccff", gap: 6 }}>
+              <T bold size={14} style={{ color: C.brandDark }}>✨ AI Strategy to Beat Competitors</T>
+              {insightList.map((tip, i) => (
+                <T key={i} size={13}>• {typeof tip === "string" ? tip : JSON.stringify(tip)}</T>
+              ))}
+            </Card>
+          )}
+        </>
+      )}
     </ScrollView>
   );
 }

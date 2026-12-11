@@ -39,6 +39,9 @@ export function MoreScreen() {
   }
 
   const items: { icon: string; title: string; sub: string; onPress: () => void }[] = [
+    { icon: "📊", title: "Google Score Audit", sub: "Check your 0–100% Google Maps profile health", onPress: () => nav.push({ name: "googleAudit" }) },
+    { icon: "🗝️", title: "SEO Keywords & Rank", sub: "Track local Google search rankings with AI", onPress: () => nav.push({ name: "keywords" }) },
+    { icon: "🏆", title: "Competitor Analysis", sub: "Compare ratings, reviews & photos nearby", onPress: () => nav.push({ name: "competitors" }) },
     { icon: "💳", title: "Billing & AI Credits", sub: `${business?.aiCredits ?? 0} credits available · plans & usage`, onPress: () => nav.push({ name: "billing" }) },
     { icon: "🛟", title: "Help & Support", sub: "Raise a ticket or track existing issues", onPress: () => nav.push({ name: "support" }) },
     { icon: "📣", title: "WhatsApp offer", sub: "Send offers & festival wishes to customers", onPress: () => nav.push({ name: "campaign" }) },
