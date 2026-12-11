@@ -185,6 +185,113 @@ export function MarketingHome() {
       </View>
 
       <View style={{ paddingHorizontal: 16, gap: 14 }}>
+        {/* Phase 1: 1-Tap Quick Actions Bar */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {(
+            [
+              { icon: "✨", label: "AI Post", onPress: () => onGo("posts") },
+              { icon: "📣", label: "Send Offer", onPress: () => nav.push({ name: "campaign" }) },
+              { icon: "💬", label: "Reply Reviews", onPress: () => onGo("reviews") },
+              { icon: "📊", label: "Google Audit", onPress: () => nav.push({ name: "googleAudit" }) },
+              { icon: "🗝️", label: "Keywords", onPress: () => nav.push({ name: "keywords" }) },
+              { icon: "🏆", label: "Competitors", onPress: () => nav.push({ name: "competitors" }) },
+            ] as const
+          ).map((q) => (
+            <Pressable
+              key={q.label}
+              onPress={q.onPress}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                backgroundColor: "#fff",
+                borderWidth: 1,
+                borderColor: "#e8ebf2",
+                borderRadius: 999,
+                paddingHorizontal: 13,
+                paddingVertical: 9,
+              }}
+            >
+              <Text style={{ fontSize: 15 }}>{q.icon}</Text>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: C.text }}>{q.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {/* Phase 1: Today's 3 Guided Tasks ("Aaj ke 3 Kaam") */}
+        <Card style={{ gap: 10 }}>
+          <View style={s.between}>
+            <View>
+              <T bold size={16}>
+                Aaj ke 3 Kaam
+              </T>
+              <T muted size={12}>
+                Tap any step to grow your business today
+              </T>
+            </View>
+            <Badge text="Daily Guide" color={C.brandDark} bg={C.brandSoft} />
+          </View>
+          {[
+            {
+              done: Boolean(g && g.score >= 75),
+              title: !g ? "Run your free Google Score Audit" : g.score < 75 ? `Improve your Google Score (${g.score}%)` : `Google Score is strong (${g.score}%)`,
+              sub: !g ? "Takes 30 seconds · see what's holding back calls" : "View breakdown & AI action steps",
+              onPress: () => nav.push({ name: "googleAudit" }),
+            },
+            {
+              done: overview.data.reviews.pending === 0 && overview.data.reviews.total > 0,
+              title: overview.data.reviews.pending > 0 ? `Reply to ${overview.data.reviews.pending} pending Google review${overview.data.reviews.pending > 1 ? "s" : ""}` : "Ask 5 customers for a Google review",
+              sub: overview.data.reviews.pending > 0 ? "1-tap AI reply ready" : "Send polite WhatsApp review link",
+              onPress: () => onGo("reviews"),
+            },
+            {
+              done: agent.data.pendingCount === 0 && Boolean(next),
+              title: agent.data.pendingCount > 0 ? `Approve ${agent.data.pendingCount} upcoming AI post${agent.data.pendingCount > 1 ? "s" : ""}` : "Create today's festival or offer post",
+              sub: agent.data.pendingCount > 0 ? "Review caption before it goes live" : "Ready in 10 seconds with DEPIORO AI",
+              onPress: () => onGo("posts"),
+            },
+          ].map((task, idx) => (
+            <Pressable
+              key={idx}
+              onPress={task.onPress}
+              style={({ pressed }) => [
+                s.row,
+                {
+                  gap: 12,
+                  padding: 11,
+                  borderRadius: 14,
+                  backgroundColor: task.done ? "#f0fdf4" : C.bg,
+                  borderWidth: 1,
+                  borderColor: task.done ? "#bbf7d0" : "#e8ebf2",
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <View
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 12,
+                  backgroundColor: task.done ? C.got : C.brandSoft,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ color: task.done ? "#fff" : C.brandDark, fontWeight: "900", fontSize: 12 }}>{task.done ? "✓" : idx + 1}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <T bold size={13} style={{ color: task.done ? C.got : C.text }}>
+                  {task.title}
+                </T>
+                <T muted size={11}>
+                  {task.sub}
+                </T>
+              </View>
+              <Text style={{ color: C.brand, fontSize: 18, fontWeight: "700" }}>›</Text>
+            </Pressable>
+          ))}
+        </Card>
+
         {connected < connections.length && (
           <View style={{ backgroundColor: C.ink, borderRadius: 22, padding: 16, gap: 8 }}>
             <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900" }}>
