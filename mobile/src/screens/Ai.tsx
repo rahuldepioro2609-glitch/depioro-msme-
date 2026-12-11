@@ -13,7 +13,7 @@ interface ChatResult {
   message: ChatMsg;
   campaign: { name: string; message: string; audience: "ALL" | "DUE" } | null;
   post: { occasion: string; kind: string } | null;
-  mode: "claude" | "mock";
+  mode: "gemini" | "claude" | "mock";
 }
 
 const SUGGESTIONS = ["Google par zyada customers kaise aayein?", "Agle festival pe kya post karun?", "Weekend offer message likho", "Reviews badhane ke tips do"];
@@ -52,7 +52,7 @@ export function AiChatScreen() {
   async function createCampaign(c: NonNullable<ChatResult["campaign"]>) {
     try {
       await post("/campaigns", { ...c, channel: "WHATSAPP" });
-      toast("Campaign draft saved. Open Send offer to send it.");
+      toast("Campaign draft saved. Open WhatsApp offer to send it.");
     } catch (e) {
       toast((e as Error).message, true);
     }
@@ -62,16 +62,23 @@ export function AiChatScreen() {
   if (!data) return <Loading />;
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }} keyboardVerticalOffset={90}>
+    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: C.bg }} keyboardVerticalOffset={90}>
+      <View style={[s.between, { backgroundColor: C.ink, paddingHorizontal: 16, paddingVertical: 12 }]}>
+        <View>
+          <Text style={{ color: "#fff", fontWeight: "800", fontSize: 16 }}>DEPIORO AI Gemini</Text>
+          <Text style={{ color: C.teal, fontSize: 11, fontWeight: "700" }}>Marketing Assistant · Hindi & English</Text>
+        </View>
+        <Badge text="Gemini" color={C.ink} bg={C.teal} />
+      </View>
       <ScrollView ref={scroll} contentContainerStyle={{ padding: 16, gap: 10 }}>
         {data.length === 0 && (
-          <Card style={{ alignItems: "center", gap: 6 }}>
+          <Card style={{ alignItems: "center", gap: 8, paddingVertical: 24 }}>
             <Text style={{ fontSize: 32 }}>✨</Text>
-            <T bold size={16}>
-              Namaste! Main Depioro AI hoon.
+            <T bold size={16} style={{ textAlign: "center" }}>
+              Namaste! Main DEPIORO AI Gemini hoon.
             </T>
-            <T muted style={{ textAlign: "center" }}>
-              Google, reviews, posts, offers ya competitors ke baare mein kuch bhi poochhiye.
+            <T muted style={{ textAlign: "center", lineHeight: 20 }}>
+              Google visibility, customer reviews, festival posts, WhatsApp offers ya competitors ke baare mein kuch bhi poochhiye.
             </T>
           </Card>
         )}
@@ -86,12 +93,12 @@ export function AiChatScreen() {
                 borderBottomLeftRadius: m.role === "user" ? 16 : 4,
                 padding: 12,
                 borderWidth: m.role === "user" ? 0 : 1,
-                borderColor: "#eef0f4",
+                borderColor: "#e8ebf2",
               }}
             >
               <Text style={{ color: m.role === "user" ? "#fff" : C.text, fontSize: 14, lineHeight: 20 }}>{m.content}</Text>
               {extras[m.id]?.campaign && (
-                <View style={{ marginTop: 8, backgroundColor: C.brandSoft, borderRadius: 10, padding: 8, gap: 6 }}>
+                <View style={{ marginTop: 8, backgroundColor: C.brandSoft, borderRadius: 10, padding: 10, gap: 6 }}>
                   <T size={12}>{extras[m.id].campaign!.message}</T>
                   <Button small title="Save as campaign" onPress={() => createCampaign(extras[m.id].campaign!)} />
                 </View>
@@ -102,22 +109,22 @@ export function AiChatScreen() {
         ))}
         {sending && (
           <View style={{ alignItems: "flex-start" }}>
-            <View style={{ backgroundColor: "#fff", borderRadius: 16, padding: 12, borderWidth: 1, borderColor: "#eef0f4" }}>
-              <T muted>Depioro AI soch raha hai…</T>
+            <View style={{ backgroundColor: "#fff", borderRadius: 16, padding: 12, borderWidth: 1, borderColor: "#e8ebf2" }}>
+              <T muted>DEPIORO AI Gemini soch raha hai…</T>
             </View>
           </View>
         )}
       </ScrollView>
-      <View style={{ borderTopWidth: 1, borderTopColor: "#eef0f4", backgroundColor: "#fff", padding: 10, gap: 8 }}>
+      <View style={{ borderTopWidth: 1, borderTopColor: "#e8ebf2", backgroundColor: "#fff", padding: 10, gap: 8 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
           {SUGGESTIONS.map((q) => (
-            <Pressable key={q} onPress={() => send(q)} style={{ borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 }}>
-              <Text style={{ fontSize: 12, color: C.muted }}>{q}</Text>
+            <Pressable key={q} onPress={() => send(q)} style={{ borderWidth: 1, borderColor: C.brandSoft, backgroundColor: C.brandSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
+              <Text style={{ fontSize: 12, color: C.brandDark, fontWeight: "600" }}>{q}</Text>
             </Pressable>
           ))}
         </ScrollView>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <TextInput value={text} onChangeText={setText} placeholder="Depioro AI se poochhiye…" placeholderTextColor={C.faint} style={[s.input, { flex: 1 }]} onSubmitEditing={() => send(text)} returnKeyType="send" />
+          <TextInput value={text} onChangeText={setText} placeholder="DEPIORO AI Gemini se poochhiye…" placeholderTextColor={C.faint} style={[s.input, { flex: 1 }]} onSubmitEditing={() => send(text)} returnKeyType="send" />
           <Button title="Send" onPress={() => send(text)} loading={sending} disabled={!text.trim()} />
         </View>
       </View>
@@ -138,7 +145,7 @@ interface Idea {
   subtext: string;
   badge: string;
 }
-const THEME_BG: Record<string, string> = { festive: "#ea580c", royal: "#4f46e5", fresh: "#059669", night: "#0f172a" };
+const THEME_BG: Record<string, string> = { festive: "#ea580c", royal: "#7657F6", fresh: "#059669", night: "#10172D" };
 
 export function AiPostsScreen({ occasion: initial }: { occasion?: string }) {
   const toast = useToast();
@@ -177,9 +184,9 @@ export function AiPostsScreen({ occasion: initial }: { occasion?: string }) {
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>AI posts</Text>
+      <Text style={s.h1}>Create AI post</Text>
       <T muted size={12}>
-        Upcoming festivals: tap to create posts
+        Upcoming festivals: tap to generate 3 ready-to-share posts
       </T>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         {festivals?.slice(0, 10).map((f) => (
@@ -190,7 +197,7 @@ export function AiPostsScreen({ occasion: initial }: { occasion?: string }) {
               setKind("FESTIVAL");
               generate(f.name, "FESTIVAL");
             }}
-            style={{ backgroundColor: "#fff", borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 10, minWidth: 130 }}
+            style={{ backgroundColor: "#fff", borderWidth: 1, borderColor: occasion === f.name ? C.brand : C.border, borderRadius: 12, padding: 10, minWidth: 130 }}
           >
             <T bold size={13}>
               {f.name}

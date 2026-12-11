@@ -2,12 +2,15 @@ export interface Business {
   id: string;
   name: string;
   phone: string;
+  email?: string | null;
+  category?: string | null;
   gstin: string | null;
   upiId: string | null;
   stateCode: string;
   storeSlug: string;
   brandColor: string;
   city?: string | null;
+  aiCredits?: number;
   gbpConnected?: boolean;
   metaConnected?: boolean;
   metaPageId?: string | null;
@@ -15,8 +18,10 @@ export interface Business {
 }
 export interface User {
   id: string;
-  phone: string;
+  phone: string | null;
+  email?: string | null;
   name: string | null;
+  role?: string;
 }
 export interface Customer {
   id: string;

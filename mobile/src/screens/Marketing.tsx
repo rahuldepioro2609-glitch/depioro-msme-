@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Share, Text, View } from "react-
 import { api, post, useApi } from "../api";
 import { useAuth, useNav } from "../context";
 import { initials, prettyPhone } from "../format";
-import { Badge, Button, C, Card, ErrorBox, Loading, T, s, useToast } from "../ui";
+import { Badge, Button, C, Card, EmptyState, ErrorBox, Loading, T, s, useToast } from "../ui";
 import { AiPostsScreen } from "./Ai";
 
 type Section = "home" | "reviews" | "posts" | "chat";
@@ -67,7 +67,7 @@ interface Growth {
   actions: { key: string; title: string; done: boolean; progress: number; target: number }[];
 }
 
-const THEME_BG: Record<string, string> = { festive: "#ea580c", royal: "#4338ca", fresh: "#059669", night: "#0f172a" };
+const THEME_BG: Record<string, string> = { festive: "#ea580c", royal: "#7657F6", fresh: "#059669", night: "#10172D" };
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 function PosterBlock({ p, small }: { p: AgentPost; small?: boolean }) {
@@ -99,7 +99,7 @@ function useAgentActions(reload: () => void) {
     async reject(p: AgentPost) {
       try {
         await post(`/ai/agent/posts/${p.id}/reject`);
-        toast("Rejected. AI made a new post for that day");
+        toast("Rejected. DEPIORO AI made a new post for that day");
         reload();
         nav.refresh();
       } catch (e) {
@@ -111,7 +111,7 @@ function useAgentActions(reload: () => void) {
 
 export function MarketingHome() {
   const nav = useNav();
-  const { user, business } = useAuth();
+  const { user, business, refreshAuth } = useAuth();
   const onGo = (s: Section) => nav.setTab(s === "chat" ? "ai" : s === "home" ? "home" : s);
   const overview = useApi<Overview>("/ai/overview", nav.version);
   const agent = useApi<AgentState>("/ai/agent", nav.version);
@@ -126,6 +126,7 @@ export function MarketingHome() {
     overview.reload();
     agent.reload();
     growth.reload();
+    void refreshAuth().catch(() => {});
   };
 
   if (overview.error) return <ErrorBox message={overview.error} onRetry={reloadAll} />;
@@ -145,8 +146,8 @@ export function MarketingHome() {
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={overview.loading} onRefresh={reloadAll} />}>
-      {/* header: business + notifications */}
-      <View style={[s.row, { backgroundColor: C.ink, paddingHorizontal: 16, paddingVertical: 12, gap: 12 }]}>
+      {/* header: business + AI credits + help + notifications */}
+      <View style={[s.row, { backgroundColor: C.ink, paddingHorizontal: 16, paddingVertical: 14, gap: 10 }]}>
         <View style={{ width: 42, height: 42, borderRadius: 21, padding: 2, backgroundColor: C.teal }}>
           <View style={{ flex: 1, borderRadius: 19, backgroundColor: C.ink, alignItems: "center", justifyContent: "center" }}>
             <Text style={{ color: "#fff", fontWeight: "900" }}>{initials(business?.name ?? "")}</Text>
@@ -156,17 +157,22 @@ export function MarketingHome() {
           <Text style={{ color: "#fff", fontWeight: "800", fontSize: 16 }} numberOfLines={1}>
             {business?.name}
           </Text>
-          <Text style={{ color: "#ffffff99", fontSize: 12 }}>{user ? prettyPhone(user.phone) : ""}</Text>
+          <Text style={{ color: "#ffffff99", fontSize: 12 }} numberOfLines={1}>
+            {user?.phone ? prettyPhone(user.phone) : user?.email ?? "DEPIORO AI"}
+          </Text>
         </View>
-        <Pressable onPress={() => onGo("chat")} style={{ backgroundColor: "#ffffff1f", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 }}>
-          <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13 }}>? Help</Text>
+        <Pressable onPress={() => nav.push({ name: "billing" })} style={{ backgroundColor: C.brand, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 }}>
+          <Text style={{ color: "#fff", fontWeight: "800", fontSize: 12 }}>⚡ {business?.aiCredits ?? 0}</Text>
+        </Pressable>
+        <Pressable onPress={() => nav.push({ name: "support" })} style={{ backgroundColor: "#ffffff1f", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 }}>
+          <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }}>? Help</Text>
         </Pressable>
         <Pressable
           onPress={() => onGo(overview.data!.reviews.pending > 0 ? "reviews" : "posts")}
           accessibilityLabel={`Notifications: ${alerts}`}
-          style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "#ffffff1f", alignItems: "center", justifyContent: "center" }}
+          style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: "#ffffff1f", alignItems: "center", justifyContent: "center" }}
         >
-          <Text style={{ fontSize: 16 }}>🔔</Text>
+          <Text style={{ fontSize: 15 }}>🔔</Text>
           {alerts > 0 && (
             <View style={{ position: "absolute", top: -3, right: -3, minWidth: 17, height: 17, borderRadius: 9, backgroundColor: "#ef4444", alignItems: "center", justifyContent: "center", paddingHorizontal: 3 }}>
               <Text style={{ color: "#fff", fontSize: 10, fontWeight: "800" }}>{alerts}</Text>
@@ -176,155 +182,162 @@ export function MarketingHome() {
       </View>
 
       <View style={{ paddingHorizontal: 16, gap: 14 }}>
-      {connected < connections.length && (
-        <View style={{ backgroundColor: C.ink, borderRadius: 22, padding: 16, gap: 8 }}>
-          <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900" }}>
-            Activate <Text style={{ color: C.teal }}>AI marketing</Text>
-          </Text>
-          <Text style={{ color: "#ffffffb3", fontSize: 13 }}>Connect once. Depioro AI then posts, replies to reviews and grows your business every day.</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {connections.map((x) => (
-              <Text key={x.label} style={{ fontSize: 12, fontWeight: "700", color: x.done ? "#6ee7b7" : "#ffffffbf", backgroundColor: "#ffffff1a", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
-                {x.done ? "✓" : "○"} {x.label}
-              </Text>
-            ))}
-          </View>
-          <T size={12} style={{ color: "#ffffff99" }}>
-            Connect in the web app → Marketing Settings ({connected}/{connections.length} done)
-          </T>
-        </View>
-      )}
-
-      <Card style={{ alignItems: "center" }}>
-        <T muted bold>
-          Marketing score
-        </T>
-        <Text style={{ fontSize: 52, fontWeight: "900", color: C.text, marginTop: 4 }}>
-          {g ? g.score : "–"}
-          {g && <Text style={{ fontSize: 26 }}>%</Text>}
-        </Text>
-        {g ? (
-          <Text style={{ backgroundColor: zone.soft, color: zone.ink, fontWeight: "800", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 4, overflow: "hidden" }}>{zone.label}</Text>
-        ) : (
-          <T muted size={12}>
-            Not checked yet · check it on the web app
-          </T>
-        )}
-        <ScoreMeter score={g?.score ?? 0} empty={!g} />
-        {!business?.gbpConnected && (
-          <View style={[s.between, { alignSelf: "stretch", backgroundColor: "#fef2f2", borderRadius: 14, padding: 12, marginTop: 12 }]}>
-            <Text style={{ color: "#b91c1c", fontWeight: "700" }}>⚠ Google not connected</Text>
-            <Text style={{ color: C.text, fontWeight: "800", fontSize: 12 }}>Fix in web app ›</Text>
-          </View>
-        )}
-      </Card>
-
-      {growth.data && (
-        <Pressable onPress={() => setShowGoals(!showGoals)} style={{ backgroundColor: C.ink, borderRadius: 18, padding: 14 }}>
-          <View style={[s.row, { gap: 12 }]}>
-            <Text style={{ fontSize: 24 }}>⚡</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: "#fff", fontWeight: "800", fontSize: 16 }}>Growth actions</Text>
-              <Text style={{ color: "#ffffffaa", fontSize: 12 }}>
-                {growth.data.done} of {growth.data.actions.length} done · {growth.data.actions.length - growth.data.done} left this week
-              </Text>
-            </View>
-            <Text style={{ color: "#fff", fontSize: 18 }}>{showGoals ? "˄" : "›"}</Text>
-          </View>
-          {showGoals &&
-            growth.data.actions.map((a) => (
-              <View key={a.key} style={[s.between, { marginTop: 10 }]}>
-                <Text style={{ color: a.done ? "#6ee7b7" : "#fff", flex: 1, fontSize: 13, textDecorationLine: a.done ? "line-through" : "none" }}>
-                  {a.done ? "✓ " : "○ "}
-                  {a.title}
+        {connected < connections.length && (
+          <View style={{ backgroundColor: C.ink, borderRadius: 22, padding: 16, gap: 8 }}>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900" }}>
+              Activate <Text style={{ color: C.teal }}>DEPIORO AI marketing</Text>
+            </Text>
+            <Text style={{ color: "#ffffffb3", fontSize: 13 }}>
+              Connect once. DEPIORO AI then posts, replies to reviews and grows your business every day.
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {connections.map((x) => (
+                <Text key={x.label} style={{ fontSize: 12, fontWeight: "700", color: x.done ? C.teal : "#ffffffbf", backgroundColor: "#ffffff1a", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+                  {x.done ? "✓" : "○"} {x.label}
                 </Text>
-                <Text style={{ color: "#ffffff99", fontSize: 12 }}>
-                  {a.progress}/{a.target}
+              ))}
+            </View>
+            <T size={12} style={{ color: "#ffffff99" }}>
+              Connect in the web app → Marketing Settings ({connected}/{connections.length} done)
+            </T>
+          </View>
+        )}
+
+        <Card style={{ alignItems: "center" }}>
+          <T muted bold>
+            Marketing score
+          </T>
+          <Text style={{ fontSize: 52, fontWeight: "900", color: C.text, marginTop: 4 }}>
+            {g ? g.score : "–"}
+            {g && <Text style={{ fontSize: 26 }}>%</Text>}
+          </Text>
+          {g ? (
+            <Text style={{ backgroundColor: zone.soft, color: zone.ink, fontWeight: "800", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 4, overflow: "hidden" }}>{zone.label}</Text>
+          ) : (
+            <T muted size={12}>
+              Not checked yet · run your first audit on the web app
+            </T>
+          )}
+          <ScoreMeter score={g?.score ?? 0} empty={!g} />
+          {!business?.gbpConnected && (
+            <View style={[s.between, { alignSelf: "stretch", backgroundColor: "#fef2f2", borderRadius: 14, padding: 12, marginTop: 12 }]}>
+              <Text style={{ color: "#b91c1c", fontWeight: "700" }}>⚠ Google not connected</Text>
+              <Text style={{ color: C.text, fontWeight: "800", fontSize: 12 }}>Connect in web app ›</Text>
+            </View>
+          )}
+        </Card>
+
+        {growth.data && (
+          <Pressable onPress={() => setShowGoals(!showGoals)} style={{ backgroundColor: C.ink, borderRadius: 18, padding: 14 }}>
+            <View style={[s.row, { gap: 12 }]}>
+              <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: C.brandSoft, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ fontSize: 18 }}>⚡</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: "#fff", fontWeight: "800", fontSize: 16 }}>Growth actions</Text>
+                <Text style={{ color: "#ffffffaa", fontSize: 12 }}>
+                  {growth.data.done} of {growth.data.actions.length} done · {growth.data.actions.length - growth.data.done} left this week
                 </Text>
               </View>
-            ))}
-        </Pressable>
-      )}
+              <Text style={{ color: C.teal, fontSize: 18, fontWeight: "800" }}>{showGoals ? "˄" : "›"}</Text>
+            </View>
+            {showGoals &&
+              growth.data.actions.map((a) => (
+                <View key={a.key} style={[s.between, { marginTop: 10 }]}>
+                  <Text style={{ color: a.done ? C.teal : "#fff", flex: 1, fontSize: 13, textDecorationLine: a.done ? "line-through" : "none" }}>
+                    {a.done ? "✓ " : "○ "}
+                    {a.title}
+                  </Text>
+                  <Text style={{ color: "#ffffff99", fontSize: 12 }}>
+                    {a.progress}/{a.target}
+                  </Text>
+                </View>
+              ))}
+          </Pressable>
+        )}
 
-      {overview.data.reviews.pending > 0 && (
-        <Pressable onPress={() => onGo("reviews")}>
-          <Card style={{ backgroundColor: "#fef2f2", borderColor: "#fecaca" }}>
-            <T bold style={{ color: C.gave }}>
-              💬 {overview.data.reviews.pending} Google reviews need a reply
-            </T>
-            <T size={12} muted>
-              Tap to reply with AI
-            </T>
-          </Card>
-        </Pressable>
-      )}
+        {overview.data.reviews.pending > 0 && (
+          <Pressable onPress={() => onGo("reviews")}>
+            <Card style={{ backgroundColor: "#fef2f2", borderColor: "#fecaca" }}>
+              <T bold style={{ color: C.gave }}>
+                💬 {overview.data.reviews.pending} Google reviews need a reply
+              </T>
+              <T size={12} muted>
+                Tap to reply with DEPIORO AI
+              </T>
+            </Card>
+          </Pressable>
+        )}
 
-      {next ? (
-        <Card style={{ padding: 0, overflow: "hidden" }}>
-          <Text style={{ textAlign: "center", padding: 12, fontWeight: "700", color: C.text }}>
-            Next post at <Text style={{ color: C.gave }}>{when(next.scheduledAt)}</Text>
-          </Text>
-          <PosterBlock p={next} />
-          <View style={{ padding: 14, gap: 8 }}>
-            <Text style={{ color: C.text, fontSize: 14 }} numberOfLines={more ? undefined : 4}>
-              {next.caption}
+        {next ? (
+          <Card style={{ padding: 0, overflow: "hidden" }}>
+            <Text style={{ textAlign: "center", padding: 12, fontWeight: "700", color: C.text }}>
+              Next post at <Text style={{ color: C.brand }}>{when(next.scheduledAt)}</Text>
             </Text>
-            <Pressable onPress={() => setMore(!more)}>
-              <T style={{ color: C.brand, fontWeight: "700" }}>{more ? "See less" : "See more"}</T>
-            </Pressable>
-            {next.approval === "PENDING" ? (
-              <>
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <Pressable onPress={() => actions.reject(next)} style={{ flex: 1, borderWidth: 2, borderColor: "#ef4444", borderRadius: 999, paddingVertical: 11, alignItems: "center" }}>
-                    <Text style={{ color: "#dc2626", fontWeight: "800" }}>✕ Reject</Text>
-                  </Pressable>
-                  <Pressable onPress={() => actions.accept(next)} style={{ flex: 1, borderWidth: 2, borderColor: C.brand, borderRadius: 999, paddingVertical: 11, alignItems: "center" }}>
-                    <Text style={{ color: C.brandDark, fontWeight: "800" }}>✓ Accept</Text>
-                  </Pressable>
-                </View>
-                <T muted size={12} style={{ textAlign: "center" }}>
-                  {agent.data.config.autoPost ? "If not rejected, it will be approved 2 hours before posting." : "If not approved in time, it won't be posted."}
-                </T>
-              </>
-            ) : (
-              <T style={{ color: C.got, textAlign: "center", fontWeight: "700" }}>✓ Approved, goes out on time</T>
-            )}
-          </View>
-        </Card>
-      ) : (
-        <Card>
-          <T muted>{agent.data.config.enabled ? "No post planned yet. The AI agent plans new posts every few hours." : "AI content agent is off (turn it on in the web app → Depioro AI → Settings)."}</T>
-        </Card>
-      )}
-
-      {week.length > 0 && (
-        <Card>
-          <View style={[s.between, { marginBottom: 10 }]}>
-            <T bold size={16}>
-              Social calendar
-            </T>
-            {agent.data.pendingCount > 0 && <Badge text={`${agent.data.pendingCount} pending`} color={C.amber} bg={C.amberSoft} />}
-          </View>
-          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            {week.map((p) => (
-              <Pressable key={p.id} onPress={() => onGo("posts")} style={{ alignItems: "center", width: 44 }}>
-                <Text style={{ fontSize: 10, color: C.muted }}>{new Date(p.scheduledAt).toLocaleDateString("en-IN", { weekday: "short" }).toUpperCase()}</Text>
-                <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginTop: 4, backgroundColor: p.approval === "APPROVED" ? "#3b82f6" : "#fcd34d" }}>
-                  <Text style={{ fontWeight: "800", color: p.approval === "APPROVED" ? "#fff" : "#422006" }}>{new Date(p.scheduledAt).getDate()}</Text>
-                </View>
+            <PosterBlock p={next} />
+            <View style={{ padding: 14, gap: 8 }}>
+              <Text style={{ color: C.text, fontSize: 14 }} numberOfLines={more ? undefined : 4}>
+                {next.caption}
+              </Text>
+              <Pressable onPress={() => setMore(!more)}>
+                <T style={{ color: C.brand, fontWeight: "700" }}>{more ? "See less" : "See more"}</T>
               </Pressable>
-            ))}
-          </View>
-          <View style={{ flexDirection: "row", gap: 12, marginTop: 10 }}>
-            <T size={11} muted>
-              🟡 Generated
-            </T>
-            <T size={11} muted>
-              🔵 Approved
-            </T>
-          </View>
-        </Card>
-      )}
+              {next.approval === "PENDING" ? (
+                <>
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <Pressable onPress={() => actions.reject(next)} style={{ flex: 1, borderWidth: 2, borderColor: "#ef4444", borderRadius: 999, paddingVertical: 11, alignItems: "center" }}>
+                      <Text style={{ color: "#dc2626", fontWeight: "800" }}>✕ Reject</Text>
+                    </Pressable>
+                    <Pressable onPress={() => actions.accept(next)} style={{ flex: 1, borderWidth: 2, borderColor: C.brand, backgroundColor: C.brandSoft, borderRadius: 999, paddingVertical: 11, alignItems: "center" }}>
+                      <Text style={{ color: C.brandDark, fontWeight: "800" }}>✓ Accept</Text>
+                    </Pressable>
+                  </View>
+                  <T muted size={12} style={{ textAlign: "center" }}>
+                    {agent.data.config.autoPost ? "If not rejected, it will be approved 2 hours before posting." : "If not approved in time, it won't be posted."}
+                  </T>
+                </>
+              ) : (
+                <T style={{ color: C.got, textAlign: "center", fontWeight: "700" }}>✓ Approved, goes out on time</T>
+              )}
+            </View>
+          </Card>
+        ) : (
+          <EmptyState
+            icon="✨"
+            title={agent.data.config.enabled ? "No post planned yet" : "AI content agent is paused"}
+            subtitle={agent.data.config.enabled ? "DEPIORO AI plans new posts automatically, or you can create one right now." : "Turn on the AI agent in the web app → Settings, or create a post manually."}
+            action={{ label: "Create AI post", onPress: () => onGo("posts") }}
+          />
+        )}
+
+        {week.length > 0 && (
+          <Card>
+            <View style={[s.between, { marginBottom: 10 }]}>
+              <T bold size={16}>
+                Social calendar
+              </T>
+              {agent.data.pendingCount > 0 && <Badge text={`${agent.data.pendingCount} pending`} color={C.amber} bg={C.amberSoft} />}
+            </View>
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              {week.map((p) => (
+                <Pressable key={p.id} onPress={() => onGo("posts")} style={{ alignItems: "center", width: 44 }}>
+                  <Text style={{ fontSize: 10, color: C.muted }}>{new Date(p.scheduledAt).toLocaleDateString("en-IN", { weekday: "short" }).toUpperCase()}</Text>
+                  <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginTop: 4, backgroundColor: p.approval === "APPROVED" ? C.brand : "#fcd34d" }}>
+                    <Text style={{ fontWeight: "800", color: p.approval === "APPROVED" ? "#fff" : "#422006" }}>{new Date(p.scheduledAt).getDate()}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+            <View style={{ flexDirection: "row", gap: 12, marginTop: 10 }}>
+              <T size={11} muted>
+                🟡 Generated
+              </T>
+              <T size={11} muted>
+                🟣 Approved
+              </T>
+            </View>
+          </Card>
+        )}
       </View>
     </ScrollView>
   );
@@ -382,7 +395,9 @@ export function ReviewsScreen() {
       </View>
       <Button title="✨ Reply all with AI" onPress={() => act("all", () => post("/ai/reviews/draft"), "AI replies ready")} loading={busy === "all"} />
       <Button title="🙏 Ask 5 customers for a review" variant="whatsapp" onPress={() => act("ask", () => post("/ai/reviews/request", { limit: 5 }), "Review requests sent on WhatsApp")} loading={busy === "ask"} />
-      {list.length === 0 && <T muted style={{ textAlign: "center", padding: 24 }}>No reviews yet</T>}
+      {list.length === 0 && (
+        <EmptyState icon="💬" title="No reviews in this view" subtitle="Ask recent customers for a Google review on WhatsApp to build trust." />
+      )}
       {list.map((r) => (
         <Card key={r.id}>
           <View style={s.between}>
@@ -392,7 +407,7 @@ export function ReviewsScreen() {
           {!!r.text && <T style={{ marginTop: 4 }}>{r.text}</T>}
           {r.reply ? (
             <View style={{ marginTop: 10, backgroundColor: C.brandSoft, borderRadius: 12, padding: 10 }}>
-              <T size={12} bold style={{ color: C.brand }}>
+              <T size={12} bold style={{ color: C.brandDark }}>
                 {r.replyStatus === "REPLIED" ? "Your reply" : "AI reply draft"}
               </T>
               <T size={13} style={{ marginTop: 2 }}>

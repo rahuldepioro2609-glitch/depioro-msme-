@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BackHandler } from "react-native";
-import { api, setToken, setUnauthorizedHandler, tokenStore } from "./api";
+import { api, post, setToken, setUnauthorizedHandler, tokenStore } from "./api";
 import type { Business, User } from "./types";
 
 // ---------- Auth ----------
@@ -9,9 +9,12 @@ interface AuthState {
   ready: boolean;
   user: User | null;
   business: Business | null;
-  login: (token: string, user: User, business: Business | null) => Promise<void>;
+  businesses: Business[];
+  login: (token: string, user: User, business: Business | null, businesses?: Business[]) => Promise<void>;
   logout: () => Promise<void>;
   setBusiness: (b: Business) => void;
+  switchBusiness: (businessId: string) => Promise<void>;
+  refreshAuth: () => Promise<void>;
 }
 
 const AuthCtx = createContext<AuthState | null>(null);
@@ -20,12 +23,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [business, setBusiness] = useState<Business | null>(null);
+  const [businesses, setBusinesses] = useState<Business[]>([]);
 
   const logout = useCallback(async () => {
     setToken(null);
     await tokenStore.set(null);
     setUser(null);
     setBusiness(null);
+    setBusinesses([]);
+  }, []);
+
+  const refreshAuth = useCallback(async () => {
+    const me = await api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me");
+    setUser(me.user);
+    setBusiness(me.business);
+    setBusinesses(me.businesses ?? (me.business ? [me.business] : []));
   }, []);
 
   useEffect(() => {
@@ -35,32 +47,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (token) {
         setToken(token);
         try {
-          const me = await api<{ user: User; business: Business | null }>("/auth/me");
-          setUser(me.user);
-          setBusiness(me.business);
+          await refreshAuth();
         } catch {
           setToken(null);
         }
       }
       setReady(true);
     })();
-  }, [logout]);
+  }, [logout, refreshAuth]);
 
   const value = useMemo<AuthState>(
     () => ({
       ready,
       user,
       business,
-      async login(token, u, b) {
+      businesses,
+      async login(token, u, b, list) {
         setToken(token);
         await tokenStore.set(token);
         setUser(u);
         setBusiness(b);
+        setBusinesses(list ?? (b ? [b] : []));
       },
       logout,
-      setBusiness,
+      setBusiness(b) {
+        setBusiness(b);
+        setBusinesses((prev) => (prev.some((x) => x.id === b.id) ? prev.map((x) => (x.id === b.id ? b : x)) : [...prev, b]));
+      },
+      async switchBusiness(businessId) {
+        const next = await post<Business>("/business/switch", { businessId });
+        setBusiness(next);
+      },
+      refreshAuth,
     }),
-    [ready, user, business, logout],
+    [ready, user, business, businesses, logout, refreshAuth],
   );
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
@@ -86,6 +106,8 @@ export type Route =
   | { name: "customers" }
   | { name: "khata" }
   | { name: "bills" }
+  | { name: "billing" }
+  | { name: "support" }
   | { name: "aiPosts"; occasion?: string };
 
 interface NavState {

@@ -7,7 +7,7 @@ const BUSINESS_TOOLS = process.env.EXPO_PUBLIC_BUSINESS_TOOLS === "true";
 import { useAuth, useNav } from "../context";
 import { prettyPhone, rupees, timeAgo } from "../format";
 import type { AutomationRule, Order, Product } from "../types";
-import { Badge, Button, C, Card, ErrorBox, Input, Loading, Segmented, T, s, useToast } from "../ui";
+import { Badge, Button, C, Card, EmptyState, ErrorBox, Input, Loading, Segmented, T, s, useToast } from "../ui";
 
 async function shareStore(toast: (m: string, e?: boolean) => void) {
   try {
@@ -21,8 +21,26 @@ async function shareStore(toast: (m: string, e?: boolean) => void) {
 export function MoreScreen() {
   const nav = useNav();
   const toast = useToast();
-  const { business, user, logout } = useAuth();
+  const { business, businesses, user, logout, switchBusiness } = useAuth();
+  const [switching, setSwitching] = useState(false);
+
+  async function onSwitch(id: string) {
+    if (id === business?.id || switching) return;
+    setSwitching(true);
+    try {
+      await switchBusiness(id);
+      nav.refresh();
+      toast("Business switched");
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setSwitching(false);
+    }
+  }
+
   const items: { icon: string; title: string; sub: string; onPress: () => void }[] = [
+    { icon: "💳", title: "Billing & AI Credits", sub: `${business?.aiCredits ?? 0} credits available · plans & usage`, onPress: () => nav.push({ name: "billing" }) },
+    { icon: "🛟", title: "Help & Support", sub: "Raise a ticket or track existing issues", onPress: () => nav.push({ name: "support" }) },
     { icon: "📣", title: "WhatsApp offer", sub: "Send offers & festival wishes to customers", onPress: () => nav.push({ name: "campaign" }) },
     { icon: "👥", title: "Customers", sub: "Your contacts for offers and review requests", onPress: () => nav.push({ name: "customers" }) },
     { icon: "🎨", title: "AI posts & festival calendar", sub: "Write festival / offer posts with AI", onPress: () => nav.push({ name: "aiPosts" }) },
@@ -39,16 +57,43 @@ export function MoreScreen() {
   ];
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
-      <Text style={[s.h1, { marginBottom: 16 }]}>More</Text>
-      <Card style={{ marginBottom: 16 }}>
-        <T bold size={16}>
-          {business?.name}
-        </T>
-        <T muted>{prettyPhone(user?.phone)}</T>
-        {business?.gstin && (
-          <T muted size={12} style={{ marginTop: 2 }}>
-            GSTIN {business.gstin}
-          </T>
+      <Text style={[s.h1, { marginBottom: 14 }]}>More</Text>
+      <Card style={{ marginBottom: 14, backgroundColor: C.ink, borderColor: C.ink }}>
+        <View style={s.between}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 17 }}>{business?.name}</Text>
+            <Text style={{ color: "#ffffffaa", fontSize: 13, marginTop: 2 }}>{user?.phone ? prettyPhone(user.phone) : user?.email ?? ""}</Text>
+            {business?.gstin && (
+              <Text style={{ color: "#ffffff88", fontSize: 11, marginTop: 2 }}>GSTIN {business.gstin}</Text>
+            )}
+          </View>
+          <Pressable onPress={() => nav.push({ name: "billing" })} style={{ backgroundColor: C.brand, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
+            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 12 }}>⚡ {business?.aiCredits ?? 0} credits</Text>
+          </Pressable>
+        </View>
+        {businesses.length > 1 && (
+          <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#ffffff1f", gap: 6 }}>
+            <Text style={{ color: C.teal, fontSize: 11, fontWeight: "800" }}>SWITCH BUSINESS</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {businesses.map((b) => {
+                const active = b.id === business?.id;
+                return (
+                  <Pressable
+                    key={b.id}
+                    onPress={() => onSwitch(b.id)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      backgroundColor: active ? C.teal : "#ffffff1a",
+                    }}
+                  >
+                    <Text style={{ color: active ? C.ink : "#fff", fontWeight: "700", fontSize: 12 }}>{b.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
         )}
       </Card>
       <Card style={{ paddingVertical: 4 }}>
@@ -66,12 +111,196 @@ export function MoreScreen() {
         ))}
       </Card>
       <T muted size={12} style={{ marginTop: 16, textAlign: "center" }}>
-        Google Post, Google Media, competitors, keywords and the poster maker are in the Depioro web app.
+        Google Post, Google Media, competitors, keywords and the poster maker are in the DEPIORO AI web app.
       </T>
       <T muted size={11} style={{ marginTop: 4, textAlign: "center" }}>
         Server: {API_URL}
       </T>
       <Button title="Log out" variant="secondary" onPress={logout} style={{ marginTop: 16 }} />
+    </ScrollView>
+  );
+}
+
+interface BillingPlan {
+  id: string;
+  code: string;
+  name: string;
+  monthlyPrice: number;
+  annualPrice: number;
+  monthlyCredits: number;
+  maxBusinesses: number;
+  features: string[];
+}
+interface BillingOverview {
+  aiCredits: number;
+  subscription: { status: string; billingCycle: string; currentPeriodEnd: string; plan: BillingPlan } | null;
+  ledger: { id: string; delta: number; balanceAfter: number; reason: string; createdAt: string }[];
+  creditCosts: Record<string, number>;
+}
+
+export function BillingScreen() {
+  const nav = useNav();
+  const overview = useApi<BillingOverview>("/billing/overview", nav.version);
+  const plans = useApi<BillingPlan[]>("/billing/plans", nav.version);
+
+  if (overview.error) return <ErrorBox message={overview.error} onRetry={overview.reload} />;
+  if (!overview.data || !plans.data) return <Loading />;
+
+  const sub = overview.data.subscription;
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={overview.loading} onRefresh={overview.reload} />}>
+      <View style={{ backgroundColor: C.ink, borderRadius: 22, padding: 18, gap: 6 }}>
+        <Text style={{ color: C.teal, fontSize: 11, fontWeight: "800", letterSpacing: 0.8 }}>AI CREDITS BALANCE</Text>
+        <Text style={{ color: "#fff", fontSize: 36, fontWeight: "900" }}>{overview.data.aiCredits} credits</Text>
+        <Text style={{ color: "#ffffffb3", fontSize: 13 }}>
+          {sub ? `${sub.plan.name} plan (${sub.billingCycle.toLowerCase()}) · ${sub.status}` : "Free tier"}
+        </Text>
+      </View>
+
+      <Card>
+        <T bold size={16} style={{ marginBottom: 8 }}>
+          Available plans
+        </T>
+        <View style={{ gap: 10 }}>
+          {plans.data.map((p) => {
+            const current = sub?.plan.code === p.code;
+            return (
+              <View key={p.id} style={{ borderWidth: 1, borderColor: current ? C.brand : C.border, backgroundColor: current ? C.brandSoft : "#fff", borderRadius: 14, padding: 12, gap: 4 }}>
+                <View style={s.between}>
+                  <T bold size={15}>
+                    {p.name}
+                  </T>
+                  {current ? <Badge text="Current" color="#fff" bg={C.brand} /> : <T bold>{p.monthlyPrice === 0 ? "Free" : `${rupees(p.monthlyPrice)}/mo`}</T>}
+                </View>
+                <T muted size={12}>
+                  {p.monthlyCredits} AI credits / month · up to {p.maxBusinesses} business{p.maxBusinesses > 1 ? "es" : ""}
+                </T>
+              </View>
+            );
+          })}
+        </View>
+        <T muted size={12} style={{ marginTop: 10 }}>
+          Plan upgrades and Razorpay checkout are available in the DEPIORO AI web app.
+        </T>
+      </Card>
+
+      <Card>
+        <T bold size={16} style={{ marginBottom: 8 }}>
+          Recent credit activity
+        </T>
+        {overview.data.ledger.length === 0 ? (
+          <T muted size={13}>
+            No credit transactions yet.
+          </T>
+        ) : (
+          overview.data.ledger.slice(0, 12).map((l, i) => (
+            <View key={l.id} style={[s.between, { paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9" }]}>
+              <View style={{ flex: 1 }}>
+                <T bold size={13}>
+                  {l.reason.replace(/_/g, " ")}
+                </T>
+                <T muted size={11}>
+                  {timeAgo(l.createdAt)} · Balance {l.balanceAfter}
+                </T>
+              </View>
+              <T bold style={{ color: l.delta >= 0 ? C.got : C.gave }}>
+                {l.delta >= 0 ? `+${l.delta}` : l.delta}
+              </T>
+            </View>
+          ))
+        )}
+      </Card>
+    </ScrollView>
+  );
+}
+
+interface Ticket {
+  id: string;
+  ticketNumber: string;
+  subject: string;
+  category: string;
+  priority: string;
+  status: string;
+  updatedAt: string;
+  _count?: { messages: number };
+}
+
+export function SupportScreen() {
+  const nav = useNav();
+  const toast = useToast();
+  const { data, loading, error, reload } = useApi<Ticket[]>("/support/tickets", nav.version);
+  const [creating, setCreating] = useState(false);
+  const [subject, setSubject] = useState("");
+  const [category, setCategory] = useState<"GENERAL" | "BILLING" | "INTEGRATIONS" | "BUG">("GENERAL");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    setBusy(true);
+    try {
+      await post("/support/tickets", { subject: subject.trim(), category, description: description.trim() });
+      toast("Support ticket created ✅");
+      setSubject("");
+      setDescription("");
+      setCreating(false);
+      reload();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+      <View style={s.between}>
+        <Text style={s.h1}>Help & Support</Text>
+        <Button small title={creating ? "Close" : "+ New ticket"} variant={creating ? "secondary" : "primary"} onPress={() => setCreating(!creating)} />
+      </View>
+
+      {creating && (
+        <Card>
+          <Input label="Subject *" value={subject} onChangeText={setSubject} placeholder="e.g. Google Business connection help" />
+          <T muted size={12} style={{ marginBottom: 6 }}>
+            Category
+          </T>
+          <Segmented
+            value={category}
+            onChange={setCategory}
+            options={[
+              ["GENERAL", "General"],
+              ["BILLING", "Billing"],
+              ["INTEGRATIONS", "Connect"],
+              ["BUG", "Bug"],
+            ]}
+          />
+          <View style={{ height: 12 }} />
+          <Input label="Describe your issue *" value={description} onChangeText={setDescription} multiline style={{ minHeight: 96, textAlignVertical: "top" }} placeholder="Tell us what happened..." />
+          <Button title="Submit ticket" onPress={submit} loading={busy} disabled={subject.trim().length < 3 || description.trim().length < 5} />
+        </Card>
+      )}
+
+      {data.length === 0 ? (
+        <EmptyState icon="🛟" title="No support tickets yet" subtitle="Need help connecting Google, Instagram, or billing? Raise a ticket anytime." action={{ label: "+ New ticket", onPress: () => setCreating(true) }} />
+      ) : (
+        data.map((t) => (
+          <Card key={t.id} style={{ gap: 6 }}>
+            <View style={s.between}>
+              <Badge text={t.ticketNumber} color={C.brandDark} bg={C.brandSoft} />
+              <Badge text={t.status} color={t.status === "OPEN" ? C.amber : C.got} bg={t.status === "OPEN" ? C.amberSoft : "#ecfdf5"} />
+            </View>
+            <T bold size={15}>
+              {t.subject}
+            </T>
+            <T muted size={12}>
+              {t.category} · {timeAgo(t.updatedAt)} · {t._count?.messages ?? 1} message(s)
+            </T>
+          </Card>
+        ))
+      )}
     </ScrollView>
   );
 }
@@ -114,7 +343,7 @@ export function OrdersScreen() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
       <Text style={s.h1}>Online orders</Text>
-      {data.length === 0 && <T muted>No orders yet. Share your store link on WhatsApp to get orders.</T>}
+      {data.length === 0 && <EmptyState icon="🛒" title="No orders yet" subtitle="Share your website link on WhatsApp to start receiving orders." />}
       {data.map((o) => {
         const st = ORDER_STATUS[o.status];
         return (
@@ -218,19 +447,25 @@ export function ProductsScreen() {
       <TextInput placeholder="🔍  Search products" placeholderTextColor={C.faint} value={q} onChangeText={setQ} style={[s.input, { marginBottom: 12 }]} />
       {error && <ErrorBox message={error} onRetry={reload} />}
       <Card style={{ paddingVertical: 4 }}>
-        {(data ?? []).map((p, i) => (
-          <View key={p.id} style={[s.between, { paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9" }]}>
-            <View style={{ flex: 1 }}>
-              <T bold>{p.name}</T>
-              <T muted size={12}>
-                GST {p.gstRate}% {p.stock != null ? `· Stock ${p.stock}` : ""}
+        {(data ?? []).length === 0 ? (
+          <T muted style={{ paddingVertical: 16, textAlign: "center" }}>
+            No products added yet.
+          </T>
+        ) : (
+          (data ?? []).map((p, i) => (
+            <View key={p.id} style={[s.between, { paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9" }]}>
+              <View style={{ flex: 1 }}>
+                <T bold>{p.name}</T>
+                <T muted size={12}>
+                  GST {p.gstRate}% {p.stock != null ? `· Stock ${p.stock}` : ""}
+                </T>
+              </View>
+              <T bold>
+                {rupees(p.price)}/{p.unit}
               </T>
             </View>
-            <T bold>
-              {rupees(p.price)}/{p.unit}
-            </T>
-          </View>
-        ))}
+          ))
+        )}
       </Card>
     </ScrollView>
   );
@@ -272,9 +507,12 @@ export function CampaignScreen() {
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
-      <Text style={[s.h1, { marginBottom: 12 }]}>Send offer</Text>
-      <T muted size={12} style={{ marginBottom: 8 }}>
-        Templates
+      <Text style={[s.h1, { marginBottom: 4 }]}>Send offer</Text>
+      <T muted size={13} style={{ marginBottom: 14 }}>
+        1. Choose audience → 2. Pick or write message → 3. Preview & send
+      </T>
+      <T bold size={13} style={{ marginBottom: 8 }}>
+        Quick templates
       </T>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
         {templates?.map((t) => (
@@ -284,14 +522,16 @@ export function CampaignScreen() {
               setMessage(t.message);
               setName(t.title);
             }}
-            style={{ borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: "#fff" }}
+            style={{ borderWidth: 1, borderColor: name === t.title ? C.brand : C.border, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: name === t.title ? C.brandSoft : "#fff" }}
           >
-            <T size={13}>{t.title}</T>
+            <T size={13} style={{ color: name === t.title ? C.brandDark : C.text, fontWeight: "600" }}>
+              {t.title}
+            </T>
           </Pressable>
         ))}
       </View>
-      <T muted size={12} style={{ marginBottom: 6 }}>
-        Send via
+      <T bold size={13} style={{ marginBottom: 6 }}>
+        1. Channel & Audience
       </T>
       <Segmented
         value={channel}
@@ -301,10 +541,7 @@ export function CampaignScreen() {
           ["CALL", "Voice call"],
         ]}
       />
-      <View style={{ height: 12 }} />
-      <T muted size={12} style={{ marginBottom: 6 }}>
-        Send to
-      </T>
+      <View style={{ height: 10 }} />
       <Segmented
         value={audience}
         onChange={setAudience}
@@ -313,12 +550,12 @@ export function CampaignScreen() {
           ["DUE", "With dues"],
         ]}
       />
-      <View style={{ height: 12 }} />
-      <Input label="Message ({name}, {business}, {balance}, {store})" value={message} onChangeText={setMessage} multiline style={{ minHeight: 120, textAlignVertical: "top" }} />
+      <View style={{ height: 14 }} />
+      <Input label="2. Message ({name}, {business}, {balance}, {store})" value={message} onChangeText={setMessage} multiline style={{ minHeight: 120, textAlignVertical: "top" }} />
       {preview && (
-        <Card style={{ backgroundColor: "#e7fbe9", borderColor: "#c6f0cc", marginBottom: 12 }}>
-          <T bold size={12} style={{ marginBottom: 4 }}>
-            {preview.count} customers · preview
+        <Card style={{ backgroundColor: C.brandSoft, borderColor: "#d8ccff", marginBottom: 12 }}>
+          <T bold size={12} style={{ color: C.brandDark, marginBottom: 4 }}>
+            3. Preview · {preview.count} customer{preview.count === 1 ? "" : "s"}
           </T>
           <T size={13}>{preview.sample}</T>
         </Card>

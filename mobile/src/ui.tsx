@@ -16,16 +16,16 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-// Depioro brand (depioro9.in): deep green-black ink + emerald/teal accent
+// DEPIORO AI brand: Deep Navy (#10172D) + Electric Violet (#7657F6) + Cyan (#19C8D8)
 export const C = {
-  brand: "#059669",
-  brandDark: "#047857",
-  brandSoft: "#ecfdf5",
-  ink: "#04170f",
-  teal: "#2dd4bf",
-  bg: "#f5f8f6",
+  brand: "#7657F6",
+  brandDark: "#5B3CE6",
+  brandSoft: "#F1EEFF",
+  ink: "#10172D",
+  teal: "#19C8D8",
+  bg: "#F6F7FB",
   card: "#ffffff",
-  text: "#0e1a15",
+  text: "#0F172A",
   muted: "#64748b",
   faint: "#94a3b8",
   border: "#e2e8f0",
@@ -37,7 +37,7 @@ export const C = {
 };
 
 type Variant = "primary" | "secondary" | "danger" | "success" | "whatsapp" | "ghost";
-const BG: Record<Variant, string> = { primary: C.ink, secondary: C.card, danger: C.gave, success: C.got, whatsapp: C.whatsapp, ghost: "transparent" };
+const BG: Record<Variant, string> = { primary: C.brand, secondary: C.card, danger: C.gave, success: C.got, whatsapp: C.whatsapp, ghost: "transparent" };
 
 export function Button({
   title,
@@ -117,6 +117,23 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
   );
 }
 
+export function EmptyState({ icon, title, subtitle, action }: { icon: string; title: string; subtitle?: string; action?: { label: string; onPress: () => void } }) {
+  return (
+    <Card style={{ alignItems: "center", paddingVertical: 28, gap: 8 }}>
+      <Text style={{ fontSize: 32 }}>{icon}</Text>
+      <T bold size={16} style={{ textAlign: "center" }}>
+        {title}
+      </T>
+      {!!subtitle && (
+        <T muted size={13} style={{ textAlign: "center", lineHeight: 19 }}>
+          {subtitle}
+        </T>
+      )}
+      {action && <Button small title={action.label} onPress={action.onPress} style={{ marginTop: 4 }} />}
+    </Card>
+  );
+}
+
 export function Badge({ text, color = C.muted, bg = "#f1f5f9" }: { text: string; color?: string; bg?: string }) {
   return (
     <View style={{ backgroundColor: bg, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, alignSelf: "flex-start" }}>
@@ -176,7 +193,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={show}>
       {children}
       {msg && (
-        <Animated.View pointerEvents="none" style={[s.toast, { opacity, backgroundColor: msg.error ? C.gave : C.text }]}>
+        <Animated.View pointerEvents="none" style={[s.toast, { opacity, backgroundColor: msg.error ? C.gave : C.ink }]}>
           <Text style={{ color: "#fff", fontWeight: "600", textAlign: "center" }}>{msg.text}</Text>
         </Animated.View>
       )}
@@ -189,13 +206,13 @@ export const s = StyleSheet.create({
   btn: { borderRadius: 999, paddingVertical: 13, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", flexDirection: "row" },
   btnSmall: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999 },
   btnText: { fontSize: 15, fontWeight: "700" },
-  card: { backgroundColor: C.card, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: "#eef0f4" },
+  card: { backgroundColor: C.card, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: "#e8ebf2" },
   label: { fontSize: 13, fontWeight: "600", color: "#334155", marginBottom: 6 },
   input: { borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: C.text, backgroundColor: "#fff" },
-  segment: { flexDirection: "row", backgroundColor: "#f1f5f9", borderRadius: 12, padding: 3 },
+  segment: { flexDirection: "row", backgroundColor: "#eef0f6", borderRadius: 12, padding: 3 },
   segmentItem: { flex: 1, paddingVertical: 8, alignItems: "center", borderRadius: 9 },
   segmentActive: { backgroundColor: "#fff", shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
-  backdrop: { flex: 1, backgroundColor: "rgba(15,23,42,0.4)" },
+  backdrop: { flex: 1, backgroundColor: "rgba(16,23,45,0.45)" },
   sheet: { backgroundColor: "#fff", borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: "88%" },
   sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 16, borderBottomWidth: 1, borderBottomColor: "#f1f5f9", marginBottom: 12 },
   toast: { position: "absolute", bottom: 100, left: 24, right: 24, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 16 },

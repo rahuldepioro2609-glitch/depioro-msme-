@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Depioro",
+    "name": "DEPIORO AI",
     "slug": "depioro",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,7 +11,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#f7f3ea",
+        "backgroundColor": "#10172D",
         "foregroundImage": "./assets/brand/icon-1024.png"
       },
       "predictiveBackGestureEnabled": false
@@ -22,11 +22,11 @@
     "plugins": [
       "expo-secure-store"
     ],
-    "primaryColor": "#059669",
+    "primaryColor": "#7657F6",
     "splash": {
       "image": "./assets/brand/depioro-mark.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#10172D"
     }
   }
 }
