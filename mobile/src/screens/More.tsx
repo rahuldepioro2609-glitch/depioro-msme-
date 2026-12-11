@@ -572,7 +572,9 @@ export function AutomationScreen() {
   const nav = useNav();
   const toast = useToast();
   const { data, error, reload, setData } = useApi<{ rules: AutomationRule[]; providers: { whatsapp: string; voice: string } }>("/automations", nav.version);
+  const reportPreview = useApi<{ text: string }>("/ai/report/preview", nav.version);
   const [running, setRunning] = useState(false);
+  const [sendingReport, setSendingReport] = useState(false);
 
   async function toggle(rule: AutomationRule, enabled: boolean) {
     setData((d) => (d ? { ...d, rules: d.rules.map((r) => (r.id === rule.id ? { ...r, enabled } : r)) } : d));
@@ -594,13 +596,24 @@ export function AutomationScreen() {
       setRunning(false);
     }
   }
+  async function sendReportNow() {
+    setSendingReport(true);
+    try {
+      await post("/ai/report/send");
+      toast("Daily WhatsApp report sent ✅");
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setSendingReport(false);
+    }
+  }
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!data) return <Loading />;
   const testMode = data.providers.whatsapp === "mock" || data.providers.voice === "mock";
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}>
-      <Text style={s.h1}>Automation</Text>
+      <Text style={s.h1}>Marketing settings</Text>
       {testMode && (
         <Card style={{ backgroundColor: C.amberSoft, borderColor: "#fde68a" }}>
           <T size={13} style={{ color: C.amber }}>
@@ -622,6 +635,16 @@ export function AutomationScreen() {
           {r.type === "PAYMENT_REMINDER" && <Button small variant="secondary" title="Run reminders now" loading={running} onPress={runNow} style={{ marginTop: 12, alignSelf: "flex-start" }} />}
         </Card>
       ))}
+      <Card style={{ backgroundColor: C.ink, borderColor: C.ink, gap: 10 }}>
+        <View style={s.between}>
+          <Text style={{ color: "#fff", fontWeight: "800", fontSize: 15 }}>Daily WhatsApp Report</Text>
+          <Badge text="Preview" color={C.ink} bg={C.teal} />
+        </View>
+        <Text style={{ color: "#ffffffcc", fontSize: 13, lineHeight: 19 }}>
+          {reportPreview.data?.text ?? "Loading today's WhatsApp report preview..."}
+        </Text>
+        <Button title="📲 Send Test Report on WhatsApp" variant="whatsapp" loading={sendingReport} onPress={sendReportNow} />
+      </Card>
     </ScrollView>
   );
 }
