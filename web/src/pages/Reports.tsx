@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, Card, Input, PageHeader, Spinner, StatCard } from "../components/ui";
+import { Button, Card, ErrorState, Input, PageHeader, Spinner, StatCard } from "../components/ui";
 import { api } from "../lib/api";
 import { dateIN, rupees } from "../lib/format";
 
@@ -20,7 +20,7 @@ interface GstReport {
 export function ReportsPage() {
   const now = new Date();
   const [month, setMonth] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
-  const { data, isLoading } = useQuery({ queryKey: ["gst", month], queryFn: () => api<GstReport>(`/reports/gst?month=${month}`) });
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ["gst", month], queryFn: () => api<GstReport>(`/reports/gst?month=${month}`) });
 
   function exportCsv() {
     if (!data) return;
@@ -49,7 +49,9 @@ export function ReportsPage() {
           </>
         }
       />
-      {isLoading || !data ? (
+      {isError ? (
+        <ErrorState onRetry={() => refetch()} />
+      ) : isLoading || !data ? (
         <Spinner />
       ) : (
         <>

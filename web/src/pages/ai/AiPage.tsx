@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
-import { Badge, PageHeader, Spinner } from "../../components/ui";
+import { Badge, ErrorState, PageHeader, Spinner } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { AiStatus } from "../../lib/types";
 import { AiSettingsTab } from "./AiSettings";
@@ -32,7 +32,7 @@ type TabId = (typeof TABS)[number]["id"];
 export function AiPage() {
   const [params] = useSearchParams();
   const tab = (TABS.find((t) => t.id === params.get("tab"))?.id ?? "overview") as TabId;
-  const { data: status } = useQuery({ queryKey: ["ai-status"], queryFn: () => api<AiStatus>("/ai/status") });
+  const { data: status, isError, refetch } = useQuery({ queryKey: ["ai-status"], queryFn: () => api<AiStatus>("/ai/status") });
 
   return (
     <>
@@ -43,14 +43,17 @@ export function AiPage() {
         subtitle={TABS.find((t) => t.id === tab)!.subtitle}
         actions={
           status && (
-            <Badge color={status.mode === "claude" ? "green" : "amber"} className="px-3 py-1">
-              <Sparkles className="size-3.5" /> {status.mode === "claude" ? tr("Claude AI live") : tr("Test mode")}
+            <Badge color={status.mode === "mock" ? "amber" : "green"} className="px-3 py-1">
+              <Sparkles className="size-3.5" />{" "}
+              {status.mode === "gemini" ? tr("Gemini AI live") : status.mode === "claude" ? tr("Claude AI live") : tr("Test mode")}
             </Badge>
           )
         }
       />
       </div>
-      {!status ? (
+      {isError ? (
+        <ErrorState title={tr("Could not connect to server")} text={tr("Check that the API is running and try again.")} onRetry={() => refetch()} />
+      ) : !status ? (
         <Spinner />
       ) : tab === "overview" ? (
         <OverviewTab />

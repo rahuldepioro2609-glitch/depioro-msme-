@@ -10,12 +10,46 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum Role {
+  OWNER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
 model User {
-  id        String    @id @default(cuid())
-  phone     String    @unique // E.164, e.g. +919876543210
-  name      String?
-  createdAt DateTime  @default(now())
-  business  Business?
+  id               String          @id @default(cuid())
+  phone            String?         @unique // E.164, e.g. +919876543210
+  email            String?         @unique
+  passwordHash     String?
+  emailVerified    Boolean         @default(false)
+  name             String?
+  role             Role            @default(OWNER)
+  suspended        Boolean         @default(false)
+  activeBusinessId String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  businesses       Business[]
+  authTokens       AuthToken[]
+  supportTickets   SupportTicket[]
+  auditLogs        AuditLog[]
+}
+
+model AuthToken {
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       AuthTokenType
+  tokenHash  String        @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@index([userId, type])
 }
 
 model Otp {
@@ -31,27 +65,30 @@ model Otp {
 }
 
 model Business {
-  id                String   @id @default(cuid())
-  ownerId           String   @unique
-  owner             User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  id                String    @id @default(cuid())
+  ownerId           String
+  owner             User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   name              String
   category          String?
   phone             String
   email             String?
   address           String?
   city              String?
-  stateCode         String   @default("08") // GST state code
+  stateCode         String    @default("08") // GST state code
   pincode           String?
   gstin             String?
   upiId             String?
-  invoicePrefix     String   @default("INV")
-  nextInvoiceNumber Int      @default(1)
+  invoicePrefix     String    @default("INV")
+  nextInvoiceNumber Int       @default(1)
   invoiceTerms      String?
-  storeSlug         String   @unique
-  storeEnabled      Boolean  @default(true)
+  storeSlug         String    @unique
+  storeEnabled      Boolean   @default(true)
   storeTagline      String?
   storeDeliveryNote String?
-  brandColor        String   @default("#059669")
+  brandColor        String    @default("#7657F6")
+  logoUrl           String?
+  coverUrl          String?
+  aiCredits         Int       @default(50)
   // Depioro AI marketing
   googlePlaceId     String?
   googleLat         Float?
@@ -68,28 +105,35 @@ model Business {
   metaPageId        String? // Facebook Page id for auto-posting
   metaIgUserId      String? // Instagram business account id
   metaAccessToken   String? // Page access token (never returned by the API)
-  aiLanguage        String   @default("hinglish") // hinglish | hindi | english
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  aiLanguage        String    @default("hinglish") // hinglish | hindi | english
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  customers   Customer[]
-  entries     LedgerEntry[]
-  products    Product[]
-  invoices    Invoice[]
-  orders      Order[]
-  campaigns   Campaign[]
-  messages    MessageLog[]
-  automations AutomationRule[]
-  posts       SocialPost[]
-  audits      GoogleAudit[]
-  aiChats     AiChatMessage[]
-  reviews     GoogleReview[]
-  keywords    KeywordRank[]
-  competitors CompetitorSnapshot[]
-  storeStats  StoreStat[]
-  gPosts      GooglePost[]
-  gMedia      GoogleMedia[]
-  images      StoredImage[]
+  customers      Customer[]
+  entries        LedgerEntry[]
+  products       Product[]
+  invoices       Invoice[]
+  orders         Order[]
+  campaigns      Campaign[]
+  messages       MessageLog[]
+  automations    AutomationRule[]
+  posts          SocialPost[]
+  audits         GoogleAudit[]
+  aiChats        AiChatMessage[]
+  reviews        GoogleReview[]
+  keywords       KeywordRank[]
+  competitors    CompetitorSnapshot[]
+  storeStats     StoreStat[]
+  gPosts         GooglePost[]
+  gMedia         GoogleMedia[]
+  images         StoredImage[]
+  subscription   Subscription?
+  payments       Payment[]
+  creditLedger   AiCreditLedger[]
+  notifications  Notification[]
+  supportTickets SupportTicket[]
+
+  @@index([ownerId])
 }
 
 model Customer {
@@ -536,4 +580,198 @@ model StoredImage {
   createdAt  DateTime     @default(now())
 
   @@index([businessId])
+}
+
+// ---------- SaaS Plans, Billing, Credits, Support & Audit ----------
+
+enum PlanCode {
+  FREE
+  STARTER
+  PROFESSIONAL
+  BUSINESS
+}
+
+enum BillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELLED
+}
+
+enum PaymentStatus {
+  CREATED
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_FOR_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Plan {
+  id             String         @id @default(cuid())
+  code           PlanCode       @unique
+  name           String
+  tagline        String
+  monthlyPrice   Int // in paise
+  annualPrice    Int // in paise
+  monthlyCredits Int
+  maxBusinesses  Int            @default(1)
+  features       Json           @default("[]")
+  active         Boolean        @default(true)
+  sortOrder      Int            @default(0)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  subscriptions  Subscription[]
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  businessId         String             @unique
+  business           Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  planId             String
+  plan               Plan               @relation(fields: [planId], references: [id])
+  billingCycle       BillingCycle       @default(MONTHLY)
+  status             SubscriptionStatus @default(ACTIVE)
+  razorpaySubId      String?
+  currentPeriodStart DateTime           @default(now())
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  payments           Payment[]
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  businessId        String
+  business          Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  subscriptionId    String?
+  subscription      Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  provider          String        @default("RAZORPAY") // RAZORPAY | MANUAL
+  razorpayOrderId   String?       @unique
+  razorpayPaymentId String?
+  razorpaySignature String?
+  amount            Int // in paise
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  invoiceNumber     String?
+  notes             String?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+
+  @@index([businessId, createdAt])
+}
+
+model AiCreditLedger {
+  id           String   @id @default(cuid())
+  businessId   String
+  business     Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  delta        Int
+  balanceAfter Int
+  reason       String // PLAN_GRANT | AI_POST | AI_AUDIT | AI_REPLY | AI_CHAT | AI_IMAGE | ADMIN_ADJUST | TOPUP
+  meta         Json?
+  createdAt    DateTime @default(now())
+
+  @@index([businessId, createdAt])
+}
+
+model Notification {
+  id         String    @id @default(cuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  title      String
+  body       String
+  type       String    @default("INFO") // INFO | SUCCESS | WARNING | ERROR
+  link       String?
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([businessId, createdAt])
+}
+
+model SupportTicket {
+  id           String           @id @default(cuid())
+  ticketNumber String           @unique
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessId   String?
+  business     Business?        @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  assignedToId String?
+  subject      String
+  category     String           @default("GENERAL") // GENERAL | BILLING | INTEGRATIONS | BUG | FEATURE
+  priority     TicketPriority   @default(MEDIUM)
+  status       TicketStatus     @default(OPEN)
+  resolvedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  messages     SupportMessage[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model SupportMessage {
+  id             String        @id @default(cuid())
+  ticketId       String
+  ticket         SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderId       String
+  isAdmin        Boolean       @default(false)
+  isInternal     Boolean       @default(false)
+  body           String
+  attachmentName String?
+  attachmentUrl  String?
+  createdAt      DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model PaymentWebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String   @default("RAZORPAY")
+  eventId     String   @unique
+  eventType   String
+  payload     Json
+  processedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  businessId String?
+  action     String
+  targetType String?
+  targetId   String?
+  meta       Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([businessId, createdAt])
 }

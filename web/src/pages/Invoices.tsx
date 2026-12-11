@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FilePlus2, FileText, Search } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, Card, EmptyState, Input, PageHeader, Spinner, cx } from "../components/ui";
+import { Button, Card, EmptyState, ErrorState, Input, PageHeader, Spinner, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { dateIN, rupees } from "../lib/format";
 import type { Invoice, InvoiceStatus } from "../lib/types";
@@ -19,7 +19,7 @@ const FILTERS: [InvoiceStatus | "", string][] = [
 export function InvoicesPage() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<InvoiceStatus | "">("");
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["invoices", q, status],
     queryFn: () => api<Invoice[]>(`/invoices?q=${encodeURIComponent(q)}${status ? `&status=${status}` : ""}`),
     placeholderData: (p) => p,
@@ -54,7 +54,9 @@ export function InvoicesPage() {
             ))}
           </div>
         </div>
-        {isLoading ? (
+        {isError ? (
+          <div className="p-4"><ErrorState onRetry={() => refetch()} /></div>
+        ) : isLoading ? (
           <Spinner />
         ) : !data?.length ? (
           <EmptyState

@@ -11,7 +11,10 @@ declare global {
     interface Request {
       userId?: string;
       userPhone?: string;
+      userEmail?: string;
+      userRole?: "OWNER" | "ADMIN" | "SUPER_ADMIN";
       business?: Business;
+      businesses?: Business[];
     }
   }
 }
@@ -20,7 +23,7 @@ export function signToken(userId: string): string {
   return jwt.sign({ sub: userId }, config.jwtSecret, { expiresIn: "30d" });
 }
 
-/** Requires a valid Bearer token. Attaches req.userId and (if created) req.business. */
+/** Requires a valid Bearer token. Attaches req.userId, req.userRole, req.businesses, and active req.business. */
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
@@ -32,19 +35,32 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   } catch {
     throw new HttpError(401, "Session expired, please log in again");
   }
-  const user = await prisma.user.findUnique({ where: { id: sub }, include: { business: true } });
+  const user = await prisma.user.findUnique({
+    where: { id: sub },
+    include: { businesses: { orderBy: { createdAt: "asc" } } },
+  });
   if (!user) throw new HttpError(401, "Account not found");
+  if (user.suspended) throw new HttpError(403, "Account is suspended. Please contact support.");
   req.userId = user.id;
-  req.userPhone = user.phone;
-  req.business = user.business ?? undefined;
+  req.userPhone = user.phone ?? undefined;
+  req.userEmail = user.email ?? undefined;
+  req.userRole = user.role;
+  req.businesses = user.businesses;
+  req.business =
+    user.businesses.find((b) => b.id === user.activeBusinessId) ??
+    user.businesses[0] ??
+    undefined;
   next();
 }
 
-export const isAdminPhone = (phone?: string) => Boolean(phone && config.adminPhones.has(phone));
+export const isAdminPhone = (phone?: string | null) => Boolean(phone && config.adminPhones.has(phone));
 
-/** Use after requireAuth. Checked on every request, so removing a number from ADMIN_PHONES locks it out at once. */
+/** Use after requireAuth. Allows SUPER_ADMIN / ADMIN roles or numbers in ADMIN_PHONES. */
 export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
-  if (!isAdminPhone(req.userPhone)) throw new HttpError(403, "Only the Depioro team can open this page");
+  const isRoleAdmin = req.userRole === "ADMIN" || req.userRole === "SUPER_ADMIN";
+  if (!isRoleAdmin && !isAdminPhone(req.userPhone)) {
+    throw new HttpError(403, "Only the Depioro team can open this page");
+  }
   next();
 }
 

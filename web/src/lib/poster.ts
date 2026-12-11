@@ -1,4 +1,11 @@
 export type PosterTheme = "festive" | "royal" | "fresh" | "night";
+export type PosterAspect = "square" | "portrait" | "landscape";
+
+export const POSTER_ASPECTS: { id: PosterAspect; label: string; width: number; height: number }[] = [
+  { id: "square", label: "1:1", width: 1080, height: 1080 },
+  { id: "portrait", label: "4:5", width: 1080, height: 1350 },
+  { id: "landscape", label: "16:9", width: 1200, height: 675 },
+];
 
 export const THEMES: { id: PosterTheme; name: string; from: string; to: string; accent: string; text: string }[] = [
   { id: "festive", name: "Festive", from: "#f97316", to: "#be123c", accent: "#fde047", text: "#ffffff" },
@@ -15,6 +22,8 @@ export interface PosterContent {
   footerLine1: string;
   footerLine2: string;
   theme: PosterTheme;
+  aspect?: PosterAspect;
+  customColor?: string | null;
 }
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
@@ -32,72 +41,82 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
   return lines;
 }
 
-/** Draws a 1080×1080 offer/festival poster (WhatsApp status, Instagram, Facebook). */
+/** Draws an offer/festival poster in 1:1, 4:5, or 16:9 (WhatsApp status, Instagram, Facebook). */
 export function drawPoster(canvas: HTMLCanvasElement, p: PosterContent) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  const S = 1080;
-  canvas.width = S;
-  canvas.height = S;
+  const spec = POSTER_ASPECTS.find((a) => a.id === p.aspect) ?? POSTER_ASPECTS[0];
+  const W = spec.width;
+  const H = spec.height;
+  const compact = H < 800;
+  canvas.width = W;
+  canvas.height = H;
   const theme = THEMES.find((t) => t.id === p.theme) ?? THEMES[0];
+  const fromColor = p.customColor || theme.from;
+  const toColor = p.customColor ? "#10172D" : theme.to;
 
-  const g = ctx.createLinearGradient(0, 0, S, S);
-  g.addColorStop(0, theme.from);
-  g.addColorStop(1, theme.to);
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, fromColor);
+  g.addColorStop(1, toColor);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, S, S);
+  ctx.fillRect(0, 0, W, H);
 
   ctx.globalAlpha = 0.12;
   ctx.fillStyle = "#fff";
   ctx.beginPath();
-  ctx.arc(S - 120, 140, 260, 0, Math.PI * 2);
+  ctx.arc(W - 120, 140, compact ? 180 : 260, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(80, S - 80, 200, 0, Math.PI * 2);
+  ctx.arc(80, H - 80, compact ? 140 : 200, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 
   const font = (w: number, size: number) => `${w} ${size}px Inter, system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.fillStyle = theme.text;
-  ctx.font = font(700, 44);
-  ctx.fillText(p.businessName.toUpperCase(), S / 2, 130, S - 120);
+  ctx.font = font(700, compact ? 34 : 44);
+  ctx.fillText(p.businessName.toUpperCase(), W / 2, compact ? 75 : 130, W - 120);
 
-  let y = 230;
+  let y = compact ? 150 : 230;
   if (p.badge) {
-    ctx.font = font(900, 72);
-    const bw = Math.min(ctx.measureText(p.badge).width + 100, S - 120);
+    ctx.font = font(900, compact ? 48 : 72);
+    const bw = Math.min(ctx.measureText(p.badge).width + 90, W - 120);
+    const bh = compact ? 84 : 130;
+    const by = compact ? 110 : 200;
     ctx.fillStyle = theme.accent;
     ctx.beginPath();
-    ctx.roundRect((S - bw) / 2, 200, bw, 130, 65);
+    ctx.roundRect((W - bw) / 2, by, bw, bh, bh / 2);
     ctx.fill();
-    ctx.fillStyle = theme.from;
-    ctx.fillText(p.badge, S / 2, 290, bw - 60);
-    y = 470;
+    ctx.fillStyle = fromColor;
+    ctx.fillText(p.badge, W / 2, by + (compact ? 58 : 90), bw - 60);
+    y = compact ? 280 : H * 0.43;
   } else {
-    y = 400;
+    y = compact ? 235 : H * 0.37;
   }
 
   ctx.fillStyle = theme.text;
-  ctx.font = font(900, 104);
-  const head = wrap(ctx, p.headline, S - 140).slice(0, 3);
-  head.forEach((l, i) => ctx.fillText(l, S / 2, y + i * 116));
+  const headSize = compact ? 74 : 104;
+  const lineH = compact ? 84 : 116;
+  ctx.font = font(900, headSize);
+  const head = wrap(ctx, p.headline, W - 140).slice(0, compact ? 2 : 3);
+  head.forEach((l, i) => ctx.fillText(l, W / 2, y + i * lineH));
 
-  ctx.font = font(500, 44);
+  ctx.font = font(500, compact ? 34 : 44);
   ctx.globalAlpha = 0.92;
-  const sub = wrap(ctx, p.subtext, S - 200).slice(0, 3);
-  const subY = y + head.length * 116 + 30;
-  sub.forEach((l, i) => ctx.fillText(l, S / 2, subY + i * 58));
+  const sub = wrap(ctx, p.subtext, W - 200).slice(0, compact ? 2 : 3);
+  const subY = y + head.length * lineH + (compact ? 18 : 30);
+  sub.forEach((l, i) => ctx.fillText(l, W / 2, subY + i * (compact ? 44 : 58)));
   ctx.globalAlpha = 1;
 
+  const footerH = compact ? 120 : 170;
   ctx.fillStyle = "rgba(0,0,0,0.25)";
-  ctx.fillRect(0, S - 170, S, 170);
+  ctx.fillRect(0, H - footerH, W, footerH);
   ctx.fillStyle = theme.text;
-  ctx.font = font(700, 46);
-  ctx.fillText(p.footerLine1, S / 2, S - 100, S - 80);
-  ctx.font = font(500, 34);
+  ctx.font = font(700, compact ? 36 : 46);
+  ctx.fillText(p.footerLine1, W / 2, H - (compact ? 70 : 100), W - 80);
+  ctx.font = font(500, compact ? 26 : 34);
   ctx.globalAlpha = 0.85;
-  ctx.fillText(p.footerLine2, S / 2, S - 48, S - 80);
+  ctx.fillText(p.footerLine2, W / 2, H - (compact ? 32 : 48), W - 80);
   ctx.globalAlpha = 1;
 }
 

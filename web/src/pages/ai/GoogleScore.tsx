@@ -1,6 +1,6 @@
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CheckCircle2, Copy, ExternalLink, MapPin, MessageSquareReply, RefreshCw, Search, Star, XCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, Copy, Download, ExternalLink, MapPin, MessageSquareReply, Printer, RefreshCw, Search, Star, XCircle } from "lucide-react";
 import { ScoreGauge } from "../../components/ScoreGauge";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, Toggle, cx, errorText, useToast } from "../../components/ui";
@@ -42,6 +42,33 @@ export function GoogleTab({ status }: { status: AiStatus }) {
 
   const v = verdict(a.score);
   const prev = data.history.length > 1 ? data.history[data.history.length - 2] : null;
+
+  const downloadReport = () => {
+    const lines = [
+      `# DEPIORO AI — Business Audit Report`,
+      `Business: ${a.profile.name}`,
+      a.profile.address ? `Address: ${a.profile.address}` : null,
+      `Date: ${dateIN(a.createdAt, true)}`,
+      `Overall Score: ${a.score}/100 (${v.label})`,
+      `Rating: ${a.profile.rating ?? "-"} ★ · Reviews: ${a.profile.reviewCount} · Photos: ${a.profile.photoCount}`,
+      ``,
+      `## Detailed Breakdown`,
+      ...a.breakdown.map((b) => `- ${b.label}: ${b.points}/${b.max} pts${b.points < b.max ? ` — Tip: ${b.tip}` : " (Passed)"}`),
+      ``,
+      `## AI Action Plan`,
+      a.actions.summary,
+      ...a.actions.actions.map((x, i) => `${i + 1}. [${x.impact}] ${x.title}\n   Why: ${x.why}\n   How: ${x.how}`),
+    ].filter((x): x is string => x !== null);
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${a.profile.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-audit-report.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast(tr("Audit report downloaded"));
+  };
+
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-3">
@@ -63,9 +90,15 @@ export function GoogleTab({ status }: { status: AiStatus }) {
           <p className="mt-1 text-[11px] text-slate-400">
             {tr("Checked")} {dateIN(a.createdAt, true)} · {a.source === "PLACES" ? tr("live Google data") : tr("your checklist")}
           </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <div className="mt-4 flex flex-wrap justify-center gap-2 print:hidden">
             <Button size="sm" variant="secondary" onClick={() => setSetup(true)}>
               <RefreshCw className="size-3.5" /> {tr("Check again")}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={downloadReport}>
+              <Download className="size-3.5" /> {tr("Download")}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => window.print()}>
+              <Printer className="size-3.5" /> {tr("Print / PDF")}
             </Button>
             {a.profile.mapsUrl && (
               <a href={a.profile.mapsUrl} target="_blank" rel="noreferrer">

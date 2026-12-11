@@ -5,13 +5,17 @@ import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 import { config } from "./config.js";
+import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler, HttpError } from "./lib/http.js";
+import { logger } from "./lib/logger.js";
+import { createRateLimiter } from "./lib/rateLimit.js";
 import { adminRouter } from "./routes/admin.js";
 import { agentRouter } from "./routes/agent.js";
 import { aiRouter } from "./routes/ai.js";
 import { authRouter } from "./routes/auth.js";
+import { billingRouter, billingWebhookRouter } from "./routes/billing.js";
 import { businessRouter } from "./routes/business.js";
 import { customersRouter } from "./routes/customers.js";
 import { googlePublicRouter, googleRouter } from "./routes/googleConnect.js";
@@ -22,7 +26,30 @@ import { ordersRouter } from "./routes/orders.js";
 import { productsRouter } from "./routes/products.js";
 import { publicRouter } from "./routes/public.js";
 import { reportsRouter } from "./routes/reports.js";
+import { supportRouter } from "./routes/support.js";
+import { whatsappWebhookRouter } from "./routes/whatsappWebhook.js";
 import { serveStoredImage, UPLOAD_DIR } from "./services/images.js";
+
+const authLimiter = createRateLimiter({
+  name: "auth",
+  windowMs: 15 * 60_000,
+  maxRequests: 30,
+  message: "Too many authentication attempts. Please wait 15 minutes and try again.",
+});
+
+const publicLimiter = createRateLimiter({
+  name: "public",
+  windowMs: 60_000,
+  maxRequests: 120,
+});
+
+const aiLimiter = createRateLimiter({
+  name: "ai",
+  windowMs: 60 * 60_000,
+  maxRequests: Math.max(10, config.ai.maxCallsPerHour),
+  keyFn: (req) => req.business?.id ?? req.userId ?? req.ip ?? "unknown",
+  message: "Hourly AI call limit reached for this business. Please try again shortly.",
+});
 
 export function createApp() {
   const app = express();
@@ -52,26 +79,54 @@ export function createApp() {
       },
     }),
   );
-  app.use(express.json({ limit: "6mb" })); // poster images are uploaded as data URLs
-  if (!config.isProd) app.use(morgan("dev"));
+  app.use(
+    express.json({
+      limit: "6mb",
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
+  if (!config.isProd) {
+    app.use(morgan("dev"));
+  } else {
+    app.use((req, res, next) => {
+      const start = Date.now();
+      res.on("finish", () => {
+        if (req.path === "/api/health") return;
+        logger.info("http_request", { method: req.method, path: req.path, status: res.statusCode, durationMs: Date.now() - start });
+      });
+      next();
+    });
+  }
   app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "7d" }), serveStoredImage);
 
-  app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, name: "depioro-api" });
+  app.get("/api/health", async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ ok: true, name: "depioro-api", db: "ok", uptimeSeconds: Math.round(process.uptime()), timestamp: new Date().toISOString() });
+    } catch (err) {
+      logger.error("health_check_failed", { error: err instanceof Error ? err.message : "unknown" });
+      res.status(503).json({ ok: false, name: "depioro-api", db: "error" });
+    }
   });
   app.get("/api/meta", (_req, res) => {
     res.json({ states: STATES, gstRates: GST_RATES });
   });
 
-  app.use("/api/auth", authRouter);
-  app.use("/api/public", publicRouter);
+  app.use("/api/auth", authLimiter, authRouter);
+  app.use("/api/public", publicLimiter, publicRouter);
   app.use("/api/google", googlePublicRouter);
+  app.use("/api/billing", billingWebhookRouter);
+  app.use("/api/webhooks/whatsapp", whatsappWebhookRouter);
 
   app.use("/api/business", requireAuth, businessRouter);
+  app.use("/api/support", requireAuth, supportRouter);
 
   app.use("/api/admin", requireAuth, requireAdmin, adminRouter);
 
   const authed = [requireAuth, requireBusiness];
+  app.use("/api/billing", ...authed, billingRouter);
   app.use("/api/customers", ...authed, customersRouter);
   app.use("/api/products", ...authed, productsRouter);
   app.use("/api/invoices", ...authed, invoicesRouter);
@@ -81,7 +136,7 @@ export function createApp() {
   app.use("/api/automations", ...authed, automationsRouter);
   app.use("/api/messages", ...authed, messagesRouter);
   app.use("/api/reports", ...authed, reportsRouter);
-  app.use("/api/ai", ...authed, aiRouter);
+  app.use("/api/ai", ...authed, aiLimiter, aiRouter);
   app.use("/api/ai", ...authed, growthRouter);
   app.use("/api/ai", ...authed, agentRouter);
   app.use("/api/google", ...authed, googleRouter);

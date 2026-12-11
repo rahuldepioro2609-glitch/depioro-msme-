@@ -120,7 +120,12 @@ export function GooglePostsTab() {
 
 function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const [postType, setPostType] = useState<"UPDATE" | "OFFER" | "EVENT">("UPDATE");
   const [keyword, setKeyword] = useState("");
+  const [offerTitle, setOfferTitle] = useState("");
+  const [couponCode, setCouponCode] = useState("");
+  const [eventTitle, setEventTitle] = useState("");
+  const [eventDate, setEventDate] = useState("");
   const [summary, setSummary] = useState("");
   const [at, setAt] = useState("");
   const ai = useMutation({
@@ -128,8 +133,19 @@ function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
     onSuccess: (r) => setSummary(r.summary),
     onError: (e) => toast(errorText(e), "error"),
   });
+  const finalSummary = (() => {
+    const parts: string[] = [];
+    if (postType === "OFFER" && offerTitle.trim()) {
+      parts.push(`🎉 OFFER: ${offerTitle.trim()}${couponCode.trim() ? ` (Code: ${couponCode.trim().toUpperCase()})` : ""}`);
+    }
+    if (postType === "EVENT" && eventTitle.trim()) {
+      parts.push(`📅 EVENT: ${eventTitle.trim()}${eventDate ? ` · ${eventDate}` : ""}`);
+    }
+    if (summary.trim()) parts.push(summary.trim());
+    return parts.join("\n\n").slice(0, 1500);
+  })();
   const save = useMutation({
-    mutationFn: () => post("/ai/google-posts", { summary, scheduledAt: at ? new Date(at).toISOString() : undefined }),
+    mutationFn: () => post("/ai/google-posts", { summary: finalSummary, scheduledAt: at ? new Date(at).toISOString() : undefined }),
     onSuccess: () => {
       toast(at ? tr("Update scheduled") : tr("Update will post in a few minutes"));
       onSaved();
@@ -140,6 +156,39 @@ function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
   return (
     <Modal open onClose={onClose} title={tr("Google profile update")}>
       <div className="space-y-4">
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          {(
+            [
+              ["UPDATE", tr("Update")],
+              ["OFFER", tr("Offer")],
+              ["EVENT", tr("Event")],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} type="button" onClick={() => setPostType(k)} className={cx("rounded-lg py-1.5", postType === k ? "bg-white text-ink-900 shadow-sm" : "text-slate-600")}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {postType === "OFFER" && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Field label={tr("Offer title")}>
+              <Input value={offerTitle} onChange={(e) => setOfferTitle(e.target.value)} placeholder={tr("e.g. 15% off on festival sweets")} />
+            </Field>
+            <Field label={tr("Coupon code (optional)")}>
+              <Input value={couponCode} onChange={(e) => setCouponCode(e.target.value)} placeholder="SAVE15" />
+            </Field>
+          </div>
+        )}
+        {postType === "EVENT" && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Field label={tr("Event title")}>
+              <Input value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder={tr("e.g. Weekend Mega Sale")} />
+            </Field>
+            <Field label={tr("Event date")}>
+              <Input type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
+            </Field>
+          </div>
+        )}
         <Field label={tr("Keyword (optional)")}>
           <div className="flex gap-2">
             <Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={tr("e.g. kirana store near me")} />
@@ -148,13 +197,13 @@ function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
             </Button>
           </div>
         </Field>
-        <Field label={tr("Update text ({n}/1500)", { n: summary.length })}>
-          <Textarea value={summary} onChange={(e) => setSummary(e.target.value.slice(0, 1500))} className="min-h-40" />
+        <Field label={tr("Update text ({n}/1500)", { n: finalSummary.length })}>
+          <Textarea value={summary} onChange={(e) => setSummary(e.target.value.slice(0, 1500))} className="min-h-36" />
         </Field>
         <Field label={tr("Schedule (optional)")} hint={tr("Leave empty to post now")}>
           <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
         </Field>
-        <Button className="w-full" onClick={() => save.mutate()} loading={save.isPending} disabled={summary.trim().length < 10}>
+        <Button className="w-full" onClick={() => save.mutate()} loading={save.isPending} disabled={finalSummary.trim().length < 10}>
           {tr("Save update")}
         </Button>
       </div>

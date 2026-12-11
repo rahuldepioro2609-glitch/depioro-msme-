@@ -55,27 +55,68 @@ async function uniqueSlug(base: string, excludeId?: string) {
   return `${slugify(base)}-${publicId(8)}`;
 }
 
-/** Onboarding: create the business profile for the logged-in user. */
+/** Create a business profile (onboarding or adding another business) and switch to it. */
 businessRouter.post("/", async (req, res) => {
-  if (req.business) throw new HttpError(409, "Business already exists");
   const data = businessSchema.parse(req.body);
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId } });
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: req.userId },
+    include: { businesses: { include: { subscription: { include: { plan: true } } } } },
+  });
+  const maxAllowed = Math.max(1, ...user.businesses.map((b) => b.subscription?.plan.maxBusinesses ?? 1));
+  if (user.businesses.length >= maxAllowed) {
+    throw new HttpError(402, `Your current plan allows up to ${maxAllowed} business profile(s). Upgrade in Billing & Plans to add more.`);
+  }
   const { ownerName, ...rest } = data;
   if (ownerName) await prisma.user.update({ where: { id: user.id }, data: { name: ownerName } });
 
+  const phone = rest.phone ? normalizePhone(rest.phone) : user.phone;
+  if (!phone) throw new HttpError(400, "Business phone number is required");
+
+  const freePlan = await prisma.plan.findUnique({ where: { code: "FREE" } });
+  const initialCredits = freePlan?.monthlyCredits ?? 50;
   const business = await prisma.business.create({
     data: {
       ...rest,
       // GSTIN's first two digits are the state code
       stateCode: rest.gstin ? rest.gstin.slice(0, 2) : rest.stateCode,
-      phone: rest.phone ? normalizePhone(rest.phone) : user.phone,
+      phone,
       ownerId: user.id,
+      aiCredits: initialCredits,
       storeSlug: await uniqueSlug(rest.storeSlug ?? rest.name),
       invoicePrefix: rest.invoicePrefix ?? (rest.name.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() || "INV"),
     },
   });
+  if (freePlan) {
+    const now = new Date();
+    await prisma.subscription.create({
+      data: {
+        businessId: business.id,
+        planId: freePlan.id,
+        billingCycle: "MONTHLY",
+        status: "ACTIVE",
+        currentPeriodStart: now,
+        currentPeriodEnd: new Date(now.getTime() + 30 * 86400_000),
+      },
+    });
+    await prisma.aiCreditLedger.create({
+      data: { businessId: business.id, delta: initialCredits, balanceAfter: initialCredits, reason: "PLAN_GRANT", meta: { planCode: "FREE" } },
+    });
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { activeBusinessId: business.id } });
   await listRules(business.id); // create default automation rules
   res.status(201).json(publicBusiness(business));
+});
+
+businessRouter.get("/list", (req, res) => {
+  res.json((req.businesses ?? []).map(publicBusiness));
+});
+
+businessRouter.post("/switch", async (req, res) => {
+  const { businessId } = z.object({ businessId: z.string().min(1) }).parse(req.body);
+  const target = (req.businesses ?? []).find((b) => b.id === businessId);
+  if (!target) throw new HttpError(404, "Business not found");
+  await prisma.user.update({ where: { id: req.userId }, data: { activeBusinessId: target.id } });
+  res.json(publicBusiness(target));
 });
 
 businessRouter.get("/", (req, res) => {

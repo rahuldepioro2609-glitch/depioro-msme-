@@ -1,12 +1,13 @@
+import { FacebookIcon, InstagramIcon } from "../../components/BrandIcons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Copy, Download, Facebook, Instagram, MessageCircle, Save, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { CalendarClock, Copy, Download, MessageCircle, Save, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentQueue } from "../../components/AgentPosts";
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
-import { api, del, post } from "../../lib/api";
+import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
+import { api, del, post, put } from "../../lib/api";
 import { useBusiness } from "../../lib/auth";
 import { dateIN, prettyPhone, rupees } from "../../lib/format";
-import { THEMES, downloadCanvas, drawPoster } from "../../lib/poster";
+import { POSTER_ASPECTS, THEMES, downloadCanvas, drawPoster, type PosterAspect } from "../../lib/poster";
 import { tr } from "../../lib/i18n";
 import type { AiStatus, Festival, PostIdea, PosterThemeId, Product, SocialPost } from "../../lib/types";
 
@@ -18,7 +19,7 @@ const KINDS = [
   ["TIP", tr("Helpful tip")],
 ] as const;
 
-function usePoster(idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { badge?: string | null }) {
+function usePoster(idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { badge?: string | null }, aspect: PosterAspect, customColor: string | null) {
   const business = useBusiness();
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -31,8 +32,10 @@ function usePoster(idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { ba
       footerLine1: `Call / WhatsApp: ${prettyPhone(business.phone)}`,
       footerLine2: `${location.host}/s/${business.storeSlug}`,
       theme: idea.theme,
+      aspect,
+      customColor,
     });
-  }, [idea.headline, idea.subtext, idea.badge, idea.theme, business]);
+  }, [idea.headline, idea.subtext, idea.badge, idea.theme, aspect, customColor, business]);
   return ref;
 }
 
@@ -72,9 +75,12 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
     <div className="space-y-6">
       <AgentQueue />
       <Card className="p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">{tr("Upcoming festivals")}</h2>
-          <span className="text-xs text-slate-500">{tr("Tap one to create posts")}</span>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="inline-block rounded-full bg-[#7657F6]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#7657F6]">{tr("Step 1 of 3")}</span>
+            <h2 className="mt-1 font-semibold">{tr("Pick an upcoming festival or occasion")}</h2>
+          </div>
+          <span className="text-xs text-slate-500">{tr("Tap any festival to create 3 posters automatically")}</span>
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1">
           {festivals?.slice(0, 12).map((f) => (
@@ -95,9 +101,12 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
       </Card>
 
       <Card className="p-5">
-        <h2 className="mb-4 flex items-center gap-2 font-semibold">
-          <Wand2 className="size-4 text-brand-600" /> {tr("Create posts with AI")}
-        </h2>
+        <div className="mb-4">
+          <span className="inline-block rounded-full bg-[#7657F6]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#7657F6]">{tr("Step 2 of 3")}</span>
+          <h2 className="mt-1 flex items-center gap-2 font-semibold">
+            <Wand2 className="size-4 text-brand-600" /> {tr("Customize your post details & generate")}
+          </h2>
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -157,10 +166,13 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
       {generate.isPending && <Spinner />}
       {ideas.length > 0 && !generate.isPending && (
         <div>
-          <h2 className="mb-3 font-semibold">{tr("Pick a post")}</h2>
+          <div className="mb-3">
+            <span className="inline-block rounded-full bg-[#19C8D8]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#0E9AA8]">{tr("Step 3 of 3")}</span>
+            <h2 className="mt-1 font-semibold">{tr("Edit, save, download or publish your poster")}</h2>
+          </div>
           <div className="grid gap-4 lg:grid-cols-3">
             {ideas.map((idea, i) => (
-              <IdeaCard key={i + idea.headline} idea={idea} kind={form.kind} occasion={form.occasion} language={form.language} />
+              <IdeaCard key={i + idea.headline} idea={idea} status={status} kind={form.kind} occasion={form.occasion} language={form.language} />
             ))}
           </div>
         </div>
@@ -171,50 +183,158 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
   );
 }
 
-function IdeaCard({ idea: initial, kind, occasion, language }: { idea: PostIdea; kind: string; occasion: string; language: string }) {
+function IdeaCard({ idea: initial, status, kind, occasion, language }: { idea: PostIdea; status: AiStatus; kind: string; occasion: string; language: string }) {
   const toast = useToast();
   const qc = useQueryClient();
   const [idea, setIdea] = useState(initial);
-  const [savedId, setSavedId] = useState<string | null>(null);
-  const canvas = usePoster(idea);
+  const [hashtagText, setHashtagText] = useState(initial.hashtags.join(" "));
+  const [aspect, setAspect] = useState<PosterAspect>("square");
+  const [customColor, setCustomColor] = useState<string | null>(null);
+  const [rewriteNote, setRewriteNote] = useState("");
+  const [savedPost, setSavedPost] = useState<SocialPost | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [publishing, setPublishing] = useState<SocialPost | null>(null);
+  const canvas = usePoster(idea, aspect, customColor);
 
-  const save = useMutation({
-    mutationFn: async () => {
-      const p = await post<SocialPost>("/ai/posts", { ...idea, badge: idea.badge || null, kind, occasion: occasion || null, language });
-      await post(`/ai/posts/${p.id}/image`, { dataUrl: canvas.current!.toDataURL("image/jpeg", 0.9) });
-      return p;
-    },
-    onSuccess: (p) => {
-      setSavedId(p.id);
-      qc.invalidateQueries({ queryKey: ["ai-posts"] });
-      toast(tr("Saved to your post library"));
+  const rewrite = useMutation({
+    mutationFn: (instruction: string) =>
+      post<{ idea: Pick<PostIdea, "headline" | "subtext" | "caption" | "hashtags"> }>("/ai/posts/rewrite", {
+        caption: idea.caption,
+        headline: idea.headline,
+        subtext: idea.subtext,
+        hashtags: idea.hashtags,
+        instruction,
+        language,
+      }),
+    onSuccess: (r) => {
+      setIdea((prev) => ({ ...prev, ...r.idea }));
+      setHashtagText(r.idea.hashtags.join(" "));
+      if (savedPost) setDirty(true);
+      setRewriteNote("");
+      toast(tr("Post improved with AI"));
     },
     onError: (e) => toast(errorText(e), "error"),
   });
 
-  const fullCaption = `${idea.caption}\n\n${idea.hashtags.join(" ")}`;
+  const patchIdea = (patch: Partial<PostIdea>) => {
+    setIdea((prev) => ({ ...prev, ...patch }));
+    if (savedPost) setDirty(true);
+  };
+
+  const persistPost = async () => {
+    const payload = { ...idea, badge: idea.badge || null, kind, occasion: occasion || null, language };
+    const saved = savedPost
+      ? await put<SocialPost>(`/ai/posts/${savedPost.id}`, payload)
+      : await post<SocialPost>("/ai/posts", payload);
+    await post(`/ai/posts/${saved.id}/image`, { dataUrl: canvas.current!.toDataURL("image/jpeg", 0.9) });
+    return saved;
+  };
+
+  const save = useMutation({
+    mutationFn: persistPost,
+    onSuccess: (p) => {
+      const wasSaved = Boolean(savedPost);
+      setSavedPost(p);
+      setDirty(false);
+      qc.invalidateQueries({ queryKey: ["ai-posts"] });
+      toast(wasSaved ? tr("Post updated") : tr("Saved to your post library"));
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+
+  const saveAndPost = useMutation({
+    mutationFn: async () => {
+      if (savedPost && !dirty) return savedPost;
+      return persistPost();
+    },
+    onSuccess: (p) => {
+      setSavedPost(p);
+      setDirty(false);
+      qc.invalidateQueries({ queryKey: ["ai-posts"] });
+      setPublishing(p);
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+
+  const fullCaption = `${idea.caption}\n\n${idea.hashtags.join(" ")}`.trim();
   return (
     <Card className="overflow-hidden">
-      <canvas ref={canvas} className="aspect-square w-full" />
-      <div className="space-y-3 p-4">
-        <div className="flex gap-1.5">
+      <div className="flex items-center justify-center bg-slate-100">
+        <canvas ref={canvas} className={cx("w-full object-contain", aspect === "square" ? "aspect-square" : aspect === "portrait" ? "aspect-[4/5]" : "aspect-video")} />
+      </div>
+      <div className="space-y-2.5 p-4">
+        <div className="flex items-center gap-1.5">
           {THEMES.map((t) => (
             <button
               key={t.id}
-              onClick={() => setIdea({ ...idea, theme: t.id as PosterThemeId })}
-              className={cx("h-6 flex-1 rounded-md", idea.theme === t.id && "ring-2 ring-slate-900 ring-offset-1")}
+              type="button"
+              onClick={() => {
+                setCustomColor(null);
+                patchIdea({ theme: t.id as PosterThemeId });
+              }}
+              className={cx("h-6 flex-1 rounded-md", !customColor && idea.theme === t.id && "ring-2 ring-slate-900 ring-offset-1")}
               style={{ background: `linear-gradient(135deg, ${t.from}, ${t.to})` }}
               title={t.name}
             />
           ))}
+          <label className="flex h-6 cursor-pointer items-center gap-1 rounded-md border border-slate-200 px-1.5 text-[10px] font-semibold text-slate-600" title={tr("Custom brand color")}>
+            <input type="color" value={customColor ?? "#7657F6"} onChange={(e) => setCustomColor(e.target.value)} className="size-4 cursor-pointer border-0 bg-transparent p-0" />
+          </label>
         </div>
-        <Input value={idea.headline} onChange={(e) => setIdea({ ...idea, headline: e.target.value })} aria-label={tr("Poster headline")} />
-        <Input value={idea.badge} onChange={(e) => setIdea({ ...idea, badge: e.target.value })} placeholder={tr("Badge (optional)")} aria-label={tr("Poster badge")} />
-        <Textarea value={idea.caption} onChange={(e) => setIdea({ ...idea, caption: e.target.value })} className="min-h-28 text-xs" aria-label={tr("Caption")} />
-        <p className="text-xs text-brand-700">{idea.hashtags.join(" ")}</p>
-        <div className="grid grid-cols-2 gap-2">
-          <Button size="sm" onClick={() => save.mutate()} loading={save.isPending} disabled={!!savedId}>
-            <Save className="size-3.5" /> {savedId ? tr("Saved") : tr("Save")}
+        <div className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+          {POSTER_ASPECTS.map((a) => (
+            <button key={a.id} type="button" onClick={() => setAspect(a.id)} className={cx("flex-1 rounded-md py-1", aspect === a.id ? "bg-white text-ink-900 shadow-sm" : "text-slate-500")}>
+              {a.label}
+            </button>
+          ))}
+        </div>
+        <Input value={idea.headline} onChange={(e) => patchIdea({ headline: e.target.value })} placeholder={tr("Poster headline")} aria-label={tr("Poster headline")} />
+        <Input value={idea.subtext ?? ""} onChange={(e) => patchIdea({ subtext: e.target.value })} placeholder={tr("Poster subtext (optional)")} aria-label={tr("Poster subtext")} />
+        <Input value={idea.badge ?? ""} onChange={(e) => patchIdea({ badge: e.target.value })} placeholder={tr("Badge (optional)")} aria-label={tr("Poster badge")} />
+        <Textarea value={idea.caption} onChange={(e) => patchIdea({ caption: e.target.value })} className="min-h-24 text-xs" aria-label={tr("Caption")} />
+        <div className="space-y-1.5 rounded-xl bg-slate-50 p-2">
+          <div className="flex flex-wrap gap-1">
+            {["Make it shorter", "More festive", "Add strong CTA"].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                disabled={rewrite.isPending}
+                onClick={() => rewrite.mutate(preset)}
+                className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:border-brand-500 hover:text-brand-700 disabled:opacity-50"
+              >
+                ✨ {tr(preset)}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-1">
+            <Input value={rewriteNote} onChange={(e) => setRewriteNote(e.target.value)} placeholder={tr("Ask AI to tweak...")} className="h-8 text-xs" />
+            <Button type="button" size="sm" variant="secondary" disabled={rewriteNote.trim().length < 2} loading={rewrite.isPending} onClick={() => rewrite.mutate(rewriteNote.trim())}>
+              {tr("Refine")}
+            </Button>
+          </div>
+        </div>
+        <Input
+          value={hashtagText}
+          onChange={(e) => {
+            const v = e.target.value;
+            setHashtagText(v);
+            const tags = v
+              .split(/[\s,]+/)
+              .map((t) => t.trim())
+              .filter(Boolean)
+              .map((t) => (t.startsWith("#") ? t : `#${t}`));
+            patchIdea({ hashtags: tags });
+          }}
+          placeholder={tr("Hashtags (e.g. #diwali #localshop)")}
+          aria-label={tr("Hashtags")}
+          className="text-xs text-brand-700"
+        />
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          <Button size="sm" onClick={() => save.mutate()} loading={save.isPending} disabled={Boolean(savedPost) && !dirty}>
+            <Save className="size-3.5" /> {!savedPost ? tr("Save") : dirty ? tr("Update") : tr("Saved")}
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => saveAndPost.mutate()} loading={saveAndPost.isPending}>
+            <Send className="size-3.5" /> {tr("Post")}
           </Button>
           <Button
             size="sm"
@@ -229,41 +349,64 @@ function IdeaCard({ idea: initial, kind, occasion, language }: { idea: PostIdea;
           <Button size="sm" variant="secondary" onClick={() => downloadCanvas(canvas.current!, "depioro-post.png")}>
             <Download className="size-3.5" /> {tr("Poster")}
           </Button>
-          <a href={`https://wa.me/?text=${encodeURIComponent(fullCaption)}`} target="_blank" rel="noreferrer">
+          <a href={`https://wa.me/?text=${encodeURIComponent(fullCaption)}`} target="_blank" rel="noreferrer" className="col-span-2">
             <Button size="sm" variant="whatsapp" className="w-full">
-              <MessageCircle className="size-3.5" /> WhatsApp
+              <MessageCircle className="size-3.5" /> {tr("Share on WhatsApp")}
             </Button>
           </a>
         </div>
       </div>
+      {publishing && <PublishModal post={publishing} status={status} onClose={() => setPublishing(null)} />}
     </Card>
   );
 }
 
 const STATUS_BADGE = { DRAFT: "gray", SCHEDULED: "blue", PUBLISHED: "green", FAILED: "red" } as const;
 
+const LIBRARY_FILTERS = [
+  ["ALL", tr("All")],
+  ["DRAFT", tr("Draft")],
+  ["SCHEDULED", tr("Scheduled")],
+  ["PUBLISHED", tr("Published")],
+  ["FAILED", tr("Failed")],
+] as const;
+
 function Library({ status }: { status: AiStatus }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const { data, isLoading } = useQuery({ queryKey: ["ai-posts"], queryFn: () => api<SocialPost[]>("/ai/posts") });
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ["ai-posts"], queryFn: () => api<SocialPost[]>("/ai/posts") });
+  const [libFilter, setLibFilter] = useState<(typeof LIBRARY_FILTERS)[number][0]>("ALL");
   const [publishing, setPublishing] = useState<SocialPost | null>(null);
+  const [deleting, setDeleting] = useState<SocialPost | null>(null);
   const remove = useMutation({
     mutationFn: (id: string) => del(`/ai/posts/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-posts"] }),
   });
+  const filtered = (data ?? []).filter((p) => libFilter === "ALL" || p.status === libFilter);
 
   return (
     <div>
-      <h2 className="mb-3 font-semibold">{tr("My post library")}</h2>
-      {isLoading ? (
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">{tr("My post library")}</h2>
+        <div className="inline-flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 text-xs font-medium">
+          {LIBRARY_FILTERS.map(([k, label]) => (
+            <button key={k} onClick={() => setLibFilter(k)} className={cx("whitespace-nowrap rounded-lg px-2.5 py-1", libFilter === k ? "bg-white text-ink-900 shadow-sm" : "text-slate-600")}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {isError ? (
+        <ErrorState onRetry={() => refetch()} />
+      ) : isLoading ? (
         <Spinner />
-      ) : !data?.length ? (
+      ) : !filtered.length ? (
         <Card>
           <EmptyState icon={<Sparkles className="size-6" />} title={tr("No saved posts yet")} text={tr("AI se post banaiye aur 'Save' dabaiye. Yahan se Facebook aur Instagram par post kar sakte hain.")} />
         </Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {data.map((p) => (
+          {filtered.map((p) => (
             <Card key={p.id} className="flex flex-col overflow-hidden">
               {p.imagePath ? <img src={p.imagePath} alt={p.headline} className="aspect-square w-full object-cover" /> : <div className="aspect-square bg-slate-100" />}
               <div className="flex flex-1 flex-col gap-2 p-3">
@@ -298,7 +441,7 @@ function Library({ status }: { status: AiStatus }) {
                   >
                     <Copy className="size-4" />
                   </button>
-                  <button onClick={() => confirm(tr("Delete this post?")) && remove.mutate(p.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-red-600" title={tr("Delete")}>
+                  <button onClick={() => setDeleting(p)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-red-600" title={tr("Delete")}>
                     <Trash2 className="size-4" />
                   </button>
                 </div>
@@ -308,6 +451,16 @@ function Library({ status }: { status: AiStatus }) {
         </div>
       )}
       {publishing && <PublishModal post={publishing} status={status} onClose={() => setPublishing(null)} />}
+      <ConfirmModal
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        title={tr("Delete this post?")}
+        text={deleting ? (deleting.occasion ?? deleting.headline) : undefined}
+        confirmLabel={tr("Delete")}
+        cancelLabel={tr("Cancel")}
+        loading={remove.isPending}
+      />
     </div>
   );
 }
@@ -316,7 +469,7 @@ function PublishModal({ post: p, status, onClose }: { post: SocialPost; status: 
   const qc = useQueryClient();
   const toast = useToast();
   const [channels, setChannels] = useState<string[]>(p.channels.length ? p.channels : ["FACEBOOK", "INSTAGRAM"]);
-  const [when, setWhen] = useState("");
+  const [when, setWhen] = useState(() => (p.scheduledAt ? new Date(new Date(p.scheduledAt).getTime() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : ""));
   const publish = useMutation({
     mutationFn: () => post<SocialPost>(`/ai/posts/${p.id}/publish`, { channels, scheduledAt: when ? new Date(when).toISOString() : null }),
     onSuccess: (r) => {
@@ -339,8 +492,8 @@ function PublishModal({ post: p, status, onClose }: { post: SocialPost; status: 
         <div className="grid grid-cols-2 gap-2">
           {(
             [
-              ["FACEBOOK", tr("Facebook Page"), Facebook],
-              ["INSTAGRAM", "Instagram", Instagram],
+              ["FACEBOOK", tr("Facebook Page"), FacebookIcon],
+              ["INSTAGRAM", "Instagram", InstagramIcon],
             ] as const
           ).map(([c, label, Icon]) => (
             <button

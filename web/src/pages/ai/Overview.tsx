@@ -1,3 +1,4 @@
+import { FacebookIcon, InstagramIcon } from "../../components/BrandIcons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -8,19 +9,19 @@ import {
   ChevronRight,
   Copy,
   Crosshair,
+  Download,
   ExternalLink,
   Eye,
-  Facebook,
   FileText,
   Globe,
   Info,
-  Instagram,
   MapPin,
   MessageCircle,
   MessageSquareReply,
   Navigation,
   Phone,
   Play,
+  Printer,
   Send,
   Share2,
   Sparkles,
@@ -30,7 +31,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { NextPostCard, SocialCalendar } from "../../components/AgentPosts";
 import { ColumnChart } from "../../components/ColumnChart";
 import { GrowthActionsBar, GrowthActionsModal, useGrowth } from "../../components/GrowthActions";
@@ -50,7 +51,27 @@ export function OverviewTab() {
   if (isLoading || !data) return <Spinner />;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-base font-bold text-[#10172D]">{tr("What would you like to do today?")}</h2>
+          <p className="text-xs text-slate-500">{tr("Create a festival post, message your customers on WhatsApp, or reply to Google reviews.")}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => go("posts")}>
+            <Sparkles className="size-4" /> {tr("Create AI Post")}
+          </Button>
+          <Link to="/marketing">
+            <Button variant="secondary" size="sm">
+              <MessageCircle className="size-4 text-[#25D366]" /> {tr("WhatsApp Campaign")}
+            </Button>
+          </Link>
+          <Button variant="ghost" size="sm" onClick={() => go("reviews")}>
+            <MessageSquareReply className="size-4" /> {tr("Reply to Reviews")}
+          </Button>
+        </div>
+      </div>
+
       <ActivateBanner onActivate={() => go("settings")} />
 
       {!data.placesEnabled && (
@@ -307,18 +328,40 @@ function Performance() {
   }
   const [picked, setPicked] = useState<string | null>(null);
   const current = metrics.find((m) => m.key === picked) ?? metrics[0];
+  const exportCsv = () => {
+    if (!current) return;
+    const rows = [["Date", current.label], ...current.series.map((d) => [d.date, String(d.value)])];
+    const csv = rows.map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `depioro-${current.key}-${days}d.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   return (
     <Card className="p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-lg font-bold">
           <BarChart3 className="size-5 text-brand-600" /> {tr("Performance")}
         </h2>
-        <div className="flex rounded-full bg-slate-100 p-0.5 text-xs font-semibold" role="group" aria-label={tr("Date range")}>
-          {RANGES.map((d) => (
-            <button key={d} onClick={() => setDays(d)} aria-pressed={days === d} className={cx("rounded-full px-3 py-1 transition", days === d ? "bg-white text-ink-900 shadow-sm" : "text-slate-500 hover:text-slate-700")}>
-              {d} {tr("days")}
+        <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+          <div className="flex rounded-full bg-slate-100 p-0.5 text-xs font-semibold" role="group" aria-label={tr("Date range")}>
+            {RANGES.map((d) => (
+              <button key={d} onClick={() => setDays(d)} aria-pressed={days === d} className={cx("rounded-full px-3 py-1 transition", days === d ? "bg-white text-ink-900 shadow-sm" : "text-slate-500 hover:text-slate-700")}>
+                {d} {tr("days")}
+              </button>
+            ))}
+          </div>
+          {current && (
+            <button onClick={exportCsv} className="rounded-full border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800" title={tr("Export CSV")} aria-label={tr("Export CSV")}>
+              <Download className="size-3.5" />
             </button>
-          ))}
+          )}
+          <button onClick={() => window.print()} className="rounded-full border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800" title={tr("Print report")} aria-label={tr("Print report")}>
+            <Printer className="size-3.5" />
+          </button>
         </div>
       </div>
       <div className={cx("mb-4 grid gap-2", metrics.length % 3 === 0 ? "grid-cols-3" : "grid-cols-2")}>
@@ -424,8 +467,8 @@ function CompetitorList({ title, icon, rows }: { title: string; icon: React.Reac
 function SocialConnect({ onConnect }: { onConnect: () => void }) {
   const b = useBusiness();
   const rows = [
-    { name: "Facebook", icon: <Facebook className="size-6 text-white" />, bg: "bg-[#1877F2]", connected: Boolean(b.metaConnected && b.metaPageId) },
-    { name: "Instagram", icon: <Instagram className="size-6 text-[#E1306C]" />, bg: "bg-pink-50", connected: Boolean(b.metaConnected && b.metaIgUserId) },
+    { name: "Facebook", icon: <FacebookIcon className="size-6 text-white" />, bg: "bg-[#1877F2]", connected: Boolean(b.metaConnected && b.metaPageId) },
+    { name: "Instagram", icon: <InstagramIcon className="size-6 text-[#E1306C]" />, bg: "bg-pink-50", connected: Boolean(b.metaConnected && b.metaIgUserId) },
   ];
   return (
     <Card className="p-5">
@@ -491,7 +534,7 @@ function HowItWorksCard() {
             </li>
           ))}
         </ol>
-        <p className="mt-4 rounded-2xl bg-slate-50 p-3 text-xs text-slate-500">{tr("Connect Google, Facebook and Instagram in Settings to switch everything on. You stay in control: nothing is posted that you reject.")}</p>
+        <p className="mt-4 rounded-2xl bg-slate-50 p-3 text-xs text-slate-500">{tr("Connect Google and Instagram in Settings to switch everything on. You stay in control: nothing is posted that you reject.")}</p>
       </Modal>
     </Card>
   );

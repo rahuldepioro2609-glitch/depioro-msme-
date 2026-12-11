@@ -1,42 +1,78 @@
 # Render Blueprint: Render dashboard → New → Blueprint → pick this GitHub repo.
-# FREE DEMO setup: the Depioro app (API + web, Singapore) and a Postgres database, both on Render's free plans.
-#   - the app sleeps after 15 minutes without visitors (first visit then takes about a minute),
-#     and the scheduler (auto-posting, reminders, daily report) does not run while it sleeps
-#   - no disk: poster images are kept in the database instead (1 GB for everything on the free plan)
-#   - the database expires 30 days after it is created and has no backups
-# Before real customers use it, follow "Moving from free to paid" in README.md.
-# Secrets (Anthropic, Google, Meta, WhatsApp, Twilio keys) are added later in the service's Environment tab.
-# Spec: https://render.com/docs/blueprint-spec
+# Staging / Production-like Docker deployment for DEPIORO AI (API + Web + Managed PostgreSQL + Persistent Disk).
+# Secrets are configured in Render's Environment tab (sync: false) and never committed to Git.
 
 services:
   - type: web
-    name: depioro
+    name: depioro-staging
     runtime: docker
     region: singapore
-    plan: free # must be written: leaving it out picks a paid plan
+    plan: starter
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /api/health
-    autoDeployTrigger: commit # every push to main goes live
-    domains:
-      - app.depioro9.in
+    autoDeployTrigger: commit
+    disk:
+      name: uploads
+      mountPath: /data
+      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
+      - key: UPLOAD_DIR
+        value: /data/uploads
       - key: DATABASE_URL
         fromDatabase:
-          name: depioro-db
+          name: depioro-staging-db
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
-      # Lets the app work on the custom domain too. Share links use the onrender.com address
-      # until WEB_URL=https://app.depioro9.in is added in the Environment tab (after the domain is verified).
+      - key: WEB_URL
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
       - key: CORS_ORIGINS
-        value: https://app.depioro9.in
+        sync: false
+      - key: ADMIN_PHONES
+        sync: false
+      - key: AI_PROVIDER
+        value: auto
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: GOOGLE_PLACES_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: WHATSAPP_PROVIDER
+        value: mock
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_WEBHOOK_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_TEMPLATE_NAME
+        sync: false
+      - key: EMAIL_PROVIDER
+        value: mock
+      - key: EMAIL_FROM
+        value: noreply@depioro.ai
 
 databases:
-  - name: depioro-db
-    databaseName: depioro
+  - name: depioro-staging-db
+    databaseName: depioro_staging
     user: depioro
     region: singapore
     plan: free

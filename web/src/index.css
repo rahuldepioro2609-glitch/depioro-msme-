@@ -1,28 +1,37 @@
 @import "tailwindcss";
 
-/* Depioro brand (depioro9.in): Plus Jakarta Sans, deep green-black ink, emerald → teal accent */
+/* DEPIORO AI brand system: Deep Navy #10172D, Electric Violet #7657F6, Cyan #19C8D8, Background #F6F7FB */
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --color-brand-50: #ecfdf5;
-  --color-brand-100: #d1fae5;
-  --color-brand-200: #a7f3d0;
-  --color-brand-500: #10b981;
-  --color-brand-600: #059669;
-  --color-brand-700: #047857;
-  --color-brand-900: #064e3b;
-  --color-teal-accent: #2dd4bf;
-  --color-ink: #0e1a15;
-  --color-ink-900: #04170f;
-  --color-night: #041d15;
+  --color-brand-50: #f3f0ff;
+  --color-brand-100: #e5deff;
+  --color-brand-200: #cdc0fe;
+  --color-brand-500: #7657f6;
+  --color-brand-600: #6342eb;
+  --color-brand-700: #5032cf;
+  --color-brand-900: #10172d;
+  --color-teal-accent: #19c8d8;
+  --color-ink: #182238;
+  --color-ink-900: #10172d;
+  --color-night: #10172d;
   --color-gave: #dc2626;
   --color-got: #059669;
 }
 
 html,
 body {
-  background: #f5f8f6;
+  background: #f6f7fb;
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
+}
+
+*:focus-visible {
+  outline: 2px solid #7657f6;
+  outline-offset: 2px;
+}
+
+.shadow-card {
+  box-shadow: 0 1px 2px rgb(16 23 45 / 0.04), 0 4px 16px rgb(16 23 45 / 0.04);
 }
 
 /* let grid items shrink to the screen instead of growing to their content (prevents sideways scrolling on phones) */
@@ -30,18 +39,17 @@ body {
   min-width: 0;
 }
 
-/* the brand gradient used for highlights ("Marketing." on depioro9.in) */
 .text-brand-gradient {
-  background-image: linear-gradient(100deg, #10b981 0%, #2dd4bf 100%);
+  background-image: linear-gradient(100deg, #7657f6 0%, #19c8d8 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .bg-brand-gradient {
-  background-image: linear-gradient(100deg, #10b981 0%, #2dd4bf 100%);
+  background-image: linear-gradient(100deg, #7657f6 0%, #19c8d8 100%);
 }
 .bg-night-gradient {
-  background-image: radial-gradient(120% 120% at 100% 0%, #0b3b2c 0%, #041d15 55%, #03120c 100%);
+  background-image: radial-gradient(120% 120% at 100% 0%, #241b57 0%, #10172d 58%, #0a0f1f 100%);
 }
 
 /* swipe rows (home carousel) without a visible scrollbar */

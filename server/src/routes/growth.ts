@@ -7,6 +7,7 @@ import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
 import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } from "../providers/places.js";
 import { competitorInsights, keywordIdeas, reviewReplies, type Lang } from "../services/ai.js";
+import { withAiCredits } from "../services/credits.js";
 import { buildDailyReport, sendDailyReport } from "../services/dailyReport.js";
 import { scoreLabel } from "../services/googleScore.js";
 import { postReplyToGoogle, syncReviews } from "../services/reviews.js";
@@ -98,14 +99,21 @@ growthRouter.post("/reviews", async (req, res) => {
 /** AI reply drafts for one review or every unanswered review (max 10 at a time). */
 growthRouter.post("/reviews/draft", async (req, res) => {
   const b = biz(req);
-  const { ids } = z.object({ ids: z.array(z.string()).max(10).optional() }).parse(req.body ?? {});
+  const { ids, tone } = z
+    .object({
+      ids: z.array(z.string()).max(10).optional(),
+      tone: z.enum(["professional", "friendly", "concise"]).default("friendly"),
+    })
+    .parse(req.body ?? {});
   const targets = await prisma.googleReview.findMany({
     where: { businessId: b.id, ...(ids?.length ? { id: { in: ids } } : { replyStatus: "PENDING" }) },
     orderBy: { createdAt: "desc" },
     take: 10,
   });
   if (!targets.length) return res.json({ drafted: 0 });
-  const replies = await reviewReplies(b, targets.map((r) => ({ author: r.author, rating: r.rating, text: r.text })), langOf(b));
+  const replies = await withAiCredits(b.id, "AI_REPLY", () =>
+    reviewReplies(b, targets.map((r) => ({ author: r.author, rating: r.rating, text: r.text })), langOf(b), tone),
+  );
   await prisma.$transaction(
     targets.map((r, i) =>
       prisma.googleReview.update({ where: { id: r.id }, data: { reply: replies[i] || r.reply, replyStatus: r.replyStatus === "REPLIED" ? "REPLIED" : "DRAFTED" } }),
@@ -154,7 +162,7 @@ growthRouter.post("/competitors/analyze", async (req, res) => {
   const center = b.googleLat != null && b.googleLng != null ? { lat: b.googleLat, lng: b.googleLng } : null;
   const rows = sample ? sampleCompetitors(categoryOf(b), b.city ?? "your city") : await findCompetitors(q, center, b.googlePlaceId);
   if (!rows.length) throw new HttpError(404, "No competitors found for this search. Try a different category or city.");
-  const insights = await competitorInsights(b, you, rows, langOf(b));
+  const insights = await withAiCredits(b.id, "AI_COMPETITOR", () => competitorInsights(b, you, rows, langOf(b)));
   const snapshot = await prisma.competitorSnapshot.create({
     data: { businessId: b.id, query: q, you: you as object, rows: rows as unknown as object[], insights: insights as object, sample },
   });
@@ -174,7 +182,7 @@ growthRouter.get("/keywords", async (req, res) => {
 
 growthRouter.post("/keywords/suggest", async (req, res) => {
   const b = biz(req);
-  const ideas = await keywordIdeas(b, categoryOf(b), b.city ?? "India", 8);
+  const ideas = await withAiCredits(b.id, "AI_KEYWORDS", () => keywordIdeas(b, categoryOf(b), b.city ?? "India", 8));
   for (const k of ideas) {
     await prisma.keywordRank.upsert({
       where: { businessId_keyword: { businessId: b.id, keyword: k.keyword } },

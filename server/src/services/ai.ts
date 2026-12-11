@@ -2,14 +2,16 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { Business } from "@prisma/client";
 import * as z from "zod/v4";
-import { aiLive, config } from "../config.js";
+import { activeAiProvider, aiLive, config } from "../config.js";
 import { HttpError } from "../lib/http.js";
+import { logger } from "../lib/logger.js";
 import { links } from "./templates.js";
 
 /**
- * Depioro AI: all Claude calls live here.
- * - Claude (claude-opus-5-5) with structured outputs when ANTHROPIC_API_KEY is set
- * - built-in templates otherwise ("test mode"), so every screen works without a key
+ * DEPIORO AI Gemini: all AI calls live here.
+ * - Google Gemini (gemini-2.5-flash) with structured JSON outputs when GEMINI_API_KEY is set
+ * - Anthropic Claude fallback when ANTHROPIC_API_KEY is set
+ * - Built-in templates otherwise ("test mode"), so every screen works without a key
  */
 
 export type Lang = "hinglish" | "hindi" | "english";
@@ -22,7 +24,10 @@ const LANG_RULE: Record<Lang, string> = {
 let client: Anthropic | null = null;
 const getClient = () => (client ??= new Anthropic());
 
-export const aiStatus = () => ({ mode: aiLive() ? "claude" : "mock", model: config.ai.model });
+export const aiStatus = () => {
+  const mode = activeAiProvider();
+  return { mode, model: mode === "gemini" ? config.ai.geminiModel : config.ai.model };
+};
 
 // ---------- cost guard: simple per-business hourly limit ----------
 const usage = new Map<string, number[]>();
@@ -46,13 +51,78 @@ const businessContext = (b: Business) =>
     .filter(Boolean)
     .join("\n");
 
-/** One structured Claude call. Refusals and truncation become friendly errors. */
+async function structuredGemini<S extends z.ZodType>(
+  schema: S,
+  opts: { system: string; prompt: string; history?: { role: "user" | "assistant"; content: string }[] },
+): Promise<z.infer<S>> {
+  const apiKey = config.ai.geminiApiKey;
+  if (!apiKey) throw new HttpError(503, "GEMINI_API_KEY is missing in server/.env");
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.ai.geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const contents = [
+    ...(opts.history ?? []).map((h) => ({ role: h.role === "assistant" ? "model" : "user", parts: [{ text: h.content }] })),
+    { role: "user", parts: [{ text: opts.prompt }] },
+  ];
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: opts.system }] },
+        contents,
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseJsonSchema: z.toJSONSchema(schema),
+        },
+      }),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "TimeoutError") {
+      throw new HttpError(504, "DEPIORO AI Gemini timed out. Please try again.");
+    }
+    throw new HttpError(503, "Could not reach Google Gemini API. Check your internet connection.");
+  }
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    logger.error("gemini_api_error", { status: res.status, detail: errText.slice(0, 300) });
+    if (res.status === 401 || res.status === 403) throw new HttpError(503, "Gemini API key is invalid. Check GEMINI_API_KEY in server/.env");
+    if (res.status === 429) throw new HttpError(429, "Gemini AI is busy right now. Please try again in a minute.");
+    throw new HttpError(502, "DEPIORO AI Gemini had a problem. Please try again.");
+  }
+
+  const data = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
+  };
+  if (data.usageMetadata) {
+    logger.info("ai_token_usage", { provider: "gemini", model: config.ai.geminiModel, ...data.usageMetadata });
+  }
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) throw new HttpError(502, "DEPIORO AI Gemini gave an empty response. Please try again.");
+
+  try {
+    return schema.parse(JSON.parse(text));
+  } catch {
+    throw new HttpError(502, "DEPIORO AI Gemini returned an unexpected format. Please try again.");
+  }
+}
+
+/** One structured AI call (Gemini or Claude). Refusals and truncation become friendly errors. */
 async function structured<S extends z.ZodType>(
   businessId: string,
   schema: S,
   opts: { system: string; prompt: string; effort?: "low" | "medium" | "high"; history?: Anthropic.Beta.BetaMessageParam[] },
 ): Promise<z.infer<S>> {
   checkQuota(businessId);
+  if (activeAiProvider() === "gemini") {
+    const history = (opts.history ?? [])
+      .filter((h): h is { role: "user" | "assistant"; content: string } => typeof h.content === "string");
+    return structuredGemini(schema, { system: opts.system, prompt: opts.prompt, history });
+  }
   try {
     const res = await getClient().beta.messages.parse({
       model: config.ai.model,
@@ -64,9 +134,9 @@ async function structured<S extends z.ZodType>(
       system: opts.system,
       messages: [...(opts.history ?? []), { role: "user", content: opts.prompt }],
     });
-    if (res.stop_reason === "refusal") throw new HttpError(422, "Depioro AI couldn't help with this request. Please rephrase it.");
-    if (res.stop_reason === "max_tokens") throw new HttpError(502, "Depioro AI's answer was too long. Please ask for less at once.");
-    if (!res.parsed_output) throw new HttpError(502, "Depioro AI gave an unexpected answer. Please try again.");
+    if (res.stop_reason === "refusal") throw new HttpError(422, "DEPIORO AI Gemini couldn't help with this request. Please rephrase it.");
+    if (res.stop_reason === "max_tokens") throw new HttpError(502, "DEPIORO AI Gemini's answer was too long. Please ask for less at once.");
+    if (!res.parsed_output) throw new HttpError(502, "DEPIORO AI Gemini gave an unexpected answer. Please try again.");
     return res.parsed_output as z.infer<S>;
   } catch (err) {
     if (err instanceof HttpError) throw err;
@@ -75,7 +145,7 @@ async function structured<S extends z.ZodType>(
     if (err instanceof Anthropic.APIConnectionError) throw new HttpError(503, "Could not reach the AI service. Check the internet connection.");
     if (err instanceof Anthropic.APIError) {
       console.error("[ai]", err.status, err.message);
-      throw new HttpError(502, "Depioro AI had a problem. Please try again.");
+      throw new HttpError(502, "DEPIORO AI Gemini had a problem. Please try again.");
     }
     throw err;
   }
@@ -243,22 +313,41 @@ export async function googleAdvice(b: Business, profile: Record<string, unknown>
 
 const Replies = z.object({ replies: z.array(z.object({ index: z.number().int(), reply: z.string() })) });
 
-export async function reviewReplies(b: Business, reviews: { author: string; rating: number; text: string }[], language: Lang) {
+export type ReplyTone = "professional" | "friendly" | "concise";
+
+const TONE_RULE: Record<ReplyTone, string> = {
+  professional: "Use a polite, formal, respectful business tone.",
+  friendly: "Use a warm, welcoming, neighborly tone.",
+  concise: "Keep each reply ultra-brief (1 short sentence, max 20 words).",
+};
+
+export async function reviewReplies(b: Business, reviews: { author: string; rating: number; text: string }[], language: Lang, tone: ReplyTone = "friendly") {
   if (!reviews.length) return [];
   if (!aiLive()) {
-    return reviews.map((r) =>
-      r.rating >= 4
+    return reviews.map((r) => {
+      if (tone === "concise") {
+        return r.rating >= 4
+          ? `Thank you ${r.author} ji! Glad you liked ${b.name}. 🙏`
+          : `Sorry for the trouble ${r.author} ji. Please call ${b.phone} so we can fix this.`;
+      }
+      if (tone === "professional") {
+        return r.rating >= 4
+          ? `Thank you for your positive feedback, ${r.author}. We appreciate your trust in ${b.name} and look forward to serving you again.`
+          : `Dear ${r.author}, thank you for sharing your feedback. We sincerely apologize for the inconvenience and invite you to contact us at ${b.phone} so we can resolve this promptly.`;
+      }
+      return r.rating >= 4
         ? `Bahut bahut dhanyavaad ${r.author} ji! 🙏 Aapka vishwas hi hamari taakat hai. Phir se ${b.name} aaiyega!`
-        : `${r.author} ji, aapke feedback ke liye dhanyavaad. Hamein afsos hai ki anubhav accha nahi raha. Kripya ${b.phone} par baat karein, hum zaroor theek karenge. 🙏`,
-    );
+        : `${r.author} ji, aapke feedback ke liye dhanyavaad. Hamein afsos hai ki anubhav accha nahi raha. Kripya ${b.phone} par baat karein, hum zaroor theek karenge. 🙏`;
+    });
   }
   const out = await structured(b.id, Replies, {
     system:
       "You are Depioro AI. Write short, polite public replies from a small Indian business owner to Google reviews. " +
-      "Thank happy customers by name; for unhappy ones apologise, don't argue, and invite them to call. 1-3 sentences each, no hashtags.",
+      `Thank happy customers by name; for unhappy ones apologise, don't argue, and invite them to call. ${TONE_RULE[tone]} No hashtags.`,
     prompt: [
       businessContext(b),
       LANG_RULE[language],
+      `Tone: ${tone}`,
       "Reviews:",
       ...reviews.map((r, i) => `[${i}] ${r.author} (${r.rating}★): ${r.text || "(no text)"}`),
       "Return one reply per review using the same index.",
@@ -266,6 +355,61 @@ export async function reviewReplies(b: Business, reviews: { author: string; rati
     effort: "low",
   });
   return reviews.map((_, i) => out.replies.find((r) => r.index === i)?.reply ?? "");
+}
+
+const RewrittenPost = z.object({
+  headline: z.string().describe("Poster headline, max 40 characters"),
+  subtext: z.string().describe("Poster supporting line, max 90 characters"),
+  caption: z.string().describe("Improved social media caption"),
+  hashtags: z.array(z.string()).describe("5-8 relevant hashtags including #"),
+});
+export type RewrittenPost = z.infer<typeof RewrittenPost>;
+
+export async function rewritePost(
+  b: Business,
+  input: { caption: string; headline: string; subtext: string; hashtags: string[]; instruction: string; language: Lang },
+): Promise<RewrittenPost> {
+  if (!aiLive()) {
+    const instr = input.instruction.toLowerCase();
+    const store = links.store(b);
+    let caption = input.caption.trim();
+    if (/short|concise|brief/.test(instr)) {
+      const firstLine = caption.split("\n")[0] ?? caption;
+      caption = `${firstLine.slice(0, 120)}\n🛍️ ${store} · 📞 ${b.phone}`;
+    } else if (/festiv|celebrat|warm/.test(instr)) {
+      caption = `✨🎉 ${caption}\n🙏 ${b.name} ki taraf se dher saari shubhkamnayein!`;
+    } else if (/cta|order|call|action/.test(instr)) {
+      caption = `${caption}\n\n👉 Aaj hi order karein: ${store}\n📲 WhatsApp: ${b.phone}`;
+    } else {
+      caption = `${caption}\n\n✨ ${b.name} · ${store}`;
+    }
+    return {
+      headline: input.headline.slice(0, 40),
+      subtext: input.subtext.slice(0, 90),
+      caption,
+      hashtags: input.hashtags.length ? input.hashtags : [`#${b.name.replace(/[^A-Za-z0-9]/g, "")}`, "#ShopLocal"],
+    };
+  }
+  const out = await structured(b.id, RewrittenPost, {
+    system:
+      "You are Depioro AI, a social media editor for small Indian local businesses. Improve the draft post strictly following the owner's instruction without inventing discounts or false claims.",
+    prompt: [
+      businessContext(b),
+      LANG_RULE[input.language],
+      `Current headline: ${input.headline}`,
+      `Current subtext: ${input.subtext}`,
+      `Current caption: ${input.caption}`,
+      `Current hashtags: ${input.hashtags.join(" ")}`,
+      `Owner's instruction: ${input.instruction}`,
+    ].join("\n"),
+    effort: "low",
+  });
+  return {
+    headline: out.headline.slice(0, 50),
+    subtext: out.subtext.slice(0, 110),
+    caption: out.caption,
+    hashtags: out.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`).replace(/\s+/g, "")).slice(0, 10),
+  };
 }
 
 // =====================================================================
@@ -336,7 +480,7 @@ function mockChat(b: Business, snapshot: string, message: string): ChatAnswer {
   }
   return {
     reply:
-      "Main Depioro AI hoon (abhi test mode mein). Aap mujhse pooch sakte hain:\n• Google par zyada customers kaise aayein?\n• Reviews kaise badhaun?\n• Customers ke liye offer message likho\n• Agle festival ka post banao\n\nAsli AI jawab ke liye server/.env mein ANTHROPIC_API_KEY daalein.",
+      "Main DEPIORO AI Gemini hoon (abhi test mode mein). Aap mujhse pooch sakte hain:\n• Google par zyada customers kaise aayein?\n• Reviews kaise badhaun?\n• Customers ke liye offer message likho\n• Agle festival ka post banao\n\nAsli Gemini AI jawab ke liye server/.env mein GEMINI_API_KEY daalein.",
     campaign: null,
     post: null,
   };

@@ -81,7 +81,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
             <Sparkles className="size-4" />
           </div>
           <div>
-            <p className="text-sm font-semibold">Depioro AI</p>
+            <p className="text-sm font-semibold">DEPIORO AI Gemini</p>
             <p className="text-[11px] text-slate-500">{tr("Aapki marketing ka data dekh kar jawab deta hai")}</p>
           </div>
         </div>
@@ -98,9 +98,9 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         ) : messages.length === 0 && !pending ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
             <Sparkles className="size-10 text-brand-500" />
-            <p className="mt-2 font-semibold">{tr("Namaste")}{user?.name ? ` ${user.name.split(" ")[0]}` : ""}{tr("! Main Depioro AI hoon.")}</p>
+            <p className="mt-2 font-semibold">{tr("Namaste")}{user?.name ? ` ${user.name.split(" ")[0]}` : ""}{tr("! Main DEPIORO AI Gemini hoon.")}</p>
             <p className="mt-1 max-w-sm text-sm text-slate-500">{tr("Google, reviews, posts, offers ya competitors ke baare mein kuch bhi poochhiye.")}</p>
-            {status.mode === "mock" && <p className="mt-2 text-xs text-amber-700">{tr("Test mode: add ANTHROPIC_API_KEY on the server for real AI answers.")}</p>}
+            {status.mode === "mock" && <p className="mt-2 text-xs text-amber-700">{tr("Test mode: add GEMINI_API_KEY on the server for real Gemini AI answers.")}</p>}
           </div>
         ) : (
           messages.map((m) => (
@@ -163,7 +163,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={1000}
-            placeholder={tr("Depioro AI se poochhiye…")}
+            placeholder={tr("DEPIORO AI Gemini se poochhiye…")}
             className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100"
           />
           <Button type="submit" disabled={!text.trim()} loading={send.isPending} aria-label={tr("Send")}>

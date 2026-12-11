@@ -1,4 +1,4 @@
-import { ArrowLeft, MapPin, MessageCircle, MessageSquareReply, Sparkles, Store } from "lucide-react";
+import { ArrowLeft, Mail, MapPin, MessageCircle, MessageSquareReply, Phone, Sparkles, Store } from "lucide-react";
 import { Logo } from "../components/Logo";
 import { useState } from "react";
 import { post } from "../lib/api";
@@ -6,7 +6,7 @@ import { useAuth } from "../lib/auth";
 import type { Business, User } from "../lib/types";
 import { tr } from "../lib/i18n";
 import { LanguageSwitch } from "../components/LanguageSwitch";
-import { Button, Field, Input, errorText } from "../components/ui";
+import { Button, Field, Input, cx, errorText } from "../components/ui";
 
 const FEATURES = [
   { icon: MapPin, title: tr("Google Maps growth"), text: tr("Google score, keywords & competitors near you") },
@@ -16,12 +16,24 @@ const FEATURES = [
   { icon: Store, title: tr("Your own website"), text: tr("Products, prices and WhatsApp ordering") },
 ];
 
+type AuthResponse = { token: string; user: User; business: Business | null; businesses?: Business[]; devVerifyToken?: string };
+
 export function LoginPage() {
   const { login } = useAuth();
+  const [method, setMethod] = useState<"phone" | "email">("phone");
   const [step, setStep] = useState<"phone" | "otp">("phone");
+  const [emailMode, setEmailMode] = useState<"signin" | "signup" | "forgot" | "reset">("signin");
+
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [devOtp, setDevOtp] = useState<string>();
+
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [info, setInfo] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -41,15 +53,45 @@ export function LoginPage() {
     }
   }
 
-  async function verify(e: React.FormEvent) {
+  async function verifyOtp(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      const res = await post<{ token: string; user: User; business: Business | null }>("/auth/otp/verify", { phone, code });
-      login(res.token, res.user, res.business);
+      const res = await post<AuthResponse>("/auth/otp/verify", { phone, code });
+      login(res.token, res.user, res.business, res.businesses);
     } catch (err) {
       setError(errorText(err));
+      setLoading(false);
+    }
+  }
+
+  async function submitEmail(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setInfo("");
+    setLoading(true);
+    try {
+      if (emailMode === "signin") {
+        const res = await post<AuthResponse>("/auth/login", { email, password });
+        login(res.token, res.user, res.business, res.businesses);
+      } else if (emailMode === "signup") {
+        const res = await post<AuthResponse>("/auth/register", { name, email, password, phone: phone.length === 10 ? phone : undefined });
+        login(res.token, res.user, res.business, res.businesses);
+      } else if (emailMode === "forgot") {
+        const res = await post<{ ok: boolean; devResetToken?: string }>("/auth/forgot-password", { email });
+        if (res.devResetToken) setResetToken(res.devResetToken);
+        setInfo(res.devResetToken ? `Dev reset token: ${res.devResetToken}` : "If an account exists for that email, a reset link has been sent.");
+        setEmailMode("reset");
+      } else {
+        await post("/auth/reset-password", { token: resetToken, password });
+        setInfo("Password updated. You can sign in now.");
+        setPassword("");
+        setEmailMode("signin");
+      }
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
       setLoading(false);
     }
   }
@@ -59,7 +101,9 @@ export function LoginPage() {
       <div className="bg-night-gradient relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col">
         <Logo size="lg" light />
         <div className="my-auto max-w-md">
-          <p className="mb-4 inline-flex rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white/80">{tr("AI marketing app for local businesses")}</p>
+          <p className="mb-4 inline-flex rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white/80">
+            Grow Smarter. Market Better.
+          </p>
           <h1 className="text-4xl font-extrabold leading-tight">
             {tr("Apne dhande ki")} <span className="text-brand-gradient">{tr("AI marketing.")}</span>
           </h1>
@@ -87,63 +131,154 @@ export function LoginPage() {
             <Logo size="lg" />
           </div>
 
-          <LanguageSwitch className="mb-6 w-44" />
-          {step === "phone" ? (
-            <form onSubmit={requestOtp} className="space-y-5">
-              <div>
-                <h2 className="text-2xl font-bold">{tr("Login / Sign up")}</h2>
-                <p className="mt-1 text-sm text-slate-500">{tr("Apna mobile number daalein, hum OTP bhejenge.")}</p>
-              </div>
-              <Field label={tr("Mobile number")} error={error}>
-                <div className="flex">
-                  <span className="flex items-center rounded-l-xl border border-r-0 border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-600">+91</span>
+          <LanguageSwitch className="mb-5 w-44" />
+
+          <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setMethod("phone");
+                setError("");
+                setInfo("");
+              }}
+              className={cx("flex items-center justify-center gap-1.5 rounded-lg py-2 transition", method === "phone" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500")}
+            >
+              <Phone className="size-4" /> Mobile OTP
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMethod("email");
+                setError("");
+                setInfo("");
+              }}
+              className={cx("flex items-center justify-center gap-1.5 rounded-lg py-2 transition", method === "email" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500")}
+            >
+              <Mail className="size-4" /> Email
+            </button>
+          </div>
+
+          {method === "phone" ? (
+            step === "phone" ? (
+              <form onSubmit={requestOtp} className="space-y-5">
+                <div>
+                  <h2 className="text-2xl font-bold">{tr("Login / Sign up")}</h2>
+                  <p className="mt-1 text-sm text-slate-500">{tr("Apna mobile number daalein, hum OTP bhejenge.")}</p>
+                </div>
+                <Field label={tr("Mobile number")} error={error}>
+                  <div className="flex">
+                    <span className="flex items-center rounded-l-xl border border-r-0 border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-600">+91</span>
+                    <Input
+                      autoFocus
+                      inputMode="numeric"
+                      maxLength={10}
+                      placeholder="98765 43210"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                      className="rounded-l-none text-base tracking-wide"
+                    />
+                  </div>
+                </Field>
+                <Button type="submit" size="lg" className="w-full" loading={loading} disabled={phone.length !== 10}>
+                  {tr("Get OTP")}
+                </Button>
+                {import.meta.env.DEV && <p className="text-center text-xs text-slate-400">Demo account: 9999999999</p>}
+              </form>
+            ) : (
+              <form onSubmit={verifyOtp} className="space-y-5">
+                <button type="button" onClick={() => setStep("phone")} className="flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800">
+                  <ArrowLeft className="size-4" /> {tr("Change number")}
+                </button>
+                <div>
+                  <h2 className="text-2xl font-bold">{tr("Enter OTP")}</h2>
+                  <p className="mt-1 text-sm text-slate-500">{tr("6-digit code sent to +91")} {phone}</p>
+                </div>
+                {devOtp && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                    Development mode: your OTP is <b className="font-mono tracking-widest">{devOtp}</b>
+                  </div>
+                )}
+                <Field error={error}>
                   <Input
                     autoFocus
                     inputMode="numeric"
-                    maxLength={10}
-                    placeholder="98765 43210"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                    className="rounded-l-none text-base tracking-wide"
+                    maxLength={6}
+                    placeholder="••••••"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                    className="text-center font-mono text-2xl tracking-[0.5em]"
                   />
-                </div>
-              </Field>
-              <Button type="submit" size="lg" className="w-full" loading={loading} disabled={phone.length !== 10}>
-                {tr("Get OTP")}
-              </Button>
-              {import.meta.env.DEV && <p className="text-center text-xs text-slate-400">Demo account: 9999999999</p>}
-            </form>
+                </Field>
+                <Button type="submit" size="lg" className="w-full" loading={loading} disabled={code.length !== 6}>
+                  {tr("Verify & continue")}
+                </Button>
+                <button type="button" onClick={() => requestOtp()} className="w-full text-center text-sm font-medium text-brand-600 hover:underline">
+                  {tr("Resend OTP")}
+                </button>
+              </form>
+            )
           ) : (
-            <form onSubmit={verify} className="space-y-5">
-              <button type="button" onClick={() => setStep("phone")} className="flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800">
-                <ArrowLeft className="size-4" /> {tr("Change number")}
-              </button>
+            <form onSubmit={submitEmail} className="space-y-4">
               <div>
-                <h2 className="text-2xl font-bold">{tr("Enter OTP")}</h2>
-                <p className="mt-1 text-sm text-slate-500">{tr("6-digit code sent to +91")} {phone}</p>
+                <h2 className="text-2xl font-bold">
+                  {emailMode === "signin" ? "Sign in" : emailMode === "signup" ? "Create account" : emailMode === "forgot" ? "Forgot password" : "Reset password"}
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {emailMode === "signin"
+                    ? "Access your DEPIORO AI workspace"
+                    : emailMode === "signup"
+                      ? "Start your AI marketing workspace in seconds"
+                      : emailMode === "forgot"
+                        ? "Enter your email to get a reset token"
+                        : "Enter the reset token and your new password"}
+                </p>
               </div>
-              {devOtp && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                  Development mode: your OTP is <b className="font-mono tracking-widest">{devOtp}</b>
-                </div>
+              {info && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 break-all">{info}</div>}
+              {emailMode === "signup" && (
+                <Field label="Your name">
+                  <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Rahul Dhakad" />
+                </Field>
               )}
-              <Field error={error}>
-                <Input
-                  autoFocus
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="••••••"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                  className="text-center font-mono text-2xl tracking-[0.5em]"
-                />
-              </Field>
-              <Button type="submit" size="lg" className="w-full" loading={loading} disabled={code.length !== 6}>
-                {tr("Verify & continue")}
+              {(emailMode === "signin" || emailMode === "signup" || emailMode === "forgot") && (
+                <Field label="Email address">
+                  <Input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
+                </Field>
+              )}
+              {emailMode === "signup" && (
+                <Field label="Mobile number (optional)">
+                  <Input inputMode="numeric" maxLength={10} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} placeholder="9876543210" />
+                </Field>
+              )}
+              {emailMode === "reset" && (
+                <Field label="Reset token">
+                  <Input required value={resetToken} onChange={(e) => setResetToken(e.target.value)} placeholder="Paste reset token" />
+                </Field>
+              )}
+              {(emailMode === "signin" || emailMode === "signup" || emailMode === "reset") && (
+                <Field label={emailMode === "reset" ? "New password" : "Password"} error={error}>
+                  <Input required minLength={8} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min. 8 characters" />
+                </Field>
+              )}
+              {emailMode === "forgot" && error && <p className="text-xs text-red-600">{error}</p>}
+              <Button type="submit" size="lg" className="w-full" loading={loading}>
+                {emailMode === "signin" ? "Sign in" : emailMode === "signup" ? "Create account" : emailMode === "forgot" ? "Send reset token" : "Update password"}
               </Button>
-              <button type="button" onClick={() => requestOtp()} className="w-full text-center text-sm font-medium text-brand-600 hover:underline">
-                {tr("Resend OTP")}
-              </button>
+              <div className="flex items-center justify-between text-xs font-medium text-brand-600">
+                {emailMode === "signin" ? (
+                  <>
+                    <button type="button" onClick={() => { setEmailMode("forgot"); setError(""); }} className="hover:underline">
+                      Forgot password?
+                    </button>
+                    <button type="button" onClick={() => { setEmailMode("signup"); setError(""); }} className="hover:underline">
+                      Create account
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => { setEmailMode("signin"); setError(""); }} className="hover:underline">
+                    Back to sign in
+                  </button>
+                )}
+              </div>
             </form>
           )}
         </div>

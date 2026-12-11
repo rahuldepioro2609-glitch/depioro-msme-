@@ -119,6 +119,83 @@ async function main() {
     },
   });
 
+  const plans = [
+    {
+      code: "FREE" as const,
+      name: "Free",
+      tagline: "Try Depioro AI on 1 business",
+      monthlyPrice: 0,
+      annualPrice: 0,
+      monthlyCredits: 50,
+      maxBusinesses: 1,
+      sortOrder: 0,
+      features: ["50 AI credits / month", "1 business profile", "Google Score & basic audit", "Manual social poster studio"],
+    },
+    {
+      code: "STARTER" as const,
+      name: "Starter",
+      tagline: "For growing local shops & clinics",
+      monthlyPrice: 49900,
+      annualPrice: 499000,
+      monthlyCredits: 300,
+      maxBusinesses: 1,
+      sortOrder: 1,
+      features: ["300 AI credits / month", "AI Review Replies", "Daily AI Content Agent", "WhatsApp & Store ordering"],
+    },
+    {
+      code: "PROFESSIONAL" as const,
+      name: "Professional",
+      tagline: "Full autopilot for serious growth",
+      monthlyPrice: 129900,
+      annualPrice: 1299000,
+      monthlyCredits: 1200,
+      maxBusinesses: 3,
+      sortOrder: 2,
+      features: ["1,200 AI credits / month", "Up to 3 business profiles", "Facebook, Instagram & Google auto-posting", "Competitor & Keyword tracking"],
+    },
+    {
+      code: "BUSINESS" as const,
+      name: "Business",
+      tagline: "For multi-branch brands & agencies",
+      monthlyPrice: 299900,
+      annualPrice: 2999000,
+      monthlyCredits: 5000,
+      maxBusinesses: 10,
+      sortOrder: 3,
+      features: ["5,000 AI credits / month", "Up to 10 business profiles", "Priority AI generation & support", "Full analytics & PDF reports"],
+    },
+  ];
+  for (const plan of plans) {
+    await prisma.plan.upsert({ where: { code: plan.code }, update: plan, create: plan });
+  }
+  const freePlan = await prisma.plan.findUniqueOrThrow({ where: { code: "FREE" } });
+  await prisma.subscription.create({
+    data: {
+      businessId: b.id,
+      planId: freePlan.id,
+      billingCycle: "MONTHLY",
+      status: "ACTIVE",
+      currentPeriodEnd: new Date(Date.now() + 30 * 86400_000),
+    },
+  });
+
+  await prisma.systemSetting.upsert({
+    where: { key: "credit_costs" },
+    update: {},
+    create: {
+      key: "credit_costs",
+      value: { AI_POST: 2, AI_REWRITE: 1, AI_AUDIT: 3, AI_REPLY: 1, AI_CHAT: 1, AI_COMPETITOR: 2, AI_KEYWORDS: 2 },
+    },
+  });
+  await prisma.systemSetting.upsert({
+    where: { key: "platform_config" },
+    update: {},
+    create: {
+      key: "platform_config",
+      value: { maintenanceMode: false, announcementBanner: "", supportEmail: "support@depioro.ai", defaultFreeCredits: 50 },
+    },
+  });
+
   // let background automation hooks finish before disconnecting
   await new Promise((r) => setTimeout(r, 1500));
   console.log(`✅ Demo data ready. Log in with mobile 9999999999 (store: /s/${b.storeSlug})`);

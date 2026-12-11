@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, MessageSquareReply, Plus, QrCode, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
+import { Badge, Button, Card, ConfirmModal, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { ColumnChart } from "../../components/ColumnChart";
 import { ReviewQrPosterModal } from "../../components/ReviewQrPoster";
 import { api, del, post, put } from "../../lib/api";
@@ -24,10 +24,13 @@ const FILTERS = [
   ["REPLIED", tr("Replied")],
 ] as const;
 
+export type ReplyTone = "friendly" | "professional" | "concise";
+
 export function ReviewsTab() {
   const qc = useQueryClient();
   const toast = useToast();
   const [filter, setFilter] = useState<"" | ReviewItem["replyStatus"]>("");
+  const [tone, setTone] = useState<ReplyTone>("friendly");
   const [adding, setAdding] = useState(false);
   const [poster, setPoster] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ["ai-reviews", filter], queryFn: () => api<ReviewsData>(`/ai/reviews${filter ? `?status=${filter}` : ""}`) });
@@ -42,7 +45,7 @@ export function ReviewsTab() {
     onError: (e) => toast(errorText(e), "error"),
   });
   const draftAll = useMutation({
-    mutationFn: () => post<{ drafted: number }>("/ai/reviews/draft"),
+    mutationFn: () => post<{ drafted: number }>("/ai/reviews/draft", { tone }),
     onSuccess: (r) => {
       toast(r.drafted ? tr("AI wrote {n} replies", { n: r.drafted }) : tr("No reviews waiting for a reply"));
       refresh();
@@ -87,7 +90,12 @@ export function ReviewsTab() {
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2 sm:ml-auto">
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <Select value={tone} onChange={(e) => setTone(e.target.value as ReplyTone)} className="h-9 w-36 text-xs" aria-label={tr("Reply tone")}>
+            <option value="friendly">{tr("Friendly tone")}</option>
+            <option value="professional">{tr("Professional tone")}</option>
+            <option value="concise">{tr("Concise tone")}</option>
+          </Select>
           <Button size="sm" onClick={() => draftAll.mutate()} loading={draftAll.isPending} disabled={!data?.counts.PENDING}>
             <Sparkles className="size-3.5" /> {tr("Reply all with AI")}
           </Button>
@@ -124,7 +132,7 @@ export function ReviewsTab() {
         <div className="space-y-3">
           {data.reviews.map((r) => (
             // remount when the saved reply changes (e.g. a new AI draft) so the textarea shows it
-            <ReviewCard key={`${r.id}:${r.replyStatus}:${r.reply ?? ""}`} review={r} mapsUrl={data.mapsUrl} live={data.gbpConnected && Boolean(r.googleName)} onChange={refresh} />
+            <ReviewCard key={`${r.id}:${r.replyStatus}:${r.reply ?? ""}`} review={r} tone={tone} mapsUrl={data.mapsUrl} live={data.gbpConnected && Boolean(r.googleName)} onChange={refresh} />
           ))}
         </div>
       )}
@@ -134,11 +142,12 @@ export function ReviewsTab() {
   );
 }
 
-function ReviewCard({ review: r, mapsUrl, live, onChange }: { review: ReviewItem; mapsUrl: string | null; live: boolean; onChange: () => void }) {
+function ReviewCard({ review: r, tone, mapsUrl, live, onChange }: { review: ReviewItem; tone: ReplyTone; mapsUrl: string | null; live: boolean; onChange: () => void }) {
   const toast = useToast();
   const [reply, setReply] = useState(r.reply ?? "");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const draft = useMutation({
-    mutationFn: () => post("/ai/reviews/draft", { ids: [r.id] }),
+    mutationFn: () => post("/ai/reviews/draft", { ids: [r.id], tone }),
     onSuccess: onChange,
     onError: (e) => toast(errorText(e), "error"),
   });
@@ -183,7 +192,7 @@ function ReviewCard({ review: r, mapsUrl, live, onChange }: { review: ReviewItem
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {r.replyStatus === "REPLIED" ? <Badge color="green">{tr("Replied")}</Badge> : r.replyStatus === "DRAFTED" ? <Badge color="brand">{tr("AI draft")}</Badge> : <Badge color="red">{tr("Needs reply")}</Badge>}
-          <button onClick={() => confirm(tr("Remove this review from Depioro?")) && remove.mutate()} className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-100 hover:text-red-600" title={tr("Remove")}>
+          <button onClick={() => setConfirmDelete(true)} className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-100 hover:text-red-600" title={tr("Remove")}>
             <Trash2 className="size-4" />
           </button>
         </div>
@@ -221,6 +230,19 @@ function ReviewCard({ review: r, mapsUrl, live, onChange }: { review: ReviewItem
           )}
         </div>
       </div>
+      <ConfirmModal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          remove.mutate();
+        }}
+        title={tr("Remove this review from Depioro?")}
+        text={r.author}
+        confirmLabel={tr("Remove")}
+        cancelLabel={tr("Cancel")}
+        loading={remove.isPending}
+      />
     </Card>
   );
 }

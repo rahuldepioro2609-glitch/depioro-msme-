@@ -1,29 +1,33 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
 import { BUSINESS_TOOLS } from "./lib/features";
-import { AdminPage } from "./pages/Admin";
 import { AiPage } from "./pages/ai/AiPage";
 import { CustomersPage } from "./pages/Customers";
-import { AutomationPage } from "./pages/Automation";
-import { CustomerDetailPage } from "./pages/CustomerDetail";
-import { DashboardPage } from "./pages/Dashboard";
-import { InvoiceNewPage } from "./pages/InvoiceNew";
-import { InvoicesPage } from "./pages/Invoices";
-import { InvoiceViewPage } from "./pages/InvoiceView";
-import { KhataPage } from "./pages/Khata";
 import { LoginPage } from "./pages/Login";
 import { MarketingPage } from "./pages/Marketing";
 import { OnboardingPage } from "./pages/Onboarding";
-import { OrdersPage } from "./pages/Orders";
-import { ProductsPage } from "./pages/Products";
-import { ReportsPage } from "./pages/Reports";
-import { SettingsPage } from "./pages/Settings";
-import { StorePage } from "./pages/Store";
-import { PublicInvoicePage } from "./pages/public/PublicInvoice";
-import { PublicPayPage } from "./pages/public/PublicPay";
-import { PublicStorePage } from "./pages/public/PublicStore";
+
+const AdminPage = lazy(() => import("./pages/Admin").then((m) => ({ default: m.AdminPage })));
+const BillingPage = lazy(() => import("./pages/Billing").then((m) => ({ default: m.BillingPage })));
+const AutomationPage = lazy(() => import("./pages/Automation").then((m) => ({ default: m.AutomationPage })));
+const CustomerDetailPage = lazy(() => import("./pages/CustomerDetail").then((m) => ({ default: m.CustomerDetailPage })));
+const DashboardPage = lazy(() => import("./pages/Dashboard").then((m) => ({ default: m.DashboardPage })));
+const InvoiceNewPage = lazy(() => import("./pages/InvoiceNew").then((m) => ({ default: m.InvoiceNewPage })));
+const InvoicesPage = lazy(() => import("./pages/Invoices").then((m) => ({ default: m.InvoicesPage })));
+const InvoiceViewPage = lazy(() => import("./pages/InvoiceView").then((m) => ({ default: m.InvoiceViewPage })));
+const KhataPage = lazy(() => import("./pages/Khata").then((m) => ({ default: m.KhataPage })));
+const OrdersPage = lazy(() => import("./pages/Orders").then((m) => ({ default: m.OrdersPage })));
+const ProductsPage = lazy(() => import("./pages/Products").then((m) => ({ default: m.ProductsPage })));
+const ReportsPage = lazy(() => import("./pages/Reports").then((m) => ({ default: m.ReportsPage })));
+const SettingsPage = lazy(() => import("./pages/Settings").then((m) => ({ default: m.SettingsPage })));
+const StorePage = lazy(() => import("./pages/Store").then((m) => ({ default: m.StorePage })));
+const SupportPage = lazy(() => import("./pages/Support").then((m) => ({ default: m.SupportPage })));
+const PublicInvoicePage = lazy(() => import("./pages/public/PublicInvoice").then((m) => ({ default: m.PublicInvoicePage })));
+const PublicPayPage = lazy(() => import("./pages/public/PublicPay").then((m) => ({ default: m.PublicPayPage })));
+const PublicStorePage = lazy(() => import("./pages/public/PublicStore").then((m) => ({ default: m.PublicStorePage })));
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { ready, user, business } = useAuth();
@@ -37,7 +41,8 @@ function Protected({ children }: { children: React.ReactNode }) {
 export function App() {
   const { ready, user, business } = useAuth();
   return (
-    <Routes>
+    <Suspense fallback={<Spinner className="min-h-screen" />}>
+      <Routes>
       {/* public pages for customers */}
       <Route path="/s/:slug" element={<PublicStorePage />} />
       <Route path="/i/:publicId" element={<PublicInvoicePage />} />
@@ -66,6 +71,8 @@ export function App() {
         <Route path="products" element={<ProductsPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="billing" element={<BillingPage />} />
+        <Route path="support" element={<SupportPage />} />
         {BUSINESS_TOOLS && (
           <>
             <Route path="dashboard" element={<DashboardPage />} />
@@ -80,6 +87,7 @@ export function App() {
         )}
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

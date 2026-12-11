@@ -11,9 +11,10 @@ import { dateInput, optional } from "../lib/validate.js";
 import { placesEnabled, searchPlaces } from "../providers/places.js";
 import { replyRate, syncGoogle } from "../services/reviews.js";
 import { socialLive } from "../providers/social.js";
-import { aiStatus, chatReply, generatePosts, googleAdvice, reviewReplies, type Lang } from "../services/ai.js";
+import { aiStatus, chatReply, generatePosts, googleAdvice, reviewReplies, rewritePost, type Lang } from "../services/ai.js";
 import { scoreProfile, type ProfileFacts } from "../services/googleScore.js";
 import { businessSnapshot } from "../services/insights.js";
+import { withAiCredits } from "../services/credits.js";
 import { storeImage } from "../services/images.js";
 import { publishSocialPost } from "../services/posts.js";
 
@@ -55,16 +56,34 @@ aiRouter.post("/posts/generate", async (req, res) => {
   const products = body.productIds.length
     ? await prisma.product.findMany({ where: { businessId: b.id, id: { in: body.productIds } }, select: { name: true, price: true, mrp: true, gstRate: true } })
     : [];
-  const ideas = await generatePosts(b, {
-    kind: body.kind,
-    occasion: body.occasion,
-    topic: body.topic,
-    // customers see GST-inclusive prices
-    products: products.map((p) => ({ name: p.name, price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price, mrp: p.mrp })),
-    language: langOf(b, body.language),
-    count: body.count,
-  });
+  const ideas = await withAiCredits(b.id, "AI_POST", () =>
+    generatePosts(b, {
+      kind: body.kind,
+      occasion: body.occasion,
+      topic: body.topic,
+      // customers see GST-inclusive prices
+      products: products.map((p) => ({ name: p.name, price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price, mrp: p.mrp })),
+      language: langOf(b, body.language),
+      count: body.count,
+    }),
+  );
   res.json({ ideas, mode: aiStatus().mode });
+});
+
+aiRouter.post("/posts/rewrite", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      caption: z.string().trim().min(1).max(2200),
+      headline: z.string().trim().max(60).default(""),
+      subtext: z.string().trim().max(140).default(""),
+      hashtags: z.array(z.string().max(60)).max(30).default([]),
+      instruction: z.string().trim().min(2).max(200),
+      language: lang.optional(),
+    })
+    .parse(req.body);
+  const rewritten = await withAiCredits(b.id, "AI_REWRITE", () => rewritePost(b, { ...body, language: langOf(b, body.language) }));
+  res.json({ idea: rewritten, mode: aiStatus().mode });
 });
 
 const postSchema = z.object({
@@ -201,8 +220,11 @@ aiRouter.post("/google/audit", async (req, res) => {
   }
   const language = langOf(b, body.language);
   const { score, breakdown } = scoreProfile(facts);
-  const plan = await googleAdvice(b, facts as unknown as Record<string, unknown>, breakdown, language);
-  const replies = await reviewReplies(b, reviews.slice(0, 5), language);
+  const { plan, replies } = await withAiCredits(b.id, "AI_AUDIT", async () => {
+    const plan = await googleAdvice(b, facts as unknown as Record<string, unknown>, breakdown, language);
+    const replies = await reviewReplies(b, reviews.slice(0, 5), language);
+    return { plan, replies };
+  });
   const audit = await prisma.googleAudit.create({
     data: {
       businessId: b.id,
@@ -225,9 +247,10 @@ aiRouter.post("/google/replies", async (req, res) => {
     .object({
       reviews: z.array(z.object({ author: z.string().trim().min(1).max(60), rating: z.number().int().min(1).max(5), text: z.string().max(2000) })).min(1).max(10),
       language: lang.optional(),
+      tone: z.enum(["professional", "friendly", "concise"]).default("friendly"),
     })
     .parse(req.body);
-  res.json({ replies: await reviewReplies(b, body.reviews, langOf(b, body.language)) });
+  res.json({ replies: await withAiCredits(b.id, "AI_REPLY", () => reviewReplies(b, body.reviews, langOf(b, body.language), body.tone)) });
 });
 
 // ---------------------------------------------------------------- AI assistant chat
@@ -245,12 +268,14 @@ aiRouter.post("/chat", async (req, res) => {
   // the conversation sent to Claude must start with a user turn
   while (recent.length && recent[0].role !== "user") recent.shift();
   const snapshot = await businessSnapshot(b);
-  const answer = await chatReply(
-    b,
-    snapshot,
-    recent.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
-    message,
-    langOf(b, language),
+  const answer = await withAiCredits(b.id, "AI_CHAT", () =>
+    chatReply(
+      b,
+      snapshot,
+      recent.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
+      message,
+      langOf(b, language),
+    ),
   );
   const asked = new Date();
   const [, saved] = await prisma.$transaction([

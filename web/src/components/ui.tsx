@@ -1,4 +1,4 @@
-import { Loader2, X } from "lucide-react";
+import { AlertCircle, Loader2, X } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -189,6 +189,68 @@ export function StatCard({ label, value, hint, tone = "default", icon }: { label
       <p className={cx("mt-2 text-2xl font-bold tracking-tight", toneCls)}>{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </Card>
+  );
+}
+
+
+export function ErrorState({ title = "Could not load data", text = "Make sure the server is running and try again.", onRetry }: { title?: string; text?: string; onRetry?: () => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-red-200 bg-red-50/60 px-6 py-12 text-center">
+      <div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-red-100 text-red-600">
+        <AlertCircle className="size-6" />
+      </div>
+      <h3 className="font-semibold text-slate-900">{title}</h3>
+      <p className="mt-1 max-w-sm text-sm text-slate-600">{text}</p>
+      {onRetry && (
+        <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function ConfirmModal({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  text,
+  confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
+  danger = true,
+  loading,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  text?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  loading?: boolean;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title={title}>
+      {text && <p className="text-sm text-slate-600">{text}</p>}
+      <div className="mt-5 flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={onClose} disabled={loading}>
+          {cancelLabel}
+        </Button>
+        <Button
+          type="button"
+          variant={danger ? "danger" : "primary"}
+          loading={loading}
+          onClick={() => {
+            onConfirm();
+            onClose();
+          }}
+        >
+          {confirmLabel}
+        </Button>
+      </div>
+    </Modal>
   );
 }
 

@@ -1,15 +1,20 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, setUnauthorizedHandler, tokenStore } from "./api";
+import { api, post, setUnauthorizedHandler, tokenStore } from "./api";
 import type { Business, User } from "./types";
 
 interface AuthState {
   ready: boolean;
   user: User | null;
   business: Business | null;
-  login: (token: string, user: User, business: Business | null) => void;
+  businesses: Business[];
+  login: (token: string, user: User, business: Business | null, businesses?: Business[]) => void;
   logout: () => void;
   setBusiness: (b: Business) => void;
+  setUser: (u: User) => void;
+  switchBusiness: (businessId: string) => Promise<void>;
+  addBusiness: (b: Business) => void;
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -18,12 +23,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [business, setBusiness] = useState<Business | null>(null);
+  const [business, setBusinessState] = useState<Business | null>(null);
+  const [businesses, setBusinesses] = useState<Business[]>([]);
 
   const logout = useCallback(() => {
     tokenStore.set(null);
     setUser(null);
-    setBusiness(null);
+    setBusinessState(null);
+    setBusinesses([]);
     qc.clear();
   }, [qc]);
 
@@ -33,29 +40,74 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true);
       return;
     }
-    api<{ user: User; business: Business | null }>("/auth/me")
+    api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me")
       .then((d) => {
         setUser(d.user);
-        setBusiness(d.business);
+        setBusinessState(d.business);
+        setBusinesses(d.businesses ?? (d.business ? [d.business] : []));
       })
       .catch(() => tokenStore.set(null))
       .finally(() => setReady(true));
   }, [logout]);
+
+  const setBusiness = useCallback((b: Business) => {
+    setBusinessState(b);
+    setBusinesses((prev) => {
+      const idx = prev.findIndex((x) => x.id === b.id);
+      if (idx === -1) return [...prev, b];
+      const next = [...prev];
+      next[idx] = b;
+      return next;
+    });
+  }, []);
+
+  const addBusiness = useCallback(
+    (b: Business) => {
+      setBusinessState(b);
+      setBusinesses((prev) => [...prev.filter((x) => x.id !== b.id), b]);
+      qc.clear();
+    },
+    [qc],
+  );
+
+  const switchBusiness = useCallback(
+    async (businessId: string) => {
+      const switched = await post<Business>("/business/switch", { businessId });
+      setBusiness(switched);
+      setUser((u) => (u ? { ...u, activeBusinessId: switched.id } : u));
+      qc.clear();
+    },
+    [qc, setBusiness],
+  );
+
+  const refresh = useCallback(async () => {
+    if (!tokenStore.get()) return;
+    const d = await api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me");
+    setUser(d.user);
+    setBusinessState(d.business);
+    setBusinesses(d.businesses ?? (d.business ? [d.business] : []));
+  }, []);
 
   const value = useMemo<AuthState>(
     () => ({
       ready,
       user,
       business,
-      login: (token, u, b) => {
+      businesses,
+      login: (token, u, b, list) => {
         tokenStore.set(token);
         setUser(u);
-        setBusiness(b);
+        setBusinessState(b);
+        setBusinesses(list ?? (b ? [b] : []));
       },
       logout,
       setBusiness,
+      setUser,
+      switchBusiness,
+      addBusiness,
+      refresh,
     }),
-    [ready, user, business, logout],
+    [ready, user, business, businesses, logout, setBusiness, switchBusiness, addBusiness, refresh],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

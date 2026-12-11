@@ -1,6 +1,6 @@
+import { FacebookIcon, InstagramIcon } from "../../components/BrandIcons";
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Facebook, Instagram } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Select, Toggle, errorText, useToast } from "../../components/ui";
 import { api, put } from "../../lib/api";
@@ -69,13 +69,13 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
         </p>
         <Field label="Facebook Page ID">
           <div className="relative">
-            <Facebook className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <FacebookIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input value={meta.metaPageId} onChange={(e) => setMeta({ ...meta, metaPageId: e.target.value.replace(/\D/g, "") })} className="pl-9" placeholder="1234567890" />
           </div>
         </Field>
         <Field label="Instagram business account ID">
           <div className="relative">
-            <Instagram className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <InstagramIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input value={meta.metaIgUserId} onChange={(e) => setMeta({ ...meta, metaIgUserId: e.target.value.replace(/\D/g, "") })} className="pl-9" placeholder="17841400000000000" />
           </div>
         </Field>

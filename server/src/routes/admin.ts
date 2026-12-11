@@ -1,13 +1,15 @@
 import { Router } from "express";
 import { z } from "zod";
+import { aiLive, config } from "../config.js";
 import { prisma } from "../db.js";
-import { notFound, param } from "../lib/http.js";
+import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
+import { adjustCredits, DEFAULT_CREDIT_COSTS, getCreditCosts } from "../services/credits.js";
 import type { Prisma } from "@prisma/client";
 
 /**
- * Read-only overview for the Depioro team (ADMIN_PHONES). Every query picks its fields by name, so tokens,
- * customer lists, message texts and billing details of a business never leave the server.
+ * Super Admin Portal API (requireAuth + requireAdmin enforced in app.ts).
+ * Never returns raw OAuth tokens, API secrets, or private customer message contents.
  */
 export const adminRouter = Router();
 
@@ -20,8 +22,10 @@ const summary = {
   city: true,
   phone: true,
   storeSlug: true,
+  aiCredits: true,
   createdAt: true,
-  owner: { select: { name: true, phone: true } },
+  owner: { select: { id: true, name: true, phone: true, email: true } },
+  subscription: { select: { id: true, status: true, billingCycle: true, plan: { select: { code: true, name: true } } } },
   gbpRefreshToken: true,
   gbpAccount: true,
   gbpLocation: true,
@@ -31,7 +35,6 @@ const summary = {
   _count: { select: { customers: true, products: true, orders: true, reviews: true, messages: true, ...published } },
 } satisfies Prisma.BusinessSelect;
 
-/** Replaces the stored tokens with yes/no flags. */
 function toRow(b: Prisma.BusinessGetPayload<{ select: typeof summary }>) {
   const { gbpRefreshToken, gbpAccount, gbpLocation, metaAccessToken, metaPageId, metaIgUserId, _count, ...rest } = b;
   return {
@@ -43,10 +46,30 @@ function toRow(b: Prisma.BusinessGetPayload<{ select: typeof summary }>) {
   };
 }
 
+// 1. Overview
 adminRouter.get("/overview", async (_req, res) => {
   const week = new Date(Date.now() - 7 * DAY);
-  const [users, businesses, newBusinesses, postsWeek, pendingPosts, failedPosts, messagesWeek, failedMessages, ordersWeek] = await Promise.all([
+  const month = new Date(Date.now() - 30 * DAY);
+
+  const [
+    users,
+    activeUsers,
+    businesses,
+    newBusinesses,
+    postsWeek,
+    pendingPosts,
+    failedPosts,
+    messagesWeek,
+    failedMessages,
+    ordersWeek,
+    activeSubs,
+    paidPayments,
+    creditUsageRows,
+    openTickets,
+    recentAuditLogs,
+  ] = await Promise.all([
     prisma.user.count(),
+    prisma.user.count({ where: { suspended: false } }),
     prisma.business.count(),
     prisma.business.count({ where: { createdAt: { gte: week } } }),
     prisma.socialPost.count({ where: { status: "PUBLISHED", publishedAt: { gte: week } } }),
@@ -55,15 +78,131 @@ adminRouter.get("/overview", async (_req, res) => {
     prisma.messageLog.count({ where: { createdAt: { gte: week } } }),
     prisma.messageLog.count({ where: { status: "FAILED", createdAt: { gte: week } } }),
     prisma.order.count({ where: { createdAt: { gte: week } } }),
+    prisma.subscription.findMany({ where: { status: "ACTIVE" }, include: { plan: true } }),
+    prisma.payment.aggregate({ where: { status: "PAID" }, _sum: { amount: true }, _count: true }),
+    prisma.aiCreditLedger.findMany({
+      where: { delta: { lt: 0 }, createdAt: { gte: month } },
+      select: { reason: true, delta: true },
+    }),
+    prisma.supportTicket.count({ where: { status: { in: ["OPEN", "IN_PROGRESS", "WAITING_FOR_CUSTOMER"] } } }),
+    prisma.auditLog.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 8,
+      include: { actor: { select: { name: true, email: true, phone: true } } },
+    }),
   ]);
-  res.json({ users, businesses, newBusinesses, postsWeek, pendingPosts, failedPosts, messagesWeek, failedMessages, ordersWeek });
+
+  let mrrPaise = 0;
+  for (const s of activeSubs) {
+    if (s.plan.code === "FREE") continue;
+    mrrPaise += s.billingCycle === "ANNUAL" ? Math.round(s.plan.annualPrice / 12) : s.plan.monthlyPrice;
+  }
+
+  let creditsConsumed = 0;
+  const moduleMap: Record<string, { reason: string; calls: number; credits: number }> = {};
+  for (const row of creditUsageRows) {
+    const spent = Math.abs(row.delta);
+    creditsConsumed += spent;
+    if (!moduleMap[row.reason]) moduleMap[row.reason] = { reason: row.reason, calls: 0, credits: 0 };
+    moduleMap[row.reason].calls += 1;
+    moduleMap[row.reason].credits += spent;
+  }
+
+  res.json({
+    users,
+    activeUsers,
+    businesses,
+    newBusinesses,
+    postsWeek,
+    pendingPosts,
+    failedPosts,
+    messagesWeek,
+    failedMessages,
+    ordersWeek,
+    activeSubscriptions: activeSubs.length,
+    mrrPaise,
+    totalPaymentsPaise: paidPayments._sum.amount ?? 0,
+    totalPaymentsCount: paidPayments._count,
+    creditsConsumed,
+    aiUsageByModule: Object.values(moduleMap).sort((a, b) => b.credits - a.credits),
+    openTickets,
+    recentAuditLogs,
+  });
 });
 
+// 2. Users
+adminRouter.get("/users", async (req, res) => {
+  const { q, take, skip } = pageQuery.parse(req.query);
+  const text = q?.trim();
+  const contains = { contains: text, mode: "insensitive" as const };
+  const where: Prisma.UserWhereInput = text ? { OR: [{ name: contains }, { email: contains }, { phone: contains }] } : {};
+
+  const [total, rows] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take,
+      skip,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        emailVerified: true,
+        role: true,
+        suspended: true,
+        createdAt: true,
+        _count: { select: { businesses: true, supportTickets: true } },
+      },
+    }),
+  ]);
+  res.json({ total, rows });
+});
+
+adminRouter.patch("/users/:id", async (req, res) => {
+  const id = param(req, "id");
+  const body = z
+    .object({
+      suspended: z.boolean().optional(),
+      role: z.enum(["OWNER", "ADMIN", "SUPER_ADMIN"]).optional(),
+    })
+    .parse(req.body);
+
+  if (id === req.userId && body.suspended === true) {
+    throw new HttpError(400, "You cannot suspend your own account");
+  }
+
+  const existing = await prisma.user.findUnique({ where: { id } });
+  if (!existing) throw notFound("User");
+
+  const updated = await prisma.user.update({
+    where: { id },
+    data: body,
+    select: { id: true, name: true, email: true, phone: true, role: true, suspended: true },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: body.suspended !== undefined ? (body.suspended ? "USER_SUSPENDED" : "USER_REACTIVATED") : "USER_ROLE_UPDATED",
+      targetType: "User",
+      targetId: id,
+      meta: body,
+    },
+  });
+
+  res.json(updated);
+});
+
+// 3. Businesses
 adminRouter.get("/businesses", async (req, res) => {
   const { q, take, skip } = pageQuery.parse(req.query);
   const text = q?.trim();
   const contains = { contains: text, mode: "insensitive" as const };
-  const where: Prisma.BusinessWhereInput = text ? { OR: [{ name: contains }, { city: contains }, { category: contains }, { phone: contains }, { owner: { is: { phone: contains } } }] } : {};
+  const where: Prisma.BusinessWhereInput = text
+    ? { OR: [{ name: contains }, { city: contains }, { category: contains }, { phone: contains }, { owner: { is: { phone: contains } } }] }
+    : {};
   const [total, rows] = await Promise.all([
     prisma.business.count({ where }),
     prisma.business.findMany({ where, select: summary, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take, skip }),
@@ -85,4 +224,413 @@ adminRouter.get("/businesses/:id", async (req, res) => {
   if (!b) throw notFound("Business");
   const { posts, audits, ...rest } = b;
   res.json({ ...toRow(rest), aiLanguage: b.aiLanguage, posts, score: audits[0] ?? null });
+});
+
+// 4. Subscriptions
+adminRouter.get("/subscriptions", async (req, res) => {
+  const { q, take, skip } = pageQuery.parse(req.query);
+  const text = q?.trim();
+  const contains = { contains: text, mode: "insensitive" as const };
+  const where: Prisma.SubscriptionWhereInput = text
+    ? { OR: [{ business: { name: contains } }, { plan: { name: contains } }] }
+    : {};
+
+  const [total, rows] = await Promise.all([
+    prisma.subscription.count({ where }),
+    prisma.subscription.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      take,
+      skip,
+      include: {
+        plan: true,
+        business: { select: { id: true, name: true, city: true, aiCredits: true, owner: { select: { name: true, phone: true, email: true } } } },
+      },
+    }),
+  ]);
+  res.json({ total, rows });
+});
+
+adminRouter.patch("/subscriptions/:id", async (req, res) => {
+  const id = param(req, "id");
+  const body = z
+    .object({
+      planCode: z.enum(["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]).optional(),
+      status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE", "CANCELLED"]).optional(),
+      billingCycle: z.enum(["MONTHLY", "ANNUAL"]).optional(),
+      cancelAtPeriodEnd: z.boolean().optional(),
+    })
+    .parse(req.body);
+
+  const sub = await prisma.subscription.findUnique({ where: { id }, include: { plan: true } });
+  if (!sub) throw notFound("Subscription");
+
+  let planId = sub.planId;
+  let newPlan = sub.plan;
+  if (body.planCode && body.planCode !== sub.plan.code) {
+    const found = await prisma.plan.findUnique({ where: { code: body.planCode } });
+    if (!found) throw notFound("Plan");
+    planId = found.id;
+    newPlan = found;
+  }
+
+  const updated = await prisma.subscription.update({
+    where: { id },
+    data: {
+      planId,
+      status: body.status,
+      billingCycle: body.billingCycle,
+      cancelAtPeriodEnd: body.cancelAtPeriodEnd,
+    },
+    include: { plan: true, business: { select: { id: true, name: true } } },
+  });
+
+  if (body.planCode && body.planCode !== sub.plan.code) {
+    await adjustCredits(sub.businessId, newPlan.monthlyCredits, "ADMIN_ADJUST", { reason: `Admin switched plan to ${newPlan.code}` });
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: sub.businessId,
+      action: "ADMIN_SUBSCRIPTION_UPDATED",
+      targetType: "Subscription",
+      targetId: id,
+      meta: body,
+    },
+  });
+
+  res.json(updated);
+});
+
+// 5. Plans & Pricing
+adminRouter.get("/plans", async (_req, res) => {
+  const plans = await prisma.plan.findMany({
+    orderBy: { sortOrder: "asc" },
+    include: { _count: { select: { subscriptions: true } } },
+  });
+  res.json(plans);
+});
+
+const planSchema = z.object({
+  code: z.enum(["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]),
+  name: z.string().trim().min(2).max(60),
+  tagline: z.string().trim().min(2).max(160),
+  monthlyPrice: z.number().int().min(0),
+  annualPrice: z.number().int().min(0),
+  monthlyCredits: z.number().int().min(0),
+  maxBusinesses: z.number().int().min(1).max(100),
+  features: z.array(z.string().trim().min(1)).default([]),
+  active: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).default(0),
+});
+
+adminRouter.post("/plans", async (req, res) => {
+  const data = planSchema.parse(req.body);
+  const plan = await prisma.plan.upsert({
+    where: { code: data.code },
+    update: data,
+    create: data,
+  });
+  await prisma.auditLog.create({
+    data: { actorId: req.userId, action: "PLAN_UPSERTED", targetType: "Plan", targetId: plan.id, meta: { code: plan.code } },
+  });
+  res.status(201).json(plan);
+});
+
+adminRouter.put("/plans/:id", async (req, res) => {
+  const id = param(req, "id");
+  const data = planSchema.partial().omit({ code: true }).parse(req.body);
+  const existing = await prisma.plan.findUnique({ where: { id } });
+  if (!existing) throw notFound("Plan");
+  const updated = await prisma.plan.update({ where: { id }, data });
+  await prisma.auditLog.create({
+    data: { actorId: req.userId, action: "PLAN_UPDATED", targetType: "Plan", targetId: id, meta: data },
+  });
+  res.json(updated);
+});
+
+// 6. AI Credits & Usage
+adminRouter.get("/credits", async (req, res) => {
+  const { take, skip } = pageQuery.parse(req.query);
+  const [total, ledger, costs, totals] = await Promise.all([
+    prisma.aiCreditLedger.count(),
+    prisma.aiCreditLedger.findMany({
+      orderBy: { createdAt: "desc" },
+      take,
+      skip,
+      include: { business: { select: { id: true, name: true } } },
+    }),
+    getCreditCosts(),
+    prisma.aiCreditLedger.findMany({ select: { delta: true, reason: true } }),
+  ]);
+
+  let granted = 0;
+  let consumed = 0;
+  let refunded = 0;
+  for (const r of totals) {
+    if (r.reason === "AI_REFUND") refunded += r.delta;
+    else if (r.delta > 0) granted += r.delta;
+    else consumed += Math.abs(r.delta);
+  }
+
+  res.json({ total, ledger, costs, summary: { granted, consumed, refunded } });
+});
+
+adminRouter.post("/credits/adjust", async (req, res) => {
+  const body = z
+    .object({
+      businessId: z.string().min(1),
+      delta: z.number().int().refine((n) => n !== 0, "Delta cannot be zero"),
+      note: z.string().trim().max(200).optional(),
+    })
+    .parse(req.body);
+
+  const b = await prisma.business.findUnique({ where: { id: body.businessId } });
+  if (!b) throw notFound("Business");
+
+  const result = await adjustCredits(body.businessId, body.delta, "ADMIN_ADJUST", { note: body.note ?? "Admin manual adjustment" });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: body.businessId,
+      action: "ADMIN_CREDITS_ADJUSTED",
+      targetType: "Business",
+      targetId: body.businessId,
+      meta: { delta: body.delta, balanceAfter: result.balanceAfter, note: body.note },
+    },
+  });
+  res.json(result);
+});
+
+// 7. Payments & Transactions
+adminRouter.get("/payments", async (req, res) => {
+  const { take, skip } = pageQuery.parse(req.query);
+  const [total, rows, paidAgg, failedCount] = await Promise.all([
+    prisma.payment.count(),
+    prisma.payment.findMany({
+      orderBy: { createdAt: "desc" },
+      take,
+      skip,
+      include: {
+        business: { select: { id: true, name: true, city: true } },
+        subscription: { select: { billingCycle: true, plan: { select: { code: true, name: true } } } },
+      },
+    }),
+    prisma.payment.aggregate({ where: { status: "PAID" }, _sum: { amount: true }, _count: true }),
+    prisma.payment.count({ where: { status: "FAILED" } }),
+  ]);
+
+  res.json({
+    total,
+    rows,
+    summary: {
+      paidAmountPaise: paidAgg._sum.amount ?? 0,
+      paidCount: paidAgg._count,
+      failedCount,
+    },
+  });
+});
+
+// 8. Support Tickets (Admin)
+adminRouter.get("/support", async (req, res) => {
+  const statusParam = typeof req.query.status === "string" && req.query.status ? req.query.status : undefined;
+  const where: Prisma.SupportTicketWhereInput = statusParam ? { status: statusParam as Prisma.EnumTicketStatusFilter<"SupportTicket"> } : {};
+  const tickets = await prisma.supportTicket.findMany({
+    where,
+    orderBy: { updatedAt: "desc" },
+    include: {
+      user: { select: { id: true, name: true, email: true, phone: true } },
+      business: { select: { id: true, name: true } },
+      _count: { select: { messages: true } },
+    },
+  });
+  res.json(tickets);
+});
+
+adminRouter.get("/support/:id", async (req, res) => {
+  const ticket = await prisma.supportTicket.findUnique({
+    where: { id: param(req, "id") },
+    include: {
+      user: { select: { id: true, name: true, email: true, phone: true } },
+      business: { select: { id: true, name: true } },
+      messages: { orderBy: { createdAt: "asc" } },
+    },
+  });
+  if (!ticket) throw notFound("Support ticket");
+  res.json(ticket);
+});
+
+adminRouter.patch("/support/:id", async (req, res) => {
+  const id = param(req, "id");
+  const body = z
+    .object({
+      status: z.enum(["OPEN", "IN_PROGRESS", "WAITING_FOR_CUSTOMER", "RESOLVED", "CLOSED"]).optional(),
+      priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+      assignedToId: z.string().nullable().optional(),
+    })
+    .parse(req.body);
+
+  const existing = await prisma.supportTicket.findUnique({ where: { id } });
+  if (!existing) throw notFound("Support ticket");
+
+  const resolvedAt =
+    body.status === "RESOLVED" || body.status === "CLOSED"
+      ? existing.resolvedAt ?? new Date()
+      : body.status === "OPEN" || body.status === "IN_PROGRESS"
+        ? null
+        : undefined;
+
+  const updated = await prisma.supportTicket.update({
+    where: { id },
+    data: { ...body, ...(resolvedAt !== undefined ? { resolvedAt } : {}) },
+  });
+
+  await prisma.auditLog.create({
+    data: { actorId: req.userId, businessId: existing.businessId, action: "SUPPORT_TICKET_UPDATED", targetType: "SupportTicket", targetId: id, meta: body },
+  });
+  res.json(updated);
+});
+
+adminRouter.post("/support/:id/messages", async (req, res) => {
+  const id = param(req, "id");
+  const ticket = await prisma.supportTicket.findUnique({ where: { id } });
+  if (!ticket) throw notFound("Support ticket");
+
+  const body = z
+    .object({
+      body: z.string().trim().min(1).max(4000),
+      isInternal: z.boolean().default(false),
+    })
+    .parse(req.body);
+
+  const msg = await prisma.$transaction(async (tx) => {
+    const created = await tx.supportMessage.create({
+      data: {
+        ticketId: ticket.id,
+        senderId: req.userId!,
+        isAdmin: true,
+        isInternal: body.isInternal,
+        body: body.body,
+      },
+    });
+    if (!body.isInternal) {
+      await tx.supportTicket.update({
+        where: { id: ticket.id },
+        data: { status: "WAITING_FOR_CUSTOMER" },
+      });
+      if (ticket.businessId) {
+        await tx.notification.create({
+          data: {
+            businessId: ticket.businessId,
+            title: `Support reply on ${ticket.ticketNumber}`,
+            body: body.body.slice(0, 120),
+            type: "INFO",
+            link: "/support",
+          },
+        });
+      }
+    }
+    return created;
+  });
+
+  res.status(201).json(msg);
+});
+
+// 9. Integrations (never expose secret keys)
+adminRouter.get("/integrations", async (_req, res) => {
+  const [gbpCount, metaCount] = await Promise.all([
+    prisma.business.count({ where: { gbpRefreshToken: { not: null }, gbpLocation: { not: null } } }),
+    prisma.business.count({ where: { metaAccessToken: { not: null }, metaPageId: { not: null } } }),
+  ]);
+
+  res.json({
+    services: [
+      { key: "ai", name: "DEPIORO AI Gemini", configured: aiLive(), detail: config.ai.geminiApiKey ? `Gemini (${config.ai.geminiModel})` : `Claude (${config.ai.model})` },
+      { key: "razorpay", name: "Razorpay Payments", configured: Boolean(config.razorpay.keyId && config.razorpay.keySecret), detail: config.razorpay.keyId ? `Key: ${config.razorpay.keyId.slice(0, 12)}...` : "Sandbox mode active" },
+      { key: "google_places", name: "Google Places & Maps", configured: Boolean(config.googlePlacesKey), detail: "Competitor & keyword rank tracking" },
+      { key: "google_gbp", name: "Google Business Profile OAuth", configured: Boolean(config.google.clientId && config.google.clientSecret), detail: `${gbpCount} businesses connected` },
+      { key: "meta", name: "Meta / Facebook / Instagram", configured: Boolean(config.social.provider === "meta"), detail: `${metaCount} businesses connected` },
+      { key: "whatsapp", name: "WhatsApp / Twilio", configured: config.whatsapp.provider !== "mock", detail: `Provider: ${config.whatsapp.provider}` },
+      { key: "email", name: "Email Delivery", configured: config.email.provider !== "mock", detail: `Provider: ${config.email.provider} · From: ${config.email.from}` },
+    ],
+  });
+});
+
+// 10. System Settings
+adminRouter.get("/settings", async (_req, res) => {
+  const [rows, creditCosts] = await Promise.all([
+    prisma.systemSetting.findMany(),
+    getCreditCosts(),
+  ]);
+  const map: Record<string, unknown> = {};
+  for (const r of rows) map[r.key] = r.value;
+  res.json({
+    creditCosts,
+    platform: (map.platform_config as Record<string, unknown>) ?? {
+      maintenanceMode: false,
+      announcementBanner: "",
+      supportEmail: config.email.from,
+      defaultFreeCredits: 50,
+    },
+  });
+});
+
+adminRouter.put("/settings", async (req, res) => {
+  const body = z
+    .object({
+      creditCosts: z.record(z.string(), z.number().int().min(0).max(100)).optional(),
+      platform: z
+        .object({
+          maintenanceMode: z.boolean(),
+          announcementBanner: z.string().max(300),
+          supportEmail: z.string().email(),
+          defaultFreeCredits: z.number().int().min(0).max(1000),
+        })
+        .optional(),
+    })
+    .parse(req.body);
+
+  if (body.creditCosts) {
+    const merged = { ...DEFAULT_CREDIT_COSTS, ...body.creditCosts };
+    await prisma.systemSetting.upsert({
+      where: { key: "ai_credit_costs" },
+      update: { value: merged, updatedById: req.userId },
+      create: { key: "ai_credit_costs", value: merged, updatedById: req.userId },
+    });
+  }
+
+  if (body.platform) {
+    await prisma.systemSetting.upsert({
+      where: { key: "platform_config" },
+      update: { value: body.platform, updatedById: req.userId },
+      create: { key: "platform_config", value: body.platform, updatedById: req.userId },
+    });
+  }
+
+  await prisma.auditLog.create({
+    data: { actorId: req.userId, action: "SYSTEM_SETTINGS_UPDATED", targetType: "SystemSetting", meta: body },
+  });
+
+  res.json({ ok: true });
+});
+
+// 11. Audit Logs
+adminRouter.get("/audit-logs", async (req, res) => {
+  const { q, take, skip } = pageQuery.parse(req.query);
+  const text = q?.trim();
+  const contains = { contains: text, mode: "insensitive" as const };
+  const where: Prisma.AuditLogWhereInput = text ? { OR: [{ action: contains }, { targetType: contains }] } : {};
+
+  const [total, rows] = await Promise.all([
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take,
+      skip,
+      include: { actor: { select: { name: true, email: true, phone: true } } },
+    }),
+  ]);
+  res.json({ total, rows });
 });

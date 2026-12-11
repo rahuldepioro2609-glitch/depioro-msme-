@@ -43,6 +43,8 @@ export const config = {
     apiVersion: env("WHATSAPP_API_VERSION", "v21.0"),
     templateName: env("WHATSAPP_TEMPLATE_NAME", ""),
     templateLang: env("WHATSAPP_TEMPLATE_LANG", "en"),
+    appSecret: env("WHATSAPP_APP_SECRET", ""),
+    webhookVerifyToken: env("WHATSAPP_WEBHOOK_VERIFY_TOKEN", ""),
   },
   voiceProvider: env("VOICE_PROVIDER", "mock"),
   twilio: {
@@ -55,8 +57,10 @@ export const config = {
   // in production the API and the web app share one address
   publicApiUrl: env("PUBLIC_API_URL", isProd ? webUrl : `http://localhost:${process.env.PORT ?? "4000"}`).replace(/\/$/, ""),
   ai: {
-    // "auto" = use Claude when ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN is set, otherwise built-in templates
+    // "auto" = use Gemini when GEMINI_API_KEY is set, else Claude when ANTHROPIC_API_KEY is set, else built-in templates
     provider: env("AI_PROVIDER", "auto"),
+    geminiApiKey: env("GEMINI_API_KEY", ""),
+    geminiModel: env("GEMINI_MODEL", "gemini-2.5-flash"),
     model: env("AI_MODEL", "claude-opus-5-5"),
     maxCallsPerHour: Number(env("AI_MAX_CALLS_PER_HOUR", "60")),
   },
@@ -74,10 +78,28 @@ export const config = {
     provider: env("SOCIAL_PROVIDER", "mock"),
     graphVersion: env("META_GRAPH_VERSION", "v21.0"),
   },
+  razorpay: {
+    keyId: env("RAZORPAY_KEY_ID", ""),
+    keySecret: env("RAZORPAY_KEY_SECRET", ""),
+    webhookSecret: env("RAZORPAY_WEBHOOK_SECRET", ""),
+  },
+  email: {
+    provider: env("EMAIL_PROVIDER", "mock"),
+    from: env("EMAIL_FROM", "support@depioro.ai"),
+  },
 };
 
-export const aiLive = () =>
-  config.ai.provider === "claude" || (config.ai.provider === "auto" && Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN));
+export function activeAiProvider(): "gemini" | "claude" | "mock" {
+  const p = config.ai.provider.toLowerCase();
+  if (p === "mock") return "mock";
+  if (p === "gemini") return config.ai.geminiApiKey ? "gemini" : "mock";
+  if (p === "claude") return process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN ? "claude" : "mock";
+  if (config.ai.geminiApiKey) return "gemini";
+  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) return "claude";
+  return "mock";
+}
+
+export const aiLive = () => activeAiProvider() !== "mock";
 
 if (config.isProd && config.jwtSecret.length < 32) {
   throw new Error("JWT_SECRET must be at least 32 characters in production");

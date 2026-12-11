@@ -17,6 +17,9 @@ export interface Business {
   storeTagline: string | null;
   storeDeliveryNote: string | null;
   brandColor: string;
+  logoUrl?: string | null;
+  coverUrl?: string | null;
+  aiCredits?: number;
   aiLanguage?: "hinglish" | "hindi" | "english";
   googlePlaceId?: string | null;
   googleReviewUrl?: string | null;
@@ -29,9 +32,13 @@ export interface Business {
 
 export interface User {
   id: string;
-  phone: string;
+  phone: string | null;
+  email?: string | null;
+  emailVerified?: boolean;
   name: string | null;
+  role?: "OWNER" | "ADMIN" | "SUPER_ADMIN";
   isAdmin?: boolean;
+  activeBusinessId?: string | null;
 }
 
 export interface Customer {
@@ -222,7 +229,7 @@ export interface Festival {
 }
 
 export interface AiStatus {
-  mode: "claude" | "mock";
+  mode: "gemini" | "claude" | "mock";
   model: string;
   googlePlaces: boolean;
   social: { provider: string; live: boolean; connected: boolean; pageId: string | null; igUserId: string | null };
@@ -390,4 +397,94 @@ export interface GoogleInsightsT {
   to?: string;
   totals?: { views: number; calls: number; directions: number; website: number };
   series?: { date: string; views: number; calls: number; directions: number; website: number }[];
+}
+
+export type PlanCode = "FREE" | "STARTER" | "PROFESSIONAL" | "BUSINESS";
+export type BillingCycle = "MONTHLY" | "ANNUAL";
+
+export interface PlanT {
+  id: string;
+  code: PlanCode;
+  name: string;
+  tagline: string;
+  monthlyPrice: number;
+  annualPrice: number;
+  monthlyCredits: number;
+  maxBusinesses: number;
+  features: string[];
+  active: boolean;
+  sortOrder: number;
+  _count?: { subscriptions: number };
+}
+
+export interface SubscriptionT {
+  id: string;
+  businessId: string;
+  planId: string;
+  plan: PlanT;
+  billingCycle: BillingCycle;
+  status: "ACTIVE" | "TRIALING" | "PAST_DUE" | "CANCELLED";
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+}
+
+export interface PaymentT {
+  id: string;
+  businessId: string;
+  provider: string;
+  razorpayOrderId: string | null;
+  razorpayPaymentId: string | null;
+  amount: number;
+  currency: string;
+  status: "CREATED" | "PAID" | "FAILED" | "REFUNDED";
+  invoiceNumber: string | null;
+  notes: string | null;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export interface AiCreditLedgerT {
+  id: string;
+  businessId: string;
+  delta: number;
+  balanceAfter: number;
+  reason: string;
+  meta: Record<string, unknown> | null;
+  createdAt: string;
+  business?: { id: string; name: string };
+}
+
+export type TicketStatus = "OPEN" | "IN_PROGRESS" | "WAITING_FOR_CUSTOMER" | "RESOLVED" | "CLOSED";
+export type TicketPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+
+export interface SupportMessageT {
+  id: string;
+  ticketId: string;
+  senderId: string;
+  isAdmin: boolean;
+  isInternal: boolean;
+  body: string;
+  attachmentName: string | null;
+  attachmentUrl: string | null;
+  createdAt: string;
+}
+
+export interface SupportTicketT {
+  id: string;
+  ticketNumber: string;
+  userId: string;
+  businessId: string | null;
+  assignedToId: string | null;
+  subject: string;
+  category: string;
+  priority: TicketPriority;
+  status: TicketStatus;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  business?: { id: string; name: string } | null;
+  user?: { id: string; name: string | null; email: string | null; phone: string | null };
+  _count?: { messages: number };
+  messages?: SupportMessageT[];
 }

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { ZodError, type ZodTypeAny, type z } from "zod";
+import { logger } from "./logger.js";
 
 export class HttpError extends Error {
   constructor(
@@ -39,6 +40,9 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   if (typeof status === "number" && status >= 400 && status < 500) {
     return res.status(status).json({ error: status === 404 ? "Not found" : status === 413 ? "File is too large" : "Bad request" });
   }
-  console.error(err);
+  logger.error("unhandled_error", {
+    message: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+  });
   return res.status(500).json({ error: "Something went wrong" });
 }
