@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  DEPIORO_BRAND,
+  ERROR_CODES,
+  PLAN_CODES,
+  isValidEmail,
+  isValidGstin,
+  normalizeIndianPhone,
+  paiseToRupees,
+  rupeesToPaise,
+} from "../dist/index.js";
+
+test("normalizeIndianPhone normalizes 10, 11, and 12 digit Indian numbers", () => {
+  assert.equal(normalizeIndianPhone("9876543210"), "+919876543210");
+  assert.equal(normalizeIndianPhone("09876543210"), "+919876543210");
+  assert.equal(normalizeIndianPhone("+91 98765-43210"), "+919876543210");
+  assert.equal(normalizeIndianPhone("1234567890"), null);
+  assert.equal(normalizeIndianPhone("98765"), null);
+});
+
+test("isValidEmail and isValidGstin validate standard formats", () => {
+  assert.equal(isValidEmail("founder@depioro.ai"), true);
+  assert.equal(isValidEmail("not-an-email"), false);
+  assert.equal(isValidGstin("23AABCU9603R1ZM"), true);
+  assert.equal(isValidGstin("INVALID123"), false);
+});
+
+test("paiseToRupees and rupeesToPaise avoid float drift", () => {
+  assert.equal(rupeesToPaise(499.99), 49999);
+  assert.equal(paiseToRupees(49999), 499.99);
+});
+
+test("shared enums, error codes, and brand tokens are exported", () => {
+  assert.deepEqual(PLAN_CODES, ["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]);
+  assert.equal(ERROR_CODES.INSUFFICIENT_CREDITS, "INSUFFICIENT_CREDITS");
+  assert.equal(DEPIORO_BRAND.colors.violet, "#7657F6");
+});

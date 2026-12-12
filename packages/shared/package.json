@@ -1,0 +1,20 @@
+{
+  "name": "@depioro/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared domain types, enums, error codes, brand tokens, and validation utilities for DEPIORO AI",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "../../server/node_modules/.bin/tsc -p tsconfig.json",
+    "typecheck": "../../server/node_modules/.bin/tsc -p tsconfig.json --noEmit"
+  }
+}

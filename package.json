@@ -4,13 +4,15 @@
   "private": true,
   "description": "Depioro: business app for Indian MSMEs (khata, GST billing, online store, WhatsApp and call automation)",
   "scripts": {
-    "setup": "npm --prefix server install && npm --prefix web install && npm --prefix mobile install && npm --prefix server run db:deploy && npm --prefix server run db:seed",
+    "setup": "npm --prefix server install && npm --prefix web install && npm --prefix mobile install && npm run build:shared && npm run link:shared && npm --prefix server run db:deploy && npm --prefix server run db:seed",
+    "build:shared": "npm --prefix packages/shared run build",
+    "link:shared": "mkdir -p server/node_modules/@depioro && ln -sfn ../../../packages/shared server/node_modules/@depioro/shared",
     "dev": "concurrently -n api,web -c blue,magenta \"npm --prefix server run dev\" \"npm --prefix web run dev\"",
     "dev:api": "npm --prefix server run dev",
     "dev:web": "npm --prefix web run dev",
     "dev:mobile": "npm --prefix mobile run start",
-    "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck && cd mobile && npx tsc --noEmit",
-    "build": "npm --prefix server run build && npm --prefix web run build"
+    "typecheck": "npm run build:shared && npm run link:shared && npm --prefix server run typecheck && npm --prefix web run typecheck && cd mobile && npx tsc --noEmit",
+    "build": "npm run build:shared && npm run link:shared && npm --prefix server run build && npm --prefix web run build"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

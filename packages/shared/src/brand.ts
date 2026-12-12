@@ -1,0 +1,20 @@
+export const DEPIORO_BRAND = {
+  name: "DEPIORO AI",
+  tagline: "AI-Powered Local Business Growth OS",
+  colors: {
+    navy: "#10172D",
+    navyMuted: "#1B2545",
+    violet: "#7657F6",
+    violetDark: "#5B3CE0",
+    cyan: "#19C8D8",
+    background: "#F6F7FB",
+    surface: "#FFFFFF",
+    border: "#E5E7EB",
+    textPrimary: "#10172D",
+    textSecondary: "#4B5563",
+    textMuted: "#6B7280",
+    success: "#10B981",
+    warning: "#F59E0B",
+    danger: "#EF4444",
+  },
+} as const;
