@@ -1,0 +1,43 @@
+# DEPIORO AI — Master Phase Tracker
+
+> Last updated: 2026-12-12
+> Rule: Never mark a phase `Verified` or `Production-Ready` without direct command/test evidence.
+
+## Stage 01: Product Audit & Architecture (P001–P010)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P001** | Complete Existing Repository Audit | Yes | N/A | Yes | N/A | Audited `server/`, `web/`, `mobile/`, 33 Prisma models, 17 routes, live Render `/api/health` 200. |
+| **P002** | Engineering Governance (`/docs` Foundation) | Yes | N/A | Yes | Yes | Created `ARCHITECTURE.md`, `SECURITY.md`, `API.md`, `ROADMAP_200.md`, `PHASE_TRACKER.md`. |
+| **P003** | Monorepo Workspace & `packages/shared` | No | No | No | No | Next up: shared types, Zod schemas, error codes. |
+| **P004** | Automated Test Harness & GitHub Actions CI | No | No | No | No | Vitest + Supertest + Prisma test isolation + CI workflow. |
+| **P005** | Structured Logging, Correlation IDs & Errors | No | No | No | No | Pino JSON logger + `x-request-id` + standardized error envelope. |
+| **P006** | Redis Layer (Distributed Rate Limit & Cache) | No | No | No | No | Replace in-memory `rateLimit.ts` Map with Redis store. |
+| **P007** | BullMQ Worker Architecture | No | No | No | No | Migrate in-process `node-cron` jobs to idempotent queues. |
+| **P008** | Object Storage Migration (S3 / Cloudflare R2) | No | No | No | No | Move `StoredImage` binary blobs out of PostgreSQL. |
+| **P009** | OpenAPI 3.1 Spec & `/api/v1` Versioning | No | No | No | No | Zod-to-OpenAPI generation + `/api/v1` alias. |
+| **P010** | Staging/Prod Parity, DB Seeding & Probes | No | No | No | No | Seed Render DB + idempotent seed CLI + readiness checks. |
+
+## Stage Overview (Stages 02–20)
+
+| Stage | Phases | Focus Area | Status |
+| :--- | :--- | :--- | :--- |
+| Stage 02 | P011–P020 | UI/UX & Design System | Not Started |
+| Stage 03 | P021–P030 | Authentication & Identity | Not Started |
+| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
+| Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
+| Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |
+| Stage 07 | P061–P070 | Reviews & Reputation Management | Not Started |
+| Stage 08 | P071–P080 | AI Content Studio | Not Started |
+| Stage 09 | P081–P090 | Social Media Publishing | Not Started |
+| Stage 10 | P091–P100 | WhatsApp & Communication Engine | Not Started |
+| Stage 11 | P101–P110 | CRM & Lead Management | Not Started |
+| Stage 12 | P111–P120 | Marketing Automation | Not Started |
+| Stage 13 | P121–P130 | AI Agents & Business Intelligence | Not Started |
+| Stage 14 | P131–P140 | Subscription, Billing & Credits | Not Started |
+| Stage 15 | P141–P150 | Agency & Multi-Branch Management | Not Started |
+| Stage 16 | P151–P160 | Super Admin & Customer Support | Not Started |
+| Stage 17 | P161–P170 | Mobile Experience & PWA | Not Started |
+| Stage 18 | P171–P180 | Performance & Scalability | Not Started |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Not Started |
+| Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
