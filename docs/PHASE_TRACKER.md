@@ -11,7 +11,7 @@
 | **P002** | Engineering Governance (`/docs` Foundation) | Yes | N/A | Yes | Yes | Created `ARCHITECTURE.md`, `SECURITY.md`, `API.md`, `ROADMAP_200.md`, `PHASE_TRACKER.md`. |
 | **P003** | Monorepo Workspace & `packages/shared` | Yes | Yes | Yes | Yes | Created `@depioro/shared` (enums, DTOs, error codes, brand tokens, validators), wired into `server`, `web`, `mobile`, `Dockerfile`, and passed 4/4 unit tests + full `typecheck`. |
 | **P004** | Automated Test Harness & GitHub Actions CI | Yes | Yes | Yes | Yes | Fixed `server` test runner (`node --import tsx/esm --test`), added 6 backend unit tests + 4 shared tests (10/10 passing), root `npm test`, and `.github/workflows/ci.yml`. |
-| **P005** | Structured Logging, Correlation IDs & Errors | No | No | No | No | Pino JSON logger + `x-request-id` + standardized error envelope. |
+| **P005** | Structured Logging, Correlation IDs & Errors | Yes | Yes | Yes | Yes | Upgraded `logger.ts` with recursive redaction & `AsyncLocalStorage` `requestId`, added `requestIdMiddleware`, standardized `HttpError`/`errorHandler` with `@depioro/shared` `ERROR_CODES`, and passed 13/13 tests. |
 | **P006** | Redis Layer (Distributed Rate Limit & Cache) | No | No | No | No | Replace in-memory `rateLimit.ts` Map with Redis store. |
 | **P007** | BullMQ Worker Architecture | No | No | No | No | Migrate in-process `node-cron` jobs to idempotent queues. |
 | **P008** | Object Storage Migration (S3 / Cloudflare R2) | No | No | No | No | Move `StoredImage` binary blobs out of PostgreSQL. |

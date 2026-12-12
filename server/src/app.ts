@@ -11,6 +11,7 @@ import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler, HttpError } from "./lib/http.js";
 import { logger } from "./lib/logger.js";
 import { createRateLimiter } from "./lib/rateLimit.js";
+import { requestIdMiddleware } from "./lib/requestId.js";
 import { adminRouter } from "./routes/admin.js";
 import { agentRouter } from "./routes/agent.js";
 import { aiRouter } from "./routes/ai.js";
@@ -54,6 +55,7 @@ const aiLimiter = createRateLimiter({
 export function createApp() {
   const app = express();
   app.set("trust proxy", 1);
+  app.use(requestIdMiddleware);
   // posters in /uploads are shown by the web/mobile apps and fetched by Facebook/Instagram
   app.use(
     helmet({

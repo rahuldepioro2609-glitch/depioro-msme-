@@ -82,10 +82,16 @@ test("errorHandler formats ZodError, HttpError, and fallback 500 responses", () 
   const httpRes = mockRes();
   errorHandler(new HttpError(402, "Insufficient AI credits"), req, httpRes.res, next);
   assert.equal(httpRes.getStatus(), 402);
-  assert.deepEqual(httpRes.getBody(), { error: "Insufficient AI credits" });
+  assert.deepEqual(httpRes.getBody(), {
+    error: "Insufficient AI credits",
+    code: "INSUFFICIENT_CREDITS",
+  });
 
   const unknownRes = mockRes();
   errorHandler(new Error("unexpected failure"), req, unknownRes.res, next);
   assert.equal(unknownRes.getStatus(), 500);
-  assert.deepEqual(unknownRes.getBody(), { error: "Something went wrong" });
+  assert.deepEqual(unknownRes.getBody(), {
+    error: "Something went wrong",
+    code: "INTERNAL_ERROR",
+  });
 });
