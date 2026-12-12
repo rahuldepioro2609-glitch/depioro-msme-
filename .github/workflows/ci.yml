@@ -1,0 +1,52 @@
+name: DEPIORO AI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          npm --prefix server ci
+          npm --prefix web ci
+          npm --prefix mobile ci
+
+      - name: Build & test @depioro/shared
+        run: |
+          npm run build:shared
+          npm run link:shared
+          node --test packages/shared/test/shared.test.mjs
+
+      - name: Generate Prisma client, typecheck, build & test server
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/depioro_ci
+          JWT_SECRET: ci-test-secret-minimum-32-characters-long
+        run: |
+          cd server
+          npx prisma generate
+          npm run typecheck
+          npm run build
+          npm test
+
+      - name: Typecheck & build web
+        run: |
+          npm --prefix web run typecheck
+          npm --prefix web run build
+
+      - name: Typecheck mobile
+        run: |
+          cd mobile
+          npx tsc --noEmit

@@ -12,6 +12,7 @@
     "dev:web": "npm --prefix web run dev",
     "dev:mobile": "npm --prefix mobile run start",
     "typecheck": "npm run build:shared && npm run link:shared && npm --prefix server run typecheck && npm --prefix web run typecheck && cd mobile && npx tsc --noEmit",
+    "test": "npm run build:shared && npm run link:shared && node --test packages/shared/test/shared.test.mjs && npm --prefix server test",
     "build": "npm run build:shared && npm run link:shared && npm --prefix server run build && npm --prefix web run build"
   },
   "devDependencies": {

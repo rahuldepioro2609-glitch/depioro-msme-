@@ -10,7 +10,7 @@
 | **P001** | Complete Existing Repository Audit | Yes | N/A | Yes | N/A | Audited `server/`, `web/`, `mobile/`, 33 Prisma models, 17 routes, live Render `/api/health` 200. |
 | **P002** | Engineering Governance (`/docs` Foundation) | Yes | N/A | Yes | Yes | Created `ARCHITECTURE.md`, `SECURITY.md`, `API.md`, `ROADMAP_200.md`, `PHASE_TRACKER.md`. |
 | **P003** | Monorepo Workspace & `packages/shared` | Yes | Yes | Yes | Yes | Created `@depioro/shared` (enums, DTOs, error codes, brand tokens, validators), wired into `server`, `web`, `mobile`, `Dockerfile`, and passed 4/4 unit tests + full `typecheck`. |
-| **P004** | Automated Test Harness & GitHub Actions CI | No | No | No | No | Vitest + Supertest + Prisma test isolation + CI workflow. |
+| **P004** | Automated Test Harness & GitHub Actions CI | Yes | Yes | Yes | Yes | Fixed `server` test runner (`node --import tsx/esm --test`), added 6 backend unit tests + 4 shared tests (10/10 passing), root `npm test`, and `.github/workflows/ci.yml`. |
 | **P005** | Structured Logging, Correlation IDs & Errors | No | No | No | No | Pino JSON logger + `x-request-id` + standardized error envelope. |
 | **P006** | Redis Layer (Distributed Rate Limit & Cache) | No | No | No | No | Replace in-memory `rateLimit.ts` Map with Redis store. |
 | **P007** | BullMQ Worker Architecture | No | No | No | No | Migrate in-process `node-cron` jobs to idempotent queues. |
