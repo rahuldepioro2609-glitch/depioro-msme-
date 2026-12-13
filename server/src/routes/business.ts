@@ -34,6 +34,13 @@ import { publicBusiness } from "../lib/serialize.js";
 import { isGoogleReviewUrl } from "../lib/reviewLink.js";
 import { optional } from "../lib/validate.js";
 import {
+  AUDIT_CATEGORIES,
+  describeAuditEvent,
+  formatAuditCsv,
+  parseAuditDateRange,
+  type AuditCategory,
+} from "../lib/workspaceAudit.js";
+import {
   computeRecoveryDaysRemaining,
   computeRecoveryDeadline,
   evaluateArchiveWorkspace,
@@ -603,6 +610,20 @@ businessRouter.put("/", requireWorkspacePermission("workspace.edit"), async (req
       ...(data.phone ? { phone: normalizePhone(data.phone) } : {}),
     },
   });
+  const changedFields = Object.keys(req.body ?? {}).slice(0, 20);
+  void prisma.auditLog
+    .create({
+      data: {
+        actorId: req.userId,
+        businessId: current.id,
+        action: "WORKSPACE_PROFILE_UPDATED",
+        targetType: "Business",
+        targetId: current.id,
+        meta: { fields: changedFields },
+        ip: req.ip,
+      },
+    })
+    .catch(() => {});
   res.json(publicBusiness(updated, resolveRequestWorkspaceRole(req) ?? undefined));
 });
 
@@ -924,4 +945,112 @@ businessRouter.post("/:id/restore", async (req, res) => {
   });
 
   res.json(publicBusiness(restored, "OWNER"));
+});
+
+// ---------- Workspace Governance Audit Trail & Compliance Export ----------
+
+businessRouter.get("/audit-logs", requireWorkspacePermission("workspace.team.view"), async (req, res) => {
+  const current = biz(req);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 25, 1), 100);
+  const rawCategory = typeof req.query.category === "string" ? req.query.category.toUpperCase() : "ALL";
+  const category = (AUDIT_CATEGORIES.includes(rawCategory as AuditCategory) ? rawCategory : "ALL") as AuditCategory;
+  const actorId = typeof req.query.actorId === "string" && req.query.actorId.trim() ? req.query.actorId.trim() : undefined;
+  const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
+  const cursor = typeof req.query.cursor === "string" && req.query.cursor.trim() ? req.query.cursor.trim() : undefined;
+  const { fromDate, toDate, error } = parseAuditDateRange(
+    typeof req.query.from === "string" ? req.query.from : undefined,
+    typeof req.query.to === "string" ? req.query.to : undefined,
+  );
+  if (error) throw new HttpError(400, error);
+
+  const where: Prisma.AuditLogWhereInput = {
+    businessId: current.id,
+    ...(actorId ? { actorId } : {}),
+    ...(fromDate || toDate
+      ? { createdAt: { ...(fromDate ? { gte: fromDate } : {}), ...(toDate ? { lte: toDate } : {}) } }
+      : {}),
+  };
+
+  const fetchTake = category === "ALL" && !search ? limit + 1 : Math.min(limit * 4, 250);
+  const rows = await prisma.auditLog.findMany({
+    where,
+    include: { actor: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    take: fetchTake,
+  });
+
+  const formatted = rows.map(describeAuditEvent).filter((ev) => {
+    if (category !== "ALL" && ev.category !== category) return false;
+    if (search) {
+      const haystack = `${ev.action} ${ev.label} ${ev.summary} ${ev.actor?.name ?? ""} ${ev.actor?.email ?? ""} ${ev.targetType ?? ""}`.toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+    return true;
+  });
+
+  const hasMore = formatted.length > limit;
+  const items = hasMore ? formatted.slice(0, limit) : formatted;
+  const nextCursor = hasMore ? items[items.length - 1]?.id ?? null : null;
+  const total = await prisma.auditLog.count({ where });
+
+  res.json({
+    items,
+    nextCursor,
+    total,
+    categories: AUDIT_CATEGORIES,
+  });
+});
+
+businessRouter.get("/audit-logs/export", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const format = req.query.format === "json" ? "json" : "csv";
+  const rawCategory = typeof req.query.category === "string" ? req.query.category.toUpperCase() : "ALL";
+  const category = (AUDIT_CATEGORIES.includes(rawCategory as AuditCategory) ? rawCategory : "ALL") as AuditCategory;
+  const actorId = typeof req.query.actorId === "string" && req.query.actorId.trim() ? req.query.actorId.trim() : undefined;
+  const { fromDate, toDate, error } = parseAuditDateRange(
+    typeof req.query.from === "string" ? req.query.from : undefined,
+    typeof req.query.to === "string" ? req.query.to : undefined,
+  );
+  if (error) throw new HttpError(400, error);
+
+  const rows = await prisma.auditLog.findMany({
+    where: {
+      businessId: current.id,
+      ...(actorId ? { actorId } : {}),
+      ...(fromDate || toDate
+        ? { createdAt: { ...(fromDate ? { gte: fromDate } : {}), ...(toDate ? { lte: toDate } : {}) } }
+        : {}),
+    },
+    include: { actor: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 1000,
+  });
+
+  const events = rows.map(describeAuditEvent).filter((ev) => (category === "ALL" ? true : ev.category === category));
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_AUDIT_EXPORTED",
+      targetType: "AuditLog",
+      targetId: current.id,
+      meta: { format, category, count: events.length },
+      ip: req.ip,
+    },
+  });
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const safeSlug = current.storeSlug.replace(/[^a-z0-9-]/gi, "-");
+  if (format === "json") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="depioro-audit-${safeSlug}-${dateStamp}.json"`);
+    res.send(JSON.stringify({ businessId: current.id, businessName: current.name, exportedAt: new Date().toISOString(), count: events.length, events }, null, 2));
+    return;
+  }
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-audit-${safeSlug}-${dateStamp}.csv"`);
+  res.send(formatAuditCsv(events));
 });

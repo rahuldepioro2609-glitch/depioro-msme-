@@ -403,6 +403,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Workspace restored" }, "402": { description: "Plan workspace limit reached" }, "410": { description: "Recovery window expired" } },
         },
       },
+      "/business/audit-logs": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Query tenant-scoped workspace governance audit logs with category/actor/date filters and cursor pagination (requires workspace.team.view)",
+          responses: { "200": { description: "Audit log page" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/business/audit-logs/export": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export up to 1,000 workspace governance audit events as formula-safe CSV or JSON (requires workspace.team.manage)",
+          responses: { "200": { description: "CSV or JSON download" }, "403": { description: "Insufficient role" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],
