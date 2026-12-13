@@ -42,6 +42,7 @@ import {
   summarizeRankHistory,
 } from "../lib/rankAlerts.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
+import { buildLocalSeoActionPlan, formatSeoActionPlanMarkdown } from "../lib/seoActionPlan.js";
 import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } from "../providers/places.js";
 import { competitorInsights, keywordIdeas, reviewReplies, type Lang } from "../services/ai.js";
 import { withAiCredits } from "../services/credits.js";
@@ -958,6 +959,139 @@ growthRouter.get("/citations/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-local-citations.csv"');
   res.send(formatCitationsCsv(directories));
+});
+
+// ---------------------------------------------------------------- Local SEO Action Plan & 30-Day Sprint
+
+async function computeBusinessActionPlan(b: ReturnType<typeof biz>) {
+  const [auditReport, citationRows, products, faqs, reviewAgg, keywords, recentHistory, latestGeoGrid, radarResult, completedRows] =
+    await Promise.all([
+      computeBusinessLocalSeoAudit(b),
+      prisma.localCitation.findMany({ where: { businessId: b.id } }),
+      prisma.product.findMany({
+        where: { businessId: b.id, active: true, showInStore: true },
+        select: { name: true, description: true, price: true, gstRate: true, stock: true, imageUrl: true },
+        take: 12,
+      }),
+      prisma.googleQuestion.findMany({
+        where: { businessId: b.id, status: "PUBLISHED", answer: { not: null } },
+        select: { question: true, answer: true },
+        take: 10,
+      }),
+      prisma.googleReview.aggregate({ where: { businessId: b.id }, _count: { _all: true }, _avg: { rating: true } }),
+      prisma.keywordRank.findMany({ where: { businessId: b.id }, select: { keyword: true } }),
+      prisma.keywordRankHistory.findMany({
+        where: { businessId: b.id },
+        orderBy: { checkedAt: "desc" },
+        take: 30,
+      }),
+      prisma.geoGridScan.findFirst({
+        where: { businessId: b.id },
+        orderBy: { createdAt: "desc" },
+        select: { solv: true },
+      }),
+      computeBusinessCompetitorRadar(b),
+      prisma.localSeoTask.findMany({ where: { businessId: b.id } }),
+    ]);
+
+  const citations = buildBusinessCitationsPayload(b, citationRows);
+  const schema = buildLocalSeoSchemaBundle({
+    name: b.name,
+    category: b.googleCategory ?? b.category,
+    phone: b.phone,
+    email: b.email,
+    address: b.address,
+    city: b.city,
+    pincode: b.pincode,
+    description: b.description,
+    storeTagline: b.storeTagline,
+    storeUrl: `${config.webUrl}/s/${b.storeSlug}`,
+    websiteUrl: b.websiteUrl,
+    logoUrl: b.logoUrl,
+    coverUrl: b.coverUrl,
+    lat: b.googleLat,
+    lng: b.googleLng,
+    googleMapsUrl: b.googleMapsUrl,
+    businessHours: b.businessHours,
+    socialLinks: (b.socialLinks as { instagram?: string | null; facebook?: string | null; youtube?: string | null } | null) ?? null,
+    rating: reviewAgg._avg.rating,
+    reviewCount: reviewAgg._count._all,
+    keywords: keywords.map((k) => k.keyword),
+    products: products.map((p) => ({
+      name: p.name,
+      description: p.description,
+      pricePaise: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+      inStock: p.stock == null || p.stock > 0,
+      imageUrl: p.imageUrl,
+    })),
+    faqs: faqs
+      .filter((f): f is { question: string; answer: string } => Boolean(f.answer))
+      .map((f) => ({ question: f.question, answer: f.answer })),
+  });
+
+  const historySummary = summarizeRankHistory(recentHistory);
+  const completedTasks: Record<string, string> = {};
+  for (const row of completedRows) {
+    completedTasks[row.taskKey] = row.completedAt.toISOString();
+  }
+
+  return buildLocalSeoActionPlan({
+    auditScore: auditReport.score,
+    failedAuditQuickWins: auditReport.quickWins.map((q) => ({
+      key: q.id,
+      label: q.label,
+      tip: q.tip,
+      pillar: q.pillar,
+    })),
+    citationHealthScore: citations.summary.healthScore,
+    citationNeedsFixCount: citations.summary.needsFixCount,
+    citationMissingCount: citations.summary.missingCount,
+    schemaScore: schema.audit.score,
+    missingSchemaKeys: schema.audit.checks.filter((c) => !c.passed).map((c) => c.key),
+    trackedKeywordsCount: keywords.length,
+    top3ExitsCount: historySummary.top3Exits,
+    rankDropsCount: historySummary.droppedCount,
+    hasGeoGridScan: Boolean(latestGeoGrid),
+    latestGeoGridSolv: latestGeoGrid?.solv ?? null,
+    reviewsNeededToBeatAvg: radarResult.radar.benchmarks.reviewsNeededToBeatAvg,
+    photosGapToAvg: radarResult.radar.benchmarks.photosGapToAvg,
+    completedTasks,
+  });
+}
+
+growthRouter.get("/local-seo/action-plan", async (req, res) => {
+  const b = biz(req);
+  const plan = await computeBusinessActionPlan(b);
+  res.json({ generatedAt: new Date().toISOString(), plan });
+});
+
+growthRouter.post("/local-seo/action-plan/:taskKey/toggle", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const taskKey = param(req, "taskKey").trim();
+  if (!/^[a-z0-9_:-]{2,80}$/i.test(taskKey)) {
+    throw new HttpError(400, "Invalid task key");
+  }
+  const existing = await prisma.localSeoTask.findUnique({
+    where: { businessId_taskKey: { businessId: b.id, taskKey } },
+  });
+  if (existing) {
+    await prisma.localSeoTask.delete({ where: { id: existing.id } });
+    res.json({ taskKey, completed: false, completedAt: null });
+    return;
+  }
+  const created = await prisma.localSeoTask.create({
+    data: { businessId: b.id, taskKey, completedById: req.userId ?? null },
+  });
+  res.json({ taskKey, completed: true, completedAt: created.completedAt.toISOString() });
+});
+
+growthRouter.get("/local-seo/action-plan/export", async (req, res) => {
+  const b = biz(req);
+  const plan = await computeBusinessActionPlan(b);
+  const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+  res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-30day-local-seo-sprint.md"`);
+  res.send(formatSeoActionPlanMarkdown(plan, b.name));
 });
 
 // ---------------------------------------------------------------- daily WhatsApp report

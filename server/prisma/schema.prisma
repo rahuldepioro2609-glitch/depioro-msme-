@@ -273,6 +273,7 @@ model Business {
   keywordRankHistory KeywordRankHistory[]
   geoGridScans       GeoGridScan[]
   citations          LocalCitation[]
+  seoTasks           LocalSeoTask[]
   competitors        CompetitorSnapshot[]
   storeStats     StoreStat[]
   gPosts         GooglePost[]
@@ -724,6 +725,19 @@ model LocalCitation {
 
   @@unique([businessId, directoryKey])
   @@index([businessId, status])
+}
+
+/// Completed tasks in the 30-day Local SEO Action Plan sprint checklist.
+model LocalSeoTask {
+  id            String   @id @default(cuid())
+  businessId    String
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  taskKey       String
+  completedById String?
+  completedAt   DateTime @default(now())
+
+  @@unique([businessId, taskKey])
+  @@index([businessId, completedAt])
 }
 
 /// Nearby competitors on Google and the AI's comparison.

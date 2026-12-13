@@ -898,6 +898,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/ai/local-seo/action-plan": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Synthesize Audit, Citations, Schema, Keyword Drops, Geo-Grid SoLV, and Competitor gaps into an Impact × Effort 30-day Local SEO Sprint Checklist",
+          responses: { "200": { description: "Prioritized 30-day Local SEO action plan" } },
+        },
+      },
+      "/ai/local-seo/action-plan/{taskKey}/toggle": {
+        post: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Toggle completion status for a 30-day Local SEO sprint task (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated task completion state" } },
+        },
+      },
+      "/ai/local-seo/action-plan/export": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download the 30-day Local SEO Growth Sprint Checklist as Markdown",
+          responses: { "200": { description: "Markdown sprint download" } },
+        },
+      },
       "/ai/competitors": {
         get: {
           tags: ["Local SEO & AI"],
