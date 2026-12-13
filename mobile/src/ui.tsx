@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -222,3 +222,170 @@ export const s = StyleSheet.create({
   h1: { fontSize: 24, fontWeight: "800", color: C.text },
   divider: { height: 1, backgroundColor: "#f1f5f9" },
 });
+
+// ---------- Enterprise Mobile Primitives (P017 — Parity with Web) ----------
+
+export function Skeleton({ height = 16, width = "100%", radius = 10, style }: { height?: number; width?: number | `${number}%`; radius?: number; style?: StyleProp<ViewStyle> }) {
+  const pulse = useRef(new Animated.Value(0.45)).current;
+  useEffect(() => {
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 0.9, duration: 750, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.45, duration: 750, useNativeDriver: true }),
+      ]),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [pulse]);
+  return <Animated.View style={[{ height, width, borderRadius: radius, backgroundColor: "#e2e8f0", opacity: pulse }, style]} />;
+}
+
+export function SkeletonCard({ lines = 3, style }: { lines?: number; style?: StyleProp<ViewStyle> }) {
+  return (
+    <Card style={[{ gap: 10 }, style]}>
+      <Skeleton height={13} width="40%" />
+      <Skeleton height={24} width="55%" />
+      {Array.from({ length: Math.max(0, lines - 2) }).map((_, i) => (
+        <Skeleton key={i} height={12} width={i % 2 === 0 ? "100%" : "72%"} />
+      ))}
+    </Card>
+  );
+}
+
+type AlertTone = "info" | "success" | "warning" | "danger";
+const ALERT_COLORS: Record<AlertTone, { bg: string; border: string; text: string }> = {
+  info: { bg: "#eff6ff", border: "#bfdbfe", text: "#1e3a8a" },
+  success: { bg: "#ecfdf5", border: "#a7f3d0", text: "#065f46" },
+  warning: { bg: "#fffbeb", border: "#fde68a", text: "#92400e" },
+  danger: { bg: "#fef2f2", border: "#fecaca", text: "#991b1b" },
+};
+
+export function Alert({
+  tone = "info",
+  title,
+  message,
+  action,
+  style,
+}: {
+  tone?: AlertTone;
+  title?: string;
+  message?: string;
+  action?: { label: string; onPress: () => void };
+  style?: StyleProp<ViewStyle>;
+}) {
+  const palette = ALERT_COLORS[tone];
+  return (
+    <View
+      style={[
+        {
+          backgroundColor: palette.bg,
+          borderColor: palette.border,
+          borderWidth: 1,
+          borderRadius: 16,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          gap: 4,
+        },
+        style,
+      ]}
+    >
+      {!!title && <Text style={{ color: palette.text, fontSize: 13, fontWeight: "700" }}>{title}</Text>}
+      {!!message && <Text style={{ color: palette.text, fontSize: 12, lineHeight: 18, opacity: 0.9 }}>{message}</Text>}
+      {action && (
+        <Pressable onPress={action.onPress} style={{ alignSelf: "flex-start", marginTop: 4 }}>
+          <Text style={{ color: palette.text, fontSize: 12, fontWeight: "700", textDecorationLine: "underline" }}>{action.label}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+export function StatCard({
+  label,
+  value,
+  hint,
+  tone = "default",
+  delta,
+  style,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: "default" | "brand" | "got" | "gave";
+  delta?: { value: string; direction: "up" | "down" | "flat" };
+  style?: StyleProp<ViewStyle>;
+}) {
+  const valColor = { default: C.text, brand: C.brand, got: C.got, gave: C.gave }[tone];
+  const deltaColors = delta
+    ? {
+        up: { bg: "#ecfdf5", fg: "#047857" },
+        down: { bg: "#fef2f2", fg: "#b91c1c" },
+        flat: { bg: "#f1f5f9", fg: "#475569" },
+      }[delta.direction]
+    : null;
+  return (
+    <Card style={[{ gap: 6 }, style]}>
+      <T muted size={12} bold>
+        {label}
+      </T>
+      <Text style={{ fontSize: 22, fontWeight: "800", color: valColor }}>{value}</Text>
+      {delta && deltaColors && (
+        <View style={{ alignSelf: "flex-start", backgroundColor: deltaColors.bg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
+          <Text style={{ fontSize: 11, fontWeight: "700", color: deltaColors.fg }}>
+            {delta.direction === "up" ? "↑ " : delta.direction === "down" ? "↓ " : "• "}
+            {delta.value}
+          </Text>
+        </View>
+      )}
+      {!!hint && (
+        <T muted size={11}>
+          {hint}
+        </T>
+      )}
+    </Card>
+  );
+}
+
+export function Tabs<T extends string>({
+  items,
+  value,
+  onChange,
+  style,
+}: {
+  items: Array<{ id: T; label: string; count?: number }>;
+  value: T;
+  onChange: (id: T) => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={style}>
+      {items.map((item) => {
+        const active = item.id === value;
+        return (
+          <Pressable
+            key={item.id}
+            onPress={() => onChange(item.id)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 999,
+              backgroundColor: active ? C.ink : C.card,
+              borderWidth: 1,
+              borderColor: active ? C.ink : C.border,
+            }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: "700", color: active ? "#fff" : C.muted }}>{item.label}</Text>
+            {typeof item.count === "number" && (
+              <View style={{ backgroundColor: active ? "rgba(255,255,255,0.2)" : C.brandSoft, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 }}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: active ? "#fff" : C.brand }}>{item.count}</Text>
+              </View>
+            )}
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}

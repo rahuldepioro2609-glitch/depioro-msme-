@@ -2,6 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthProvider, NavProvider, useAuth, useNav, type Route, type Tab } from "./src/context";
+import { ErrorBoundary } from "./src/ErrorBoundary";
 import { AiChatScreen, AiPostsScreen } from "./src/screens/Ai";
 import { CustomersScreen } from "./src/screens/Customers";
 import { CompetitorsScreen, GoogleAuditScreen, KeywordsScreen, MarketingHome, PostsSection, ReviewsScreen } from "./src/screens/Marketing";
@@ -155,11 +156,13 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={["top", "bottom"]}>
-        <ToastProvider>
-          <AuthProvider>
-            <Root />
-          </AuthProvider>
-        </ToastProvider>
+        <ErrorBoundary>
+          <ToastProvider>
+            <AuthProvider>
+              <Root />
+            </AuthProvider>
+          </ToastProvider>
+        </ErrorBoundary>
       </SafeAreaView>
     </SafeAreaProvider>
   );
