@@ -94,6 +94,14 @@ export const config = {
     restToken: env("UPSTASH_REDIS_REST_TOKEN", ""),
     keyPrefix: env("REDIS_KEY_PREFIX", "depioro:"),
   },
+  storage: {
+    endpoint: env("S3_ENDPOINT", "").replace(/\/$/, ""),
+    region: env("S3_REGION", "auto"),
+    bucket: env("S3_BUCKET", ""),
+    accessKeyId: env("S3_ACCESS_KEY_ID", ""),
+    secretAccessKey: env("S3_SECRET_ACCESS_KEY", ""),
+    publicBaseUrl: env("S3_PUBLIC_BASE_URL", "").replace(/\/$/, ""),
+  },
 };
 
 export function activeAiProvider(): "gemini" | "claude" | "mock" {

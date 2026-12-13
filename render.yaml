@@ -75,6 +75,18 @@ services:
         sync: false
       - key: WORKER_ENABLED
         value: "true"
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PUBLIC_BASE_URL
+        sync: false
 
 databases:
   - name: depioro-staging-db
