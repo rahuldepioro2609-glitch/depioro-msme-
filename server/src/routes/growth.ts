@@ -2,6 +2,11 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import {
+  buildCompetitorRadar,
+  formatCompetitorRadarCsv,
+  type CompetitorEntityInput,
+} from "../lib/competitorRadar.js";
 import { upcomingFestivals } from "../lib/festivals.js";
 import {
   computeGeoGridMetrics,
@@ -166,9 +171,71 @@ growthRouter.delete("/reviews/:id", async (req, res) => {
 
 // ---------------------------------------------------------------- competitors
 
+async function computeBusinessCompetitorRadar(b: ReturnType<typeof biz>) {
+  const [snapshot, keywords, geoGridScans, audit] = await Promise.all([
+    prisma.competitorSnapshot.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }),
+    prisma.keywordRank.findMany({
+      where: { businessId: b.id },
+      select: { keyword: true, rank: true, topResults: true },
+    }),
+    prisma.geoGridScan.findMany({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: { keyword: true, points: true },
+    }),
+    prisma.googleAudit.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }),
+  ]);
+
+  const auditProfile = audit?.profile as { name?: string; rating?: number | null; reviewCount?: number; photoCount?: number } | undefined;
+  const snapYou = snapshot?.you as CompetitorEntityInput | undefined;
+  const you: CompetitorEntityInput = snapYou ?? {
+    name: auditProfile?.name ?? b.name,
+    rating: auditProfile?.rating ?? null,
+    reviewCount: auditProfile?.reviewCount ?? 0,
+    photoCount: auditProfile?.photoCount ?? 0,
+  };
+  const competitors = ((snapshot?.rows as unknown as CompetitorRow[] | undefined) ?? []).map((r) => ({
+    placeId: r.placeId,
+    name: r.name,
+    rating: r.rating,
+    reviewCount: r.reviewCount,
+    photoCount: r.photoCount,
+    distanceKm: r.distanceKm,
+    mapsUrl: r.mapsUrl,
+  }));
+
+  const radar = buildCompetitorRadar({
+    you,
+    competitors,
+    keywords: keywords.map((k) => ({
+      keyword: k.keyword,
+      rank: k.rank,
+      topResults: Array.isArray(k.topResults) ? (k.topResults as string[]) : null,
+    })),
+    geoGridScans: geoGridScans.map((g) => ({
+      keyword: g.keyword,
+      points: Array.isArray(g.points) ? (g.points as { rank: number | null; topCompetitors?: string[] }[]) : [],
+    })),
+  });
+
+  return { radar, hasSnapshot: Boolean(snapshot), snapshotDate: snapshot?.createdAt ?? null, sample: snapshot?.sample ?? false };
+}
+
 growthRouter.get("/competitors", async (req, res) => {
   const b = biz(req);
   res.json({ snapshot: await prisma.competitorSnapshot.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }), placesEnabled: placesEnabled(), defaultQuery: `${categoryOf(b)} ${b.city ?? ""}`.trim() });
+});
+
+growthRouter.get("/competitors/radar", async (req, res) => {
+  res.json(await computeBusinessCompetitorRadar(biz(req)));
+});
+
+growthRouter.get("/competitors/export", async (req, res) => {
+  const { radar } = await computeBusinessCompetitorRadar(biz(req));
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-competitor-radar.csv"');
+  res.send(formatCompetitorRadarCsv(radar));
 });
 
 growthRouter.post("/competitors/analyze", async (req, res) => {

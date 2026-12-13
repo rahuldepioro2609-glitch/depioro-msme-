@@ -2,6 +2,7 @@ import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Frown, RefreshCw, Search, Smile, Swords } from "lucide-react";
 import { useState } from "react";
+import { CompetitorRadarCard } from "../../components/CompetitorRadarCard";
 import { Badge, Button, Card, EmptyState, Input, Spinner, cx, errorText, useToast } from "../../components/ui";
 import { api, post } from "../../lib/api";
 import { dateIN } from "../../lib/format";
@@ -21,7 +22,7 @@ export function CompetitorsTab() {
   const analyze = useMutation({
     mutationFn: () => post<CompetitorSnapshotT>("/ai/competitors/analyze", { query: (query ?? data?.defaultQuery ?? "").trim() || undefined }),
     onSuccess: () => {
-      ["ai-competitors", "ai-overview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      ["ai-competitors", "ai-competitor-radar", "ai-overview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       toast(tr("Competitor analysis ready"));
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -60,6 +61,7 @@ export function CompetitorsTab() {
       ) : (
         <>
           {s.sample && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{tr("Sample data: these are not real businesses.")}</p>}
+          <CompetitorRadarCard />
           <div className="grid gap-4 lg:grid-cols-5">
             <Card className="overflow-hidden lg:col-span-3">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">

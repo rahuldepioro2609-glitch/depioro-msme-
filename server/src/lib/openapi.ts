@@ -866,6 +866,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Competitor snapshot" } },
         },
       },
+      "/ai/competitors/radar": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Competitor Intelligence Radar (0-100 Authority Scores, Threat Levels, Share-of-Voice leaderboard across keywords & Geo-Grid, and gap playbook)",
+          responses: { "200": { description: "Competitor radar benchmark report" } },
+        },
+      },
+      "/ai/competitors/export": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download the Competitor Intelligence Radar benchmark table as formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/support/tickets": {
         get: {
           tags: ["Support"],
