@@ -27,12 +27,13 @@
 | **P013** | Enterprise App Shell & Theme Toggle | Yes | Yes | Yes | Yes | Upgraded `Layout.tsx` with persistent collapsible sidebar (`⌘B`), compact workspace switcher, sticky glassmorphic top bar with dynamic breadcrumbs, `⌘K` search trigger, and Light/Dark theme engine (`web/src/lib/theme.ts` + `index.css`). |
 | **P014** | Global `⌘K` Command Palette & Quick Actions | Yes | Yes | Yes | Yes | Built zero-dependency `CommandPalette.tsx` (`⌘K` / `Ctrl+K` + topbar trigger) with multi-token fuzzy search, keyboard navigation, Quick Actions, full route/tab navigation, and instant workspace switching; mounted in `Layout.tsx`. |
 | **P015** | Data Visualization & Enterprise `DataTable` | Yes | Yes | Yes | Yes | Added `Sparkline` + trend `delta` pills to `StatCard` (`ui.tsx`), created generic `DataTable.tsx` (search, sort, filter pills, pagination, RFC-4180 CSV export, skeleton states), and upgraded `Customers.tsx` live. |
+| **P016** | Error Boundaries, Offline Banner & Skeletons | Yes | Yes | Yes | Yes | Built `ErrorBoundary.tsx` (root + route-scoped auto-reset), `OfflineBanner.tsx` (live offline/reconnect status), and `PageSkeleton` Suspense transitions in `App.tsx` + `Layout.tsx`. |
 
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
-| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (5/10) |
+| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (6/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Not Started |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |

@@ -1,6 +1,8 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
+import { OfflineBanner } from "./components/OfflineBanner";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
 import { BUSINESS_TOOLS } from "./lib/features";
@@ -41,8 +43,10 @@ function Protected({ children }: { children: React.ReactNode }) {
 export function App() {
   const { ready, user, business } = useAuth();
   return (
-    <Suspense fallback={<Spinner className="min-h-screen" />}>
-      <Routes>
+    <ErrorBoundary>
+      <OfflineBanner />
+      <Suspense fallback={<Spinner className="min-h-screen" />}>
+        <Routes>
       {/* public pages for customers */}
       <Route path="/s/:slug" element={<PublicStorePage />} />
       <Route path="/i/:publicId" element={<PublicInvoicePage />} />
@@ -86,8 +90,9 @@ export function App() {
           </>
         )}
       </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Suspense>
+        <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
   );
 }

@@ -39,7 +39,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { api, post } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
@@ -49,11 +49,12 @@ import { tr } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
 import type { Business } from "../lib/types";
 import { CommandPalette } from "./CommandPalette";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { GeminiChatbox } from "./GeminiChatbox";
 import { HelpButton, NotificationsButton } from "./HeaderActions";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { Logo } from "./Logo";
-import { Button, Field, Input, Kbd, Modal, cx, errorText, useToast } from "./ui";
+import { Button, Field, Input, Kbd, Modal, PageSkeleton, cx, errorText, useToast } from "./ui";
 
 interface NavItem {
   label: string;
@@ -511,7 +512,11 @@ export function Layout() {
 
         <main className="flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
           <div key={`${business.id}:${location.pathname}`} className="mx-auto max-w-6xl">
-            <Outlet />
+            <ErrorBoundary compact resetKey={`${business.id}:${location.pathname}${location.search}`}>
+              <Suspense fallback={<PageSkeleton />}>
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         </main>
       </div>

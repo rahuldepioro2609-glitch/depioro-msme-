@@ -425,6 +425,28 @@ export function SkeletonCard({ lines = 3, className }: { lines?: number; classNa
   );
 }
 
+export function PageSkeleton() {
+  return (
+    <div className="space-y-6" aria-label="Loading page">
+      <div className="space-y-2">
+        <Skeleton className="h-7 w-52" />
+        <Skeleton className="h-4 w-80 max-w-full" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <SkeletonCard />
+        <SkeletonCard />
+        <SkeletonCard />
+      </div>
+      <Card className="p-5 space-y-3">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-12 w-full" />
+      </Card>
+    </div>
+  );
+}
+
 export interface TabItem<T extends string = string> {
   id: T;
   label: string;
