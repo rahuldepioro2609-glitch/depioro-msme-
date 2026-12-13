@@ -243,6 +243,10 @@ export function describeAuditEvent(row: RawAuditRow): FormattedAuditEvent {
       label = "GBP Q&A answered";
       summary = `${actorLabel} published an answer to a Google Business Profile question`;
       break;
+    case "GBP_CATALOG_SYNCED":
+      label = "GBP catalog synced";
+      summary = `${actorLabel} synced ${String(meta?.syncedCount ?? 0)} service/product item(s) to Google Business Profile`;
+      break;
     default:
       break;
   }

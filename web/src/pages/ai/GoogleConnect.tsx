@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ExternalLink, Lock, LogOut, MapPin, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { GbpCatalogCard } from "../../components/GbpCatalogCard";
 import { GbpOptimizationCard } from "../../components/GbpOptimizationCard";
 import { GbpProfileSyncCard } from "../../components/GbpProfileSyncCard";
 import { GbpQaCard } from "../../components/GbpQaCard";
@@ -225,6 +226,7 @@ export function GoogleConnectCard() {
     <GbpProfileSyncCard />
     <GbpOptimizationCard />
     <GbpQaCard />
+    <GbpCatalogCard />
     </>
   );
 }

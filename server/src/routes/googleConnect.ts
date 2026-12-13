@@ -26,6 +26,7 @@ import {
   IMPORTABLE_GBP_FIELDS,
   type ImportableGbpField,
 } from "../lib/gbpProfileSync.js";
+import { buildGbpServiceItems, evaluateCatalogReadiness, formatGbpCatalogCsv } from "../lib/gbpCatalog.js";
 import { buildStarterFaqs, draftQaAnswer, summarizeQaHealth } from "../lib/gbpQa.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
@@ -42,10 +43,12 @@ import {
   listLocations,
   redirectUri,
   revoke,
+  syncLocationServices,
   updateLocationHours,
   upsertQuestionAnswer,
   verifyGbpTokenHealth,
 } from "../providers/googleBusiness.js";
+import { links } from "../services/templates.js";
 
 /** OAuth callback from Google (no Depioro login: signed single-use `state` identifies business + actor). */
 export const googlePublicRouter = Router();
@@ -526,4 +529,58 @@ googleRouter.delete("/questions/:id", requireWorkspacePermission("workspace.mark
   if (!q) throw notFound("Question");
   await prisma.googleQuestion.delete({ where: { id: q.id } });
   res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- GBP Services & Products Catalog Sync
+
+googleRouter.get("/catalog", async (req, res) => {
+  const b = biz(req);
+  const products = await prisma.product.findMany({
+    where: { businessId: b.id, active: true, showInStore: true },
+    orderBy: [{ category: "asc" }, { name: "asc" }],
+    take: 100,
+  });
+  res.json({
+    connected: gbpConnected(b),
+    readiness: evaluateCatalogReadiness(products),
+    syncableCount: Math.min(products.length, 40),
+  });
+});
+
+googleRouter.post("/catalog/sync", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const products = await prisma.product.findMany({
+    where: { businessId: b.id, active: true, showInStore: true },
+    orderBy: [{ category: "asc" }, { name: "asc" }],
+    take: 40,
+  });
+  if (products.length === 0) {
+    throw new HttpError(400, "Add at least one active store product before syncing to Google Business Profile.");
+  }
+  const serviceItems = buildGbpServiceItems(products);
+  const googleSync = await syncLocationServices(b, serviceItems);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "GBP_CATALOG_SYNCED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { syncedCount: googleSync.syncedCount, provider: googleSync.provider, ok: googleSync.ok },
+      ip: req.ip,
+    },
+  });
+  res.json({ ok: googleSync.ok, syncedCount: googleSync.syncedCount, googleSync });
+});
+
+googleRouter.get("/catalog/export", async (req, res) => {
+  const b = biz(req);
+  const products = await prisma.product.findMany({
+    where: { businessId: b.id, active: true, showInStore: true },
+    orderBy: [{ category: "asc" }, { name: "asc" }],
+    take: 200,
+  });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-gbp-catalog.csv"');
+  res.send(formatGbpCatalogCsv(products, links.store(b)));
 });

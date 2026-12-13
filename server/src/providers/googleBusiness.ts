@@ -2,6 +2,7 @@ import type { Business } from "@prisma/client";
 import { config } from "../config.js";
 import { decrypt } from "../lib/crypto.js";
 import { classifyGbpError, type GbpErrorCode } from "../lib/gbpLifecycle.js";
+import type { GbpServiceItem } from "../lib/gbpCatalog.js";
 import type { GbpRegularPeriod, GbpSpecialPeriod } from "../lib/gbpHoursAndCategories.js";
 import { buildGbpLocalPostPayload, type GbpPostPayloadInput } from "../lib/gbpPosts.js";
 import type { GbpLocationProfile } from "../lib/gbpProfileSync.js";
@@ -242,6 +243,26 @@ export async function updateLocationHours(
     return { ok: true, provider: "google" };
   } catch (e) {
     return { ok: false, provider: "google", error: (e as Error).message };
+  }
+}
+
+export async function syncLocationServices(
+  b: Business,
+  serviceItems: GbpServiceItem[],
+): Promise<GbpResult & { syncedCount: number }> {
+  if (!gbpConnected(b)) {
+    console.log(`[google:mock] services sync for ${b.name}: ${serviceItems.length} items`);
+    return { ok: true, provider: "mock", syncedCount: serviceItems.length };
+  }
+  const q = new URLSearchParams({ updateMask: "serviceItems" });
+  try {
+    await gfetch(b, `https://mybusinessbusinessinformation.googleapis.com/v1/${b.gbpLocation}?${q}`, {
+      method: "PATCH",
+      body: JSON.stringify({ serviceItems }),
+    });
+    return { ok: true, provider: "google", syncedCount: serviceItems.length };
+  } catch (e) {
+    return { ok: false, provider: "google", syncedCount: 0, error: (e as Error).message };
   }
 }
 

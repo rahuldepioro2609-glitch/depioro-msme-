@@ -627,6 +627,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Published answer and sync result" } },
         },
       },
+      "/google/catalog": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Audit active store products for GBP Services/Catalog readiness",
+          responses: { "200": { description: "Catalog readiness summary" } },
+        },
+      },
+      "/google/catalog/sync": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Push up to 40 active Depioro products/services to Google Business Profile serviceItems (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Sync result" } },
+        },
+      },
+      "/google/catalog/export": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export active catalog items as a formula-safe CSV for Google Business Profile",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/ai/google-posts": {
         get: {
           tags: ["Google Business Profile"],
