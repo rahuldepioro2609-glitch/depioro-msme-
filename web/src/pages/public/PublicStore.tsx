@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, MessageCircle, Minus, Package, Phone, Plus, Search, ShoppingCart, X } from "lucide-react";
+import { CheckCircle2, Clock, ExternalLink, Globe, MessageCircle, Minus, Package, Phone, Plus, Search, ShoppingCart, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Button, Field, Input, Spinner, Textarea, cx, errorText } from "../../components/ui";
@@ -18,7 +18,23 @@ interface StoreProduct {
   inStock: boolean;
 }
 interface StoreData {
-  business: { name: string; phone: string; address: string | null; city: string | null; storeTagline: string | null; storeDeliveryNote: string | null; brandColor: string; category: string | null };
+  business: {
+    name: string;
+    phone: string;
+    address: string | null;
+    city: string | null;
+    storeTagline: string | null;
+    storeDeliveryNote: string | null;
+    brandColor: string;
+    category: string | null;
+    logoUrl?: string | null;
+    coverUrl?: string | null;
+    description?: string | null;
+    websiteUrl?: string | null;
+    branchLabel?: string | null;
+    socialLinks?: { instagram?: string | null; facebook?: string | null; youtube?: string | null } | null;
+    openStatus?: { isOpen: boolean; label: string; todayHours: string } | null;
+  };
   products: StoreProduct[];
 }
 
@@ -84,11 +100,49 @@ export function PublicStorePage() {
 
   return (
     <div className="min-h-screen pb-28">
-      <header className="px-4 pb-8 pt-8 text-white" style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}>
-        <div className="mx-auto max-w-5xl">
-          <p className="text-xs font-semibold uppercase tracking-wider text-white/70">{b.category}</p>
-          <h1 className="mt-1 text-3xl font-extrabold">{b.name}</h1>
-          {b.storeTagline && <p className="mt-1 text-white/85">{b.storeTagline}</p>}
+      <header
+        className="relative overflow-hidden px-4 pb-8 pt-8 text-white"
+        style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}
+      >
+        {b.coverUrl && (
+          <img
+            src={b.coverUrl}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 size-full object-cover opacity-20 mix-blend-luminosity"
+          />
+        )}
+        <div className="relative mx-auto max-w-5xl">
+          <div className="flex items-center gap-4">
+            {b.logoUrl && (
+              <img
+                src={b.logoUrl}
+                alt={`${b.name} logo`}
+                className="size-16 shrink-0 rounded-2xl border-2 border-white/40 bg-white object-cover shadow-md"
+              />
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                {b.category && <p className="text-xs font-semibold uppercase tracking-wider text-white/75">{b.category}</p>}
+                {b.branchLabel && (
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-semibold text-white">{b.branchLabel}</span>
+                )}
+                {b.openStatus && (
+                  <span
+                    className={cx(
+                      "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                      b.openStatus.isOpen ? "bg-emerald-400/25 text-emerald-50" : "bg-slate-900/35 text-white/85",
+                    )}
+                  >
+                    <Clock className="size-3" /> {b.openStatus.label}
+                  </span>
+                )}
+              </div>
+              <h1 className="mt-1 text-3xl font-extrabold">{b.name}</h1>
+            </div>
+          </div>
+          {b.storeTagline && <p className="mt-2 text-white/90">{b.storeTagline}</p>}
+          {b.description && <p className="mt-1.5 max-w-2xl text-sm text-white/80">{b.description}</p>}
           <div className="mt-4 flex flex-wrap gap-2 text-sm">
             <a href={`tel:${b.phone}`} className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">
               <Phone className="size-3.5" /> {prettyPhone(b.phone)}
@@ -97,6 +151,21 @@ export function PublicStorePage() {
               <MessageCircle className="size-3.5" /> WhatsApp
             </a>
             {(b.address || b.city) && <span className="rounded-full bg-white/15 px-3 py-1.5">{[b.address, b.city].filter(Boolean).join(", ")}</span>}
+            {b.websiteUrl && (
+              <a href={b.websiteUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">
+                <Globe className="size-3.5" /> Website
+              </a>
+            )}
+            {b.socialLinks?.instagram && (
+              <a href={b.socialLinks.instagram} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">
+                Instagram <ExternalLink className="size-3" />
+              </a>
+            )}
+            {b.socialLinks?.facebook && (
+              <a href={b.socialLinks.facebook} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">
+                Facebook <ExternalLink className="size-3" />
+              </a>
+            )}
           </div>
           {b.storeDeliveryNote && <p className="mt-3 inline-block rounded-lg bg-white/90 px-3 py-1.5 text-sm font-medium text-slate-800">🛵 {b.storeDeliveryNote}</p>}
         </div>

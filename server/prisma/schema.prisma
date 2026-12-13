@@ -167,6 +167,13 @@ model Business {
   brandColor        String    @default("#7657F6")
   logoUrl           String?
   coverUrl          String?
+  description       String?
+  websiteUrl        String?
+  branchCode        String?
+  branchLabel       String?
+  timezone          String    @default("Asia/Kolkata")
+  businessHours     Json?
+  socialLinks       Json?
   aiCredits         Int       @default(50)
   // Depioro AI marketing
   googlePlaceId     String?

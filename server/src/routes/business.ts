@@ -6,10 +6,16 @@ import {
   getWorkspacePermissions,
   type WorkspaceRole,
 } from "@depioro/shared";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
 import { computeBusinessActivation } from "../lib/activation.js";
 import { mergeActivityEvents, type ActivityCategory } from "../lib/activity.js";
 import { biz } from "../lib/auth.js";
+import {
+  normalizeBusinessHours,
+  normalizeSocialLinks,
+  validateBrandImageDataUrl,
+} from "../lib/businessProfile.js";
 import { workspaceInviteTemplate } from "../lib/emailTemplates.js";
 import { GSTIN_REGEX, STATES } from "../lib/gst.js";
 import { HttpError, notFound, param } from "../lib/http.js";
@@ -29,6 +35,7 @@ import { isGoogleReviewUrl } from "../lib/reviewLink.js";
 import { optional } from "../lib/validate.js";
 import { email as emailProvider } from "../providers/email.js";
 import { listRules } from "../services/automation.js";
+import { storeImage } from "../services/images.js";
 
 export const businessRouter = Router();
 
@@ -62,6 +69,13 @@ const businessSchema = z.object({
   storeDeliveryNote: optional(z.string().max(300)),
   googleReviewUrl: optional(z.string().trim().max(500).refine(isGoogleReviewUrl, "Paste your Google review link (it starts with https://g.page/ or https://search.google.com/)")),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  description: optional(z.string().max(500)),
+  websiteUrl: optional(z.string().trim().max(240)),
+  branchCode: optional(z.string().trim().max(24).regex(/^[A-Za-z0-9_-]+$/, "Branch code can only use letters, numbers, - and _")),
+  branchLabel: optional(z.string().trim().max(80)),
+  timezone: z.string().trim().min(2).max(60).optional(),
+  businessHours: z.record(z.string(), z.unknown()).nullable().optional(),
+  socialLinks: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 async function uniqueSlug(base: string, excludeId?: string) {
@@ -93,9 +107,16 @@ businessRouter.post("/", async (req, res) => {
 
   const freePlan = await prisma.plan.findUnique({ where: { code: "FREE" } });
   const initialCredits = freePlan?.monthlyCredits ?? 50;
+  const { businessHours: rawHours, socialLinks: rawSocial, ...scalarRest } = rest;
   const business = await prisma.business.create({
     data: {
-      ...rest,
+      ...scalarRest,
+      ...(rawHours !== undefined
+        ? { businessHours: rawHours ? (normalizeBusinessHours(rawHours) as unknown as Prisma.InputJsonValue) : Prisma.JsonNull }
+        : {}),
+      ...(rawSocial !== undefined
+        ? { socialLinks: rawSocial ? (normalizeSocialLinks(rawSocial) as unknown as Prisma.InputJsonValue) : Prisma.JsonNull }
+        : {}),
       // GSTIN's first two digits are the state code
       stateCode: rest.gstin ? rest.gstin.slice(0, 2) : rest.stateCode,
       phone,
@@ -535,19 +556,113 @@ businessRouter.get("/activity", async (req, res) => {
 
 businessRouter.put("/", requireWorkspacePermission("workspace.edit"), async (req, res) => {
   const current = biz(req);
-  const { ownerName, ...data } = businessSchema.partial().parse(req.body);
+  const { ownerName, businessHours: rawHours, socialLinks: rawSocial, websiteUrl: rawWebsite, ...data } = businessSchema.partial().parse(req.body);
   if (ownerName) await prisma.user.update({ where: { id: req.userId }, data: { name: ownerName } });
   if (data.storeSlug && data.storeSlug !== current.storeSlug) {
     const taken = await prisma.business.findFirst({ where: { storeSlug: data.storeSlug, NOT: { id: current.id } } });
     if (taken) throw new HttpError(409, "This store link is already taken");
   }
+  let websiteUrl: string | null | undefined = rawWebsite;
+  if (typeof rawWebsite === "string" && rawWebsite.trim()) {
+    const withScheme = /^https?:\/\//i.test(rawWebsite.trim()) ? rawWebsite.trim() : `https://${rawWebsite.trim()}`;
+    try {
+      const parsed = new URL(withScheme);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        throw new HttpError(400, "Website must be an http(s) URL.");
+      }
+      websiteUrl = parsed.toString();
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(400, "Invalid website URL.");
+    }
+  }
   const updated = await prisma.business.update({
     where: { id: current.id },
     data: {
       ...data,
+      ...(websiteUrl !== undefined ? { websiteUrl } : {}),
+      ...(rawHours !== undefined
+        ? { businessHours: rawHours ? (normalizeBusinessHours(rawHours) as unknown as Prisma.InputJsonValue) : Prisma.JsonNull }
+        : {}),
+      ...(rawSocial !== undefined
+        ? { socialLinks: rawSocial ? (normalizeSocialLinks(rawSocial) as unknown as Prisma.InputJsonValue) : Prisma.JsonNull }
+        : {}),
       ...(data.gstin ? { stateCode: data.gstin.slice(0, 2) } : {}),
       ...(data.phone ? { phone: normalizePhone(data.phone) } : {}),
     },
   });
+  res.json(publicBusiness(updated, resolveRequestWorkspaceRole(req) ?? undefined));
+});
+
+businessRouter.post("/brand-asset", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const current = biz(req);
+  const { kind, dataUrl } = z
+    .object({
+      kind: z.enum(["logo", "cover"]),
+      dataUrl: z.string().min(32),
+    })
+    .parse(req.body);
+  const { mime, ext, buffer } = validateBrandImageDataUrl(dataUrl);
+  const imagePath = `/uploads/brand/${current.id}-${kind}-${publicId(8)}.${ext}`;
+  const previousPath = kind === "logo" ? current.logoUrl : current.coverUrl;
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (previousPath && previousPath.startsWith("/uploads/brand/")) {
+      await tx.storedImage.deleteMany({ where: { path: previousPath, businessId: current.id } });
+    }
+    await storeImage(tx, {
+      path: imagePath,
+      businessId: current.id,
+      mime,
+      data: buffer,
+    });
+    const nextBiz = await tx.business.update({
+      where: { id: current.id },
+      data: kind === "logo" ? { logoUrl: imagePath } : { coverUrl: imagePath },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: current.id,
+        action: "WORKSPACE_BRAND_ASSET_UPDATED",
+        targetType: "Business",
+        targetId: current.id,
+        meta: { kind, mime, size: buffer.length },
+        ip: req.ip,
+      },
+    });
+    return nextBiz;
+  });
+
+  res.json(publicBusiness(updated, resolveRequestWorkspaceRole(req) ?? undefined));
+});
+
+businessRouter.delete("/brand-asset/:kind", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const current = biz(req);
+  const kind = z.enum(["logo", "cover"]).parse(param(req, "kind"));
+  const previousPath = kind === "logo" ? current.logoUrl : current.coverUrl;
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (previousPath && previousPath.startsWith("/uploads/brand/")) {
+      await tx.storedImage.deleteMany({ where: { path: previousPath, businessId: current.id } });
+    }
+    const nextBiz = await tx.business.update({
+      where: { id: current.id },
+      data: kind === "logo" ? { logoUrl: null } : { coverUrl: null },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: current.id,
+        action: "WORKSPACE_BRAND_ASSET_REMOVED",
+        targetType: "Business",
+        targetId: current.id,
+        meta: { kind },
+        ip: req.ip,
+      },
+    });
+    return nextBiz;
+  });
+
   res.json(publicBusiness(updated, resolveRequestWorkspaceRole(req) ?? undefined));
 });

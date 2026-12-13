@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { getOpenStatus } from "../lib/businessProfile.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { evaluateInviteEligibility, hashInviteToken, maskInviteEmail } from "../lib/invites.js";
 import { normalizePhone } from "../lib/phone.js";
@@ -24,6 +25,14 @@ const publicBusiness = {
   storeTagline: true,
   storeDeliveryNote: true,
   brandColor: true,
+  logoUrl: true,
+  coverUrl: true,
+  description: true,
+  websiteUrl: true,
+  branchLabel: true,
+  timezone: true,
+  businessHours: true,
+  socialLinks: true,
   invoiceTerms: true,
 } as const;
 
@@ -41,7 +50,10 @@ publicRouter.get("/store/:slug", async (req, res) => {
     orderBy: [{ category: "asc" }, { name: "asc" }],
   });
   res.json({
-    business: b,
+    business: {
+      ...b,
+      openStatus: getOpenStatus(b.businessHours, new Date(), b.timezone),
+    },
     // the store shows final prices including GST
     products: products.map((p) => ({
       ...p,

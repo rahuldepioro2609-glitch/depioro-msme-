@@ -9,6 +9,13 @@ export interface Business {
   stateCode: string;
   storeSlug: string;
   brandColor: string;
+  logoUrl?: string | null;
+  coverUrl?: string | null;
+  description?: string | null;
+  websiteUrl?: string | null;
+  branchCode?: string | null;
+  branchLabel?: string | null;
+  timezone?: string;
   city?: string | null;
   aiCredits?: number;
   gbpConnected?: boolean;

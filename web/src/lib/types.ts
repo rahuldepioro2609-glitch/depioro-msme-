@@ -19,6 +19,13 @@ export interface Business {
   brandColor: string;
   logoUrl?: string | null;
   coverUrl?: string | null;
+  description?: string | null;
+  websiteUrl?: string | null;
+  branchCode?: string | null;
+  branchLabel?: string | null;
+  timezone?: string;
+  businessHours?: Record<string, { open: string; close: string; closed: boolean }> | null;
+  socialLinks?: { instagram?: string | null; facebook?: string | null; youtube?: string | null; whatsapp?: string | null } | null;
   aiCredits?: number;
   aiLanguage?: "hinglish" | "hindi" | "english";
   googlePlaceId?: string | null;

@@ -4,6 +4,7 @@ import { Lock, LogOut } from "lucide-react";
 import { useState } from "react";
 import { AccountSecurityCard } from "../components/AccountSecurityCard";
 import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
+import { BrandProfileCard } from "../components/BrandProfileCard";
 import { TeamMembersCard } from "../components/TeamMembersCard";
 import { TwoFactorCard } from "../components/TwoFactorCard";
 import { Button, Card, Field, Input, PageHeader, Select, Textarea, errorText, useToast } from "../components/ui";
@@ -142,6 +143,7 @@ export function SettingsPage() {
           </fieldset>
         </Card>
       </form>
+      <BrandProfileCard />
       <TeamMembersCard />
       <AccountSecurityCard />
       <TwoFactorCard />

@@ -347,6 +347,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Joined workspace" }, "400": { description: "Expired or already used" }, "403": { description: "Email mismatch" } },
         },
       },
+      "/business/brand-asset": {
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Upload a workspace logo or cover banner (PNG/JPEG/WebP up to 2 MB, requires workspace.edit)",
+          responses: { "200": { description: "Updated business with asset URL" }, "400": { description: "Invalid image" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/business/brand-asset/{kind}": {
+        delete: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Remove the workspace logo or cover banner (requires workspace.edit)",
+          responses: { "200": { description: "Asset removed" }, "403": { description: "Insufficient role" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],
