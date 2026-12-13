@@ -31,20 +31,29 @@ export function signToken(userId: string, sessionId?: string): string {
   );
 }
 
+/** Verifies an access JWT and explicitly rejects non-access tokens such as 2FA challenge tokens. */
+export function verifyAccessToken(token: string): { sub: string; sid?: string } | null {
+  try {
+    const payload = jwt.verify(token, config.jwtSecret) as jwt.JwtPayload;
+    if (payload.purpose || (payload.typ && payload.typ !== "access")) return null;
+    if (!payload.sub) return null;
+    return {
+      sub: String(payload.sub),
+      sid: typeof payload.sid === "string" ? payload.sid : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Requires a valid Bearer token. Attaches req.userId, req.sessionId, req.userRole, req.businesses, and active req.business. */
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) throw new HttpError(401, "Please log in");
-  let sub: string;
-  let sid: string | undefined;
-  try {
-    const payload = jwt.verify(token, config.jwtSecret) as jwt.JwtPayload;
-    sub = String(payload.sub);
-    sid = typeof payload.sid === "string" ? payload.sid : undefined;
-  } catch {
-    throw new HttpError(401, "Session expired, please log in again");
-  }
+  const verified = verifyAccessToken(token);
+  if (!verified) throw new HttpError(401, "Session expired, please log in again");
+  const { sub, sid } = verified;
   if (sid) {
     const active = await isSessionActive(sid);
     if (!active) throw new HttpError(401, "Session was signed out. Please log in again.");

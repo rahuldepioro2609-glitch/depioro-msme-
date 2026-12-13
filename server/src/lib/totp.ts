@@ -188,7 +188,7 @@ export function consumeRecoveryCode(
 }
 
 export function signTwoFactorChallenge(userId: string): string {
-  return jwt.sign({ sub: userId, purpose: "2fa_challenge" }, config.jwtSecret, {
+  return jwt.sign({ sub: userId, typ: "2fa_challenge", purpose: "2fa_challenge" }, config.jwtSecret, {
     expiresIn: CHALLENGE_TTL_SECONDS,
   });
 }

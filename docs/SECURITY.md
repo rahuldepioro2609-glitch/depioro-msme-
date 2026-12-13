@@ -1,33 +1,44 @@
 # DEPIORO AI — Security Architecture & Audit Register
 
-> Last audited: 2026-12-12 (Baseline commit `62f26c4`)
+> Last audited: 2026-12-13 (Stage 03 Complete — P030)
 
-## 1. Verified Security Controls (Already Implemented)
+## 1. Verified Security Controls (Implemented & Tested)
 
-| Control | Implementation Location | Status |
+| Control | Implementation Location | Stage / Status |
 | :--- | :--- | :--- |
-| Production JWT secret length check (`>= 32` chars) | `server/src/config.ts` | Verified |
-| GBP refresh token encryption at rest (AES-256-GCM) | `server/src/routes/googleConnect.ts` / crypto lib | Verified |
-| Secret stripping on business API responses | `server/src/lib/serialize.ts` (`publicBusiness`) | Verified |
-| Timing-safe Razorpay webhook HMAC verification | `server/src/routes/billing.ts` (`x-razorpay-signature`) | Verified |
-| Timing-safe Meta WhatsApp webhook HMAC verification | `server/src/routes/whatsappWebhook.ts` (`x-hub-signature-256`) | Verified |
-| Webhook idempotency table | `PaymentWebhookEvent` (`eventId` unique) | Verified |
-| HTTP security headers (`helmet`) & explicit CORS allowlist | `server/src/app.ts` | Verified |
-| Tenant scoping middleware (`requireAuth`, `requireBusiness`, `requireAdmin`) | `server/src/lib/auth.ts` | Verified |
-| Atomic AI credit deduction + failure refund | `server/src/services/credits.ts` | Verified |
+| Production JWT secret length check (`>= 32` chars) | `server/src/config.ts` | Stage 01 — Verified |
+| Short-lived 15m Access JWT + Rotating DB `RefreshSession` | `server/src/lib/auth.ts`, `server/src/lib/sessions.ts` | Stage 03 (P021) — Verified |
+| OAuth2 Refresh Token Reuse Detection (family revocation + alert) | `server/src/lib/sessions.ts` | Stage 03 (P021) — Verified |
+| `HttpOnly; SameSite=Lax` Refresh Cookie + Double-Submit CSRF | `server/src/lib/cookies.ts`, `web/src/lib/api.ts` | Stage 03 (P022) — Verified |
+| Transactional Email Engine (Resend + XSS-safe HTML templates) | `server/src/providers/email.ts`, `emailTemplates.ts` | Stage 03 (P023) — Verified |
+| Email Verification Guardrails on Billing + Cooldown | `server/src/lib/auth.ts` (`requireVerifiedEmail`) | Stage 03 (P024) — Verified |
+| Shared Password Strength Policy + Distributed Brute-Force Lockout | `packages/shared`, `server/src/lib/lockout.ts` | Stage 03 (P025) — Verified |
+| Google OAuth Sign-In / Sign-Up (HMAC state + verified-email link) | `server/src/lib/googleAuth.ts`, `server/src/routes/auth.ts` | Stage 03 (P026) — Verified |
+| Hardened OTP Login (60s cooldown, flood guard, SMS/WhatsApp failover) | `server/src/lib/otpPolicy.ts`, `server/src/routes/auth.ts` | Stage 03 (P027) — Verified |
+| Mobile SecureStore Rotating Refresh Sessions & Remote Revocation | `mobile/src/api.ts`, `mobile/src/screens/Security.tsx` | Stage 03 (P028) — Verified |
+| RFC 6238 TOTP 2FA (AES-256-GCM secret + 8 single-use recovery codes) | `server/src/lib/totp.ts`, `web/src/components/TwoFactorCard.tsx` | Stage 03 (P029) — Verified |
+| Runtime Auth Security Posture Telemetry (`/api/ready`) | `server/src/lib/authPosture.ts`, `server/src/app.ts` | Stage 03 (P030) — Verified |
+| Distributed Rate Limiter (`CacheStore` / Upstash Redis REST) | `server/src/lib/cache.ts`, `server/src/lib/rateLimit.ts` | Stage 01 (P006) — Verified |
+| GBP refresh token encryption at rest (AES-256-GCM) | `server/src/routes/googleConnect.ts` | Stage 01 — Verified |
+| Secret stripping on business API responses | `server/src/lib/serialize.ts` (`publicBusiness`) | Stage 01 — Verified |
+| Timing-safe Razorpay & Meta WhatsApp webhook HMAC verification | `server/src/routes/billing.ts`, `whatsappWebhook.ts` | Stage 01 — Verified |
+| Webhook idempotency table | `PaymentWebhookEvent` (`eventId` unique) | Stage 01 — Verified |
+| HTTP security headers (`helmet`), CORS allowlist & log redaction | `server/src/app.ts`, `server/src/lib/logger.ts` | Stage 01 — Verified |
+| Tenant scoping middleware (`requireAuth`, `requireBusiness`, `requireAdmin`) | `server/src/lib/auth.ts` | Stage 01 — Verified |
+| Atomic AI credit deduction + failure refund | `server/src/services/credits.ts` | Stage 01 — Verified |
 
-## 2. Open Security Findings & Remediation Plan
+## 2. Security Findings Register
 
-| ID | Severity | Finding | Target Phase |
+| ID | Severity | Finding | Status / Target Phase |
 | :--- | :--- | :--- | :--- |
-| **SEC-01** | **Critical** | `Business.metaAccessToken` is stored in plaintext in PostgreSQL (unlike `gbpRefreshToken`). Must encrypt with AES-256-GCM before storing and decrypt only in server-side Meta publish/WA services. | Phase 81 (or expedited in Stage 03) |
-| **SEC-02** | **High** | Stateless 30-day JWTs cannot be revoked on logout, password reset, or account suspension. Migrate to short-lived access tokens (15m) + rotating DB-backed `RefreshSession` tokens. | Phase 21 |
-| **SEC-03** | **High** | Web client stores auth tokens in `localStorage`, increasing XSS token-theft impact. Migrate web sessions to `HttpOnly; Secure; SameSite=Lax` cookies with CSRF double-submit protection. | Phase 22 |
-| **SEC-04** | **High** | In-memory rate limiter (`server/src/lib/rateLimit.ts`) resets on restart and does not enforce limits across multiple server replicas, weakening brute-force defense on `/api/auth`. | Phase 6 |
-| **SEC-05** | **Medium** | Transactional email defaults to `"mock"`; `/register` and `/forgot-password` do not send real verification/reset links in production. | Phase 23–25 |
-| **SEC-06** | **Medium** | Single-owner tenancy (`Business.ownerId`) lacks granular workspace RBAC (`OWNER`, `ADMIN`, `MANAGER`, `STAFF`, `VIEWER`) and cross-tenant automated penetration tests. | Phase 31–32, 40 |
-| **SEC-07** | **Medium** | `billing.ts` `/verify` grants AI credits outside the Prisma `$transaction` that marks the payment paid; crash between statements causes financial/credit state divergence. | Phase 131 |
-| **SEC-08** | **Low** | Helmet CSP permits `style-src 'unsafe-inline'` and uploads lack strict magic-byte MIME verification. | Phase 183 |
+| **SEC-01** | **Critical** | `Business.metaAccessToken` is stored in plaintext in PostgreSQL (unlike `gbpRefreshToken` and `twoFactorSecret`). Encrypt with AES-256-GCM before storing and decrypt only in server-side Meta publish/WA services. | Open — Target Stage 09 (Phase 81) |
+| **SEC-02** | **High** | Stateless 30-day JWTs cannot be revoked on logout, password reset, or account suspension. | **Resolved** in Phase 21 (`RefreshSession` + 15m JWT) |
+| **SEC-03** | **High** | Web client stored auth tokens in `localStorage`, increasing XSS token-theft impact. | **Resolved** in Phase 22 (`HttpOnly` cookie + CSRF) |
+| **SEC-04** | **High** | In-memory rate limiter reset on restart and lacked cross-replica enforcement. | **Resolved** in Phase 6 (`UpstashRestCacheStore`) |
+| **SEC-05** | **Medium** | Transactional email lacked real provider & verification/reset links. | **Resolved** in Phases 23–25 (Resend + templates + guardrails) |
+| **SEC-06** | **Medium** | Single-owner tenancy (`Business.ownerId`) lacks granular workspace RBAC (`OWNER`, `ADMIN`, `MANAGER`, `STAFF`, `VIEWER`) and cross-tenant automated tests. | Open — Next Up in **Stage 04 (Phases 31–40)** |
+| **SEC-07** | **Medium** | `billing.ts` `/verify` grants AI credits outside the Prisma `$transaction` that marks the payment paid. | Open — Target Stage 14 (Phase 131) |
+| **SEC-08** | **Low** | Helmet CSP permits `style-src 'unsafe-inline'` and uploads lack strict magic-byte MIME verification. | Open — Target Stage 19 (Phase 183) |
 
 ## 3. Mandatory Engineering Security Rules
 

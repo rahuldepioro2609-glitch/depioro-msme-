@@ -7,6 +7,7 @@ import morgan from "morgan";
 import { activeAiProvider, config } from "./config.js";
 import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
+import { getAuthSecurityPosture } from "./lib/authPosture.js";
 import { cacheStore } from "./lib/cache.js";
 import { csrfProtectionMiddleware } from "./lib/cookies.js";
 import { isGoogleAuthConfigured } from "./lib/googleAuth.js";
@@ -153,6 +154,7 @@ export function createApp() {
         aiProvider: activeAiProvider(),
         emailProvider: email.name,
         googleAuth: isGoogleAuthConfigured(),
+        authPosture: getAuthSecurityPosture(),
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
