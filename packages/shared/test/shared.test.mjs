@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEPIORO_BRAND,
+  DEPIORO_DARK_COLORS,
+  DEPIORO_RADII,
   ERROR_CODES,
   PLAN_CODES,
   isValidEmail,
@@ -35,4 +37,7 @@ test("shared enums, error codes, and brand tokens are exported", () => {
   assert.deepEqual(PLAN_CODES, ["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]);
   assert.equal(ERROR_CODES.INSUFFICIENT_CREDITS, "INSUFFICIENT_CREDITS");
   assert.equal(DEPIORO_BRAND.colors.violet, "#7657F6");
+  assert.equal(DEPIORO_BRAND.colors.navy, "#10172D");
+  assert.equal(DEPIORO_DARK_COLORS.background, "#0B1020");
+  assert.equal(DEPIORO_RADII.card ?? DEPIORO_RADII.lg, 18);
 });

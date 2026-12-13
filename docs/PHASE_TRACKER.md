@@ -18,11 +18,17 @@
 | **P009** | OpenAPI 3.1 Spec & `/api/v1` Versioning | Yes | Yes | Yes | Yes | Added `/api/v1/*` alias + `X-API-Version: 1` header, `GET /api/openapi.json` (OpenAPI 3.1.0), enriched `/api/health` runtime telemetry, and passed 23/23 tests. |
 | **P010** | Staging/Prod Parity, DB Seeding & Probes | Yes | Yes | Yes | Yes | Created idempotent `server/prisma/seed-prod.ts` (`db:seed:prod`), added `GET /api/ready` readiness probe (DB, plan count, AI, cache, storage, jobQueue stats), updated OpenAPI spec, 23/23 tests passing. **Stage 01 Complete.** |
 
+## Stage 02: UI/UX & Design System (P011–P020)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P011** | Unified DEPIORO AI Design Tokens | Yes | Yes | Yes | Yes | Synced `DEPIORO_BRAND`, `DEPIORO_DARK_COLORS`, `DEPIORO_RADII`, `DEPIORO_SPACING` across `@depioro/shared`, `web/src/index.css` (Tailwind v4 + dark vars), and `mobile/src/ui.tsx`. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
-| Stage 02 | P011–P020 | UI/UX & Design System | Not Started |
+| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (1/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Not Started |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |

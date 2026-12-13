@@ -14,26 +14,27 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { DEPIORO_BRAND } from "@depioro/shared";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-// DEPIORO AI brand: Deep Navy (#10172D) + Electric Violet (#7657F6) + Cyan (#19C8D8)
+// DEPIORO AI brand tokens synced from @depioro/shared
 export const C = {
-  brand: "#7657F6",
-  brandDark: "#5B3CE6",
-  brandSoft: "#F1EEFF",
-  ink: "#10172D",
-  teal: "#19C8D8",
-  bg: "#F6F7FB",
-  card: "#ffffff",
-  text: "#0F172A",
-  muted: "#64748b",
-  faint: "#94a3b8",
-  border: "#e2e8f0",
-  got: "#059669",
-  gave: "#dc2626",
-  whatsapp: "#25D366",
-  amber: "#b45309",
-  amberSoft: "#fffbeb",
+  brand: DEPIORO_BRAND.colors.violet,
+  brandDark: DEPIORO_BRAND.colors.violetDark,
+  brandSoft: DEPIORO_BRAND.colors.violetSoft,
+  ink: DEPIORO_BRAND.colors.navy,
+  teal: DEPIORO_BRAND.colors.cyan,
+  bg: DEPIORO_BRAND.colors.background,
+  card: DEPIORO_BRAND.colors.surface,
+  text: DEPIORO_BRAND.colors.textPrimary,
+  muted: DEPIORO_BRAND.colors.textMuted,
+  faint: DEPIORO_BRAND.colors.textFaint,
+  border: DEPIORO_BRAND.colors.border,
+  got: DEPIORO_BRAND.colors.success,
+  gave: DEPIORO_BRAND.colors.danger,
+  whatsapp: DEPIORO_BRAND.colors.whatsapp,
+  amber: DEPIORO_BRAND.colors.warning,
+  amberSoft: DEPIORO_BRAND.colors.warningSoft,
 };
 
 type Variant = "primary" | "secondary" | "danger" | "success" | "whatsapp" | "ghost";

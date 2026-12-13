@@ -1,6 +1,40 @@
 @import "tailwindcss";
 
-/* DEPIORO AI brand system: Deep Navy #10172D, Electric Violet #7657F6, Cyan #19C8D8, Background #F6F7FB */
+/* DEPIORO AI Design System — Unified Tokens (Synced with @depioro/shared) */
+:root {
+  --dp-canvas: #f6f7fb;
+  --dp-surface: #ffffff;
+  --dp-surface-subtle: #f1f5f9;
+  --dp-border: #e2e8f0;
+  --dp-border-subtle: #e8ebf2;
+  --dp-text: #0f172a;
+  --dp-text-secondary: #334155;
+  --dp-text-muted: #64748b;
+  --dp-brand: #7657f6;
+  --dp-brand-dark: #5b3ce6;
+  --dp-brand-soft: #f1eeff;
+  --dp-navy: #10172d;
+  --dp-cyan: #19c8d8;
+  --dp-success: #059669;
+  --dp-warning: #b45309;
+  --dp-danger: #dc2626;
+  --dp-whatsapp: #25d366;
+}
+
+[data-theme="dark"] {
+  --dp-canvas: #0b1020;
+  --dp-surface: #121a30;
+  --dp-surface-subtle: #1a2442;
+  --dp-border: #263354;
+  --dp-border-subtle: #1e2947;
+  --dp-text: #f8fafc;
+  --dp-text-secondary: #cbd5e1;
+  --dp-text-muted: #94a3b8;
+  --dp-brand: #8b72ff;
+  --dp-brand-soft: rgb(118 87 246 / 0.16);
+  --dp-cyan: #22d3ee;
+}
+
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --color-brand-50: #f3f0ff;
@@ -16,22 +50,39 @@
   --color-night: #10172d;
   --color-gave: #dc2626;
   --color-got: #059669;
+  --color-whatsapp: #25d366;
+  --color-canvas: var(--dp-canvas);
+  --color-surface: var(--dp-surface);
+  --color-surface-subtle: var(--dp-surface-subtle);
+  --color-border-token: var(--dp-border);
+  --radius-card: 18px;
+  --radius-sheet: 24px;
 }
 
 html,
 body {
-  background: #f6f7fb;
-  color: var(--color-ink);
+  background: var(--dp-canvas);
+  color: var(--dp-text);
   -webkit-font-smoothing: antialiased;
 }
 
 *:focus-visible {
-  outline: 2px solid #7657f6;
+  outline: 2px solid var(--dp-brand);
   outline-offset: 2px;
 }
 
 .shadow-card {
   box-shadow: 0 1px 2px rgb(16 23 45 / 0.04), 0 4px 16px rgb(16 23 45 / 0.04);
+}
+
+.shadow-elevated {
+  box-shadow: 0 4px 12px rgb(16 23 45 / 0.08), 0 16px 36px rgb(16 23 45 / 0.1);
+}
+
+.surface-card {
+  background: var(--dp-surface);
+  border: 1px solid var(--dp-border-subtle);
+  border-radius: 18px;
 }
 
 /* let grid items shrink to the screen instead of growing to their content (prevents sideways scrolling on phones) */
@@ -58,6 +109,21 @@ body {
 }
 .scrollbar-none::-webkit-scrollbar {
   display: none;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, var(--dp-surface-subtle) 25%, var(--dp-border-subtle) 50%, var(--dp-surface-subtle) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
 }
 
 @keyframes mic-pulse {
