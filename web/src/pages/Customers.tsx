@@ -1,9 +1,10 @@
 import { tr } from "../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle, Megaphone, Pencil, Search, Trash2, Upload, UserPlus, Users } from "lucide-react";
+import { MessageCircle, Megaphone, Pencil, Trash2, Upload, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Spinner, Textarea, cx, errorText, useToast } from "../components/ui";
+import { DataTable, type DataTableColumn } from "../components/DataTable";
+import { Badge, Button, Field, Input, Modal, PageHeader, Textarea, errorText, useToast } from "../components/ui";
 import { api, del, post, put } from "../lib/api";
 import { aiHref } from "../lib/features";
 import { initials, prettyPhone, timeAgo } from "../lib/format";
@@ -23,6 +24,98 @@ export function CustomersPage() {
   const { data: tags } = useQuery({ queryKey: ["tags"], queryFn: () => api<string[]>("/customers/tags") });
   const list = (data?.customers ?? []).filter((c) => !tag || c.tags.includes(tag));
   const withPhone = (data?.customers ?? []).filter((c) => c.phone).length;
+
+  const columns: DataTableColumn<Customer>[] = [
+    {
+      key: "name",
+      header: tr("Customer"),
+      sortBy: (c) => c.name,
+      csvValue: (c) => c.name,
+      render: (c) => (
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">
+            {initials(c.name)}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-slate-900">{c.name}</p>
+            <p className="truncate text-xs text-slate-500 sm:hidden">
+              {c.phone ? prettyPhone(c.phone) : tr("No mobile")}
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "phone",
+      header: tr("WhatsApp / Mobile"),
+      className: "hidden sm:table-cell",
+      sortBy: (c) => c.phone ?? "",
+      csvValue: (c) => c.phone ?? "",
+      render: (c) => (
+        <span className="text-slate-700">{c.phone ? prettyPhone(c.phone) : <span className="text-slate-400">{tr("No mobile")}</span>}</span>
+      ),
+    },
+    {
+      key: "tags",
+      header: tr("Tags"),
+      className: "hidden md:table-cell",
+      csvValue: (c) => c.tags.join("; "),
+      render: (c) =>
+        c.tags.length > 0 ? (
+          <div className="flex flex-wrap gap-1">
+            {c.tags.map((t) => (
+              <Badge key={t} color="brand">
+                {t}
+              </Badge>
+            ))}
+          </div>
+        ) : (
+          <span className="text-xs text-slate-400">—</span>
+        ),
+    },
+    {
+      key: "createdAt",
+      header: tr("Added"),
+      className: "hidden lg:table-cell",
+      sortBy: (c) => new Date(c.createdAt).getTime(),
+      csvValue: (c) => c.createdAt,
+      render: (c) => <span className="text-xs text-slate-500">{timeAgo(c.createdAt)}</span>,
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      render: (c) => (
+        <div className="inline-flex items-center justify-end gap-1">
+          {c.phone && (
+            <a
+              href={`https://wa.me/${c.phone.replace(/\D/g, "")}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="rounded-lg p-2 text-[#128C7E] hover:bg-slate-100"
+              title={tr("Chat on WhatsApp")}
+            >
+              <MessageCircle className="size-4" />
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setEditing(c);
+            }}
+            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            title={tr("Edit")}
+          >
+            <Pencil className="size-4" />
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const filterItems = tags && tags.length > 0 ? [{ id: "", label: tr("All") }, ...tags.map((t) => ({ id: t, label: t }))] : undefined;
 
   return (
     <>
@@ -62,68 +155,23 @@ export function CustomersPage() {
         </Link>
       </div>
 
-      <Card>
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-            <Input placeholder={tr("Search name or mobile")} value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
-          </div>
-          {tags && tags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {["", ...tags].map((t) => (
-                <button
-                  key={t || "all"}
-                  onClick={() => setTag(t)}
-                  className={cx("rounded-full border px-3 py-1 text-xs font-semibold", tag === t ? "border-ink-900 bg-ink-900 text-white" : "border-slate-200 text-slate-600")}
-                >
-                  {t || tr("All")}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        {isLoading ? (
-          <Spinner />
-        ) : list.length === 0 ? (
-          <EmptyState
-            icon={<Users className="size-6" />}
-            title={q || tag ? tr("No customer found") : tr("Add your customers")}
-            text={tr("Add customers with their WhatsApp number to send them offers, festival wishes and review requests.")}
-            action={<Button onClick={() => setImporting(true)}>{tr("Import contacts")}</Button>}
-          />
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {list.map((c) => (
-              <li key={c.id} className="group flex items-center gap-3 px-4 py-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-bold text-brand-700">{initials(c.name)}</div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{c.name}</p>
-                  <p className="truncate text-xs text-slate-500">
-                    {c.phone ? prettyPhone(c.phone) : tr("No mobile")} {tr("· added")} {timeAgo(c.createdAt)}
-                  </p>
-                  {c.tags.length > 0 && (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {c.tags.map((t) => (
-                        <Badge key={t} color="brand">
-                          {t}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {c.phone && (
-                  <a href={`https://wa.me/${c.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="rounded-lg p-2 text-[#128C7E] hover:bg-slate-100" title={tr("Chat on WhatsApp")}>
-                    <MessageCircle className="size-4" />
-                  </a>
-                )}
-                <button onClick={() => setEditing(c)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title={tr("Edit")}>
-                  <Pencil className="size-4" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      <DataTable
+        rows={list}
+        rowKey={(c) => c.id}
+        columns={columns}
+        loading={isLoading}
+        searchValue={q}
+        onSearchChange={setQ}
+        searchPlaceholder={tr("Search name or mobile")}
+        filters={filterItems}
+        activeFilter={tag}
+        onFilterChange={setTag}
+        exportFilename="depioro-customers.csv"
+        emptyIcon={<Users className="size-6" />}
+        emptyTitle={q || tag ? tr("No customer found") : tr("Add your customers")}
+        emptyText={tr("Add customers with their WhatsApp number to send them offers, festival wishes and review requests.")}
+        emptyAction={<Button onClick={() => setImporting(true)}>{tr("Import contacts")}</Button>}
+      />
       {editing && <ContactModal customer={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {importing && <ImportModal onClose={() => setImporting(false)} />}
     </>
