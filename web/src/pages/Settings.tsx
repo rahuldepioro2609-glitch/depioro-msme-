@@ -2,6 +2,7 @@ import { tr } from "../lib/i18n";
 import { useMutation } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
+import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
 import { Button, Card, Field, Input, PageHeader, Select, Textarea, errorText, useToast } from "../components/ui";
 import { put } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
@@ -122,6 +123,7 @@ export function SettingsPage() {
           </div>
         </Card>
       </form>
+      <ActiveSessionsCard />
     </>
   );
 }

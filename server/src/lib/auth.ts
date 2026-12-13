@@ -5,11 +5,14 @@ import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { HttpError } from "./http.js";
 
+import { ACCESS_TOKEN_TTL_SECONDS, isSessionActive } from "./sessions.js";
+
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       userId?: string;
+      sessionId?: string;
       userPhone?: string;
       userEmail?: string;
       userRole?: "OWNER" | "ADMIN" | "SUPER_ADMIN";
@@ -19,21 +22,31 @@ declare global {
   }
 }
 
-export function signToken(userId: string): string {
-  return jwt.sign({ sub: userId }, config.jwtSecret, { expiresIn: "30d" });
+export function signToken(userId: string, sessionId?: string): string {
+  return jwt.sign(
+    { sub: userId, typ: "access", ...(sessionId ? { sid: sessionId } : {}) },
+    config.jwtSecret,
+    { expiresIn: ACCESS_TOKEN_TTL_SECONDS },
+  );
 }
 
-/** Requires a valid Bearer token. Attaches req.userId, req.userRole, req.businesses, and active req.business. */
+/** Requires a valid Bearer token. Attaches req.userId, req.sessionId, req.userRole, req.businesses, and active req.business. */
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) throw new HttpError(401, "Please log in");
   let sub: string;
+  let sid: string | undefined;
   try {
     const payload = jwt.verify(token, config.jwtSecret) as jwt.JwtPayload;
     sub = String(payload.sub);
+    sid = typeof payload.sid === "string" ? payload.sid : undefined;
   } catch {
     throw new HttpError(401, "Session expired, please log in again");
+  }
+  if (sid) {
+    const active = await isSessionActive(sid);
+    if (!active) throw new HttpError(401, "Session was signed out. Please log in again.");
   }
   const user = await prisma.user.findUnique({
     where: { id: sub },
@@ -42,6 +55,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   if (!user) throw new HttpError(401, "Account not found");
   if (user.suspended) throw new HttpError(403, "Account is suspended. Please contact support.");
   req.userId = user.id;
+  req.sessionId = sid;
   req.userPhone = user.phone ?? undefined;
   req.userEmail = user.email ?? undefined;
   req.userRole = user.role;

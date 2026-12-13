@@ -35,8 +35,28 @@ model User {
   updatedAt        DateTime        @updatedAt
   businesses       Business[]
   authTokens       AuthToken[]
+  refreshSessions  RefreshSession[]
   supportTickets   SupportTicket[]
   auditLogs        AuditLog[]
+}
+
+model RefreshSession {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId     String
+  tokenHash    String    @unique
+  userAgent    String?
+  deviceLabel  String?
+  ip           String?
+  lastUsedAt   DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
 }
 
 model AuthToken {

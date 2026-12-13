@@ -16,7 +16,14 @@ const FEATURES = [
   { icon: Store, title: tr("Your own website"), text: tr("Products, prices and WhatsApp ordering") },
 ];
 
-type AuthResponse = { token: string; user: User; business: Business | null; businesses?: Business[]; devVerifyToken?: string };
+type AuthResponse = {
+  token: string;
+  refreshToken?: string;
+  user: User;
+  business: Business | null;
+  businesses?: Business[];
+  devVerifyToken?: string;
+};
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -59,7 +66,7 @@ export function LoginPage() {
     setLoading(true);
     try {
       const res = await post<AuthResponse>("/auth/otp/verify", { phone, code });
-      login(res.token, res.user, res.business, res.businesses);
+      login(res.token, res.user, res.business, res.businesses, res.refreshToken);
     } catch (err) {
       setError(errorText(err));
       setLoading(false);
@@ -74,10 +81,10 @@ export function LoginPage() {
     try {
       if (emailMode === "signin") {
         const res = await post<AuthResponse>("/auth/login", { email, password });
-        login(res.token, res.user, res.business, res.businesses);
+        login(res.token, res.user, res.business, res.businesses, res.refreshToken);
       } else if (emailMode === "signup") {
         const res = await post<AuthResponse>("/auth/register", { name, email, password, phone: phone.length === 10 ? phone : undefined });
-        login(res.token, res.user, res.business, res.businesses);
+        login(res.token, res.user, res.business, res.businesses, res.refreshToken);
       } else if (emailMode === "forgot") {
         const res = await post<{ ok: boolean; devResetToken?: string }>("/auth/forgot-password", { email });
         if (res.devResetToken) setResetToken(res.devResetToken);

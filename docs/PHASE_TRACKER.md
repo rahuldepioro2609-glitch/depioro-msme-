@@ -33,12 +33,18 @@
 | **P019** | Full-Stack Workspace Activity & Audit Feed | Yes | Yes | Yes | Yes | Built activity aggregation engine (`server/src/lib/activity.ts` + 3 unit tests), live `GET /api/business/activity` endpoint across 6 Prisma tables, slide-over `ActivityDrawer.tsx`, and wired into `Layout.tsx` + `CommandPalette.tsx`. |
 | **P020** | Accessibility Polish, `?` Shortcuts & OpenAPI Sync | Yes | Yes | Yes | Yes | Added WCAG skip-to-content link, global `?` `ShortcutsModal.tsx` (also in `⌘K`), documented `/business/activation` & `/business/activity` in OpenAPI 3.1, verified 29/29 tests + full builds. **Stage 02 Complete.** |
 
+## Stage 03: Authentication & Identity (P021–P030)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P021** | Short-Lived Access JWT & Rotating `RefreshSession` | Yes | Yes | Yes | Yes | Added `RefreshSession` Prisma model, `sessions.ts` rotating token engine with OAuth2 reuse detection & audit logs, 15m access JWT + instant session check, `/auth/refresh`, `/auth/logout`, `/auth/sessions*` routes + OpenAPI, Web silent refresh retry (`api.ts`), and `ActiveSessionsCard.tsx` in Settings; 33/33 tests passing. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
-| Stage 03 | P021–P030 | Authentication & Identity | Not Started |
+| Stage 03 | P021–P030 | Authentication & Identity | In Progress (1/10) |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |

@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
-import { Router } from "express";
+import { Router, type Request } from "express";
+import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
@@ -7,6 +8,15 @@ import { isAdminPhone, requireAuth, signToken } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { normalizePhone } from "../lib/phone.js";
 import { publicBusiness } from "../lib/serialize.js";
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  issueSession,
+  listActiveSessions,
+  revokeAllUserSessions,
+  revokeSessionById,
+  revokeSessionByToken,
+  rotateRefreshSession,
+} from "../lib/sessions.js";
 import { sms } from "../providers/sms.js";
 
 export const authRouter = Router();
@@ -37,15 +47,38 @@ function verifyPassword(password: string, stored: string): boolean {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-async function buildAuthResponse(userId: string, includeToken = true) {
+function sessionMeta(req?: Request) {
+  if (!req) return {};
+  const forwarded = req.headers["x-forwarded-for"];
+  const ip = typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : req.ip;
+  return {
+    userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null,
+    ip: ip ?? null,
+  };
+}
+
+async function buildAuthResponse(userId: string, opts: { includeToken?: boolean; req?: Request } = {}) {
+  const includeToken = opts.includeToken ?? true;
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
     include: { businesses: { orderBy: { createdAt: "asc" } } },
   });
   const activeBiz = user.businesses.find((b) => b.id === user.activeBusinessId) ?? user.businesses[0] ?? null;
   const isAdmin = user.role === "ADMIN" || user.role === "SUPER_ADMIN" || isAdminPhone(user.phone);
+
+  let tokenPayload: { token?: string; refreshToken?: string; sessionId?: string; expiresIn?: number } = {};
+  if (includeToken) {
+    const issued = await issueSession(user.id, sessionMeta(opts.req));
+    tokenPayload = {
+      token: signToken(user.id, issued.sessionId),
+      refreshToken: issued.refreshToken,
+      sessionId: issued.sessionId,
+      expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+    };
+  }
+
   return {
-    ...(includeToken ? { token: signToken(user.id) } : {}),
+    ...tokenPayload,
     user: {
       id: user.id,
       phone: user.phone,
@@ -106,7 +139,7 @@ authRouter.post("/otp/verify", async (req, res) => {
     update: {},
     create: { phone },
   });
-  res.json(await buildAuthResponse(user.id));
+  res.json(await buildAuthResponse(user.id, { includeToken: true, req }));
 });
 
 // ---------- Email & Password Auth ----------
@@ -149,7 +182,7 @@ authRouter.post("/register", async (req, res) => {
     },
   });
 
-  const payload = await buildAuthResponse(user.id);
+  const payload = await buildAuthResponse(user.id, { includeToken: true, req });
   res.status(201).json({ ...payload, devVerifyToken: !config.isProd ? rawToken : undefined });
 });
 
@@ -165,7 +198,7 @@ authRouter.post("/login", async (req, res) => {
   if (!user || !user.passwordHash || !verifyPassword(body.password, user.passwordHash)) {
     throw new HttpError(401, "Invalid email or password");
   }
-  res.json(await buildAuthResponse(user.id));
+  res.json(await buildAuthResponse(user.id, { includeToken: true, req }));
 });
 
 authRouter.post("/verify-email", async (req, res) => {
@@ -224,17 +257,85 @@ authRouter.post("/reset-password", async (req, res) => {
   });
   if (!record) throw new HttpError(400, "Reset token is invalid or expired");
 
+  const now = new Date();
   await prisma.$transaction([
-    prisma.authToken.update({ where: { id: record.id }, data: { consumedAt: new Date() } }),
+    prisma.authToken.update({ where: { id: record.id }, data: { consumedAt: now } }),
     prisma.user.update({ where: { id: record.userId }, data: { passwordHash: hashPassword(body.password) } }),
+    prisma.refreshSession.updateMany({
+      where: { userId: record.userId, revokedAt: null },
+      data: { revokedAt: now },
+    }),
   ]);
   res.json({ ok: true });
+});
+
+// ---------- Refresh Token Rotation & Session Management ----------
+
+authRouter.post("/refresh", async (req, res) => {
+  const { refreshToken } = z.object({ refreshToken: z.string().min(20) }).parse(req.body);
+  const rotated = await rotateRefreshSession(refreshToken, sessionMeta(req));
+
+  const user = await prisma.user.findUnique({ where: { id: rotated.userId }, select: { id: true, suspended: true } });
+  if (!user || user.suspended) {
+    await revokeSessionById(rotated.userId, rotated.session.sessionId);
+    throw new HttpError(403, "Account is suspended or unavailable");
+  }
+
+  res.json({
+    token: signToken(rotated.userId, rotated.session.sessionId),
+    refreshToken: rotated.session.refreshToken,
+    sessionId: rotated.session.sessionId,
+    expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+  });
+});
+
+authRouter.post("/logout", async (req, res) => {
+  const body = z.object({ refreshToken: z.string().min(10).optional() }).parse(req.body ?? {});
+  let revoked = false;
+  if (body.refreshToken) {
+    revoked = await revokeSessionByToken(body.refreshToken);
+  }
+  const header = req.headers.authorization ?? "";
+  if (!revoked && header.startsWith("Bearer ")) {
+    try {
+      const payload = jwt.verify(header.slice(7), config.jwtSecret) as jwt.JwtPayload;
+      if (typeof payload.sub === "string" && typeof payload.sid === "string") {
+        revoked = await revokeSessionById(payload.sub, payload.sid);
+      }
+    } catch {
+      /* ignore expired access token on logout */
+    }
+  }
+  res.json({ ok: true, revoked });
+});
+
+authRouter.get("/sessions", requireAuth, async (req, res) => {
+  const sessions = await listActiveSessions(req.userId!, req.sessionId);
+  res.json({ sessions, total: sessions.length });
+});
+
+authRouter.delete("/sessions/:id", requireAuth, async (req, res) => {
+  const sessionId = String(req.params.id ?? "").trim();
+  if (!sessionId) throw new HttpError(400, "Session ID is required");
+  const revoked = await revokeSessionById(req.userId!, sessionId);
+  if (!revoked) throw new HttpError(404, "Active session not found");
+  res.json({ ok: true, revokedId: sessionId });
+});
+
+authRouter.post("/sessions/revoke-others", requireAuth, async (req, res) => {
+  const { includeCurrent } = z.object({ includeCurrent: z.boolean().optional() }).parse(req.body ?? {});
+  const count = await revokeAllUserSessions(req.userId!, {
+    exceptSessionId: includeCurrent ? undefined : req.sessionId,
+    ip: sessionMeta(req).ip,
+    reason: includeCurrent ? "sign_out_all" : "sign_out_others",
+  });
+  res.json({ ok: true, revokedCount: count });
 });
 
 // ---------- Session & Profile ----------
 
 authRouter.get("/me", requireAuth, async (req, res) => {
-  res.json(await buildAuthResponse(req.userId!, false));
+  res.json(await buildAuthResponse(req.userId!, { includeToken: false }));
 });
 
 authRouter.put("/profile", requireAuth, async (req, res) => {
@@ -265,5 +366,5 @@ authRouter.put("/profile", requireAuth, async (req, res) => {
   }
 
   await prisma.user.update({ where: { id: user.id }, data });
-  res.json(await buildAuthResponse(user.id, false));
+  res.json(await buildAuthResponse(user.id, { includeToken: false }));
 });

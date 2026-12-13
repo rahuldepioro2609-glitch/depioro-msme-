@@ -140,8 +140,46 @@ export function buildOpenApiSpec(serverUrl: string) {
       "/auth/otp/verify": {
         post: {
           tags: ["Auth"],
-          summary: "Verify OTP and issue session token",
+          summary: "Verify OTP and issue short-lived access JWT + rotating refresh token",
           responses: { "200": { description: "Authenticated" }, "400": { description: "Invalid OTP" } },
+        },
+      },
+      "/auth/refresh": {
+        post: {
+          tags: ["Auth"],
+          summary: "Rotate refresh token and issue a fresh 15m access JWT (with reuse detection)",
+          responses: { "200": { description: "Rotated token pair" }, "401": { description: "Invalid, expired, or reused token" } },
+        },
+      },
+      "/auth/logout": {
+        post: {
+          tags: ["Auth"],
+          summary: "Revoke the active refresh session",
+          responses: { "200": { description: "Session revoked" } },
+        },
+      },
+      "/auth/sessions": {
+        get: {
+          tags: ["Auth"],
+          security: [{ bearerAuth: [] }],
+          summary: "List active devices and sessions for the signed-in user",
+          responses: { "200": { description: "Active sessions list" } },
+        },
+      },
+      "/auth/sessions/{id}": {
+        delete: {
+          tags: ["Auth"],
+          security: [{ bearerAuth: [] }],
+          summary: "Revoke a specific device session by ID",
+          responses: { "200": { description: "Session revoked" }, "404": { description: "Session not found" } },
+        },
+      },
+      "/auth/sessions/revoke-others": {
+        post: {
+          tags: ["Auth"],
+          security: [{ bearerAuth: [] }],
+          summary: "Revoke all other active sessions (or all sessions including current)",
+          responses: { "200": { description: "Sessions revoked" } },
         },
       },
       "/business": {
