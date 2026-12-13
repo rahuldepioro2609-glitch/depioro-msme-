@@ -1,6 +1,7 @@
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, Copy, Download, ExternalLink, MapPin, MessageSquareReply, Printer, RefreshCw, Search, Star, XCircle } from "lucide-react";
+import { LocalSeoAuditCard } from "../../components/LocalSeoAuditCard";
 import { ScoreGauge } from "../../components/ScoreGauge";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, Toggle, cx, errorText, useToast } from "../../components/ui";
@@ -37,7 +38,12 @@ export function GoogleTab({ status }: { status: AiStatus }) {
   const a = data.latest;
 
   if (!a || setup) {
-    return <AuditSetup placesEnabled={data.placesEnabled} running={audit.isPending} onRun={(body) => audit.mutate(body)} onCancel={a ? () => setSetup(false) : undefined} />;
+    return (
+      <div className="space-y-4">
+        <AuditSetup placesEnabled={data.placesEnabled} running={audit.isPending} onRun={(body) => audit.mutate(body)} onCancel={a ? () => setSetup(false) : undefined} />
+        <LocalSeoAuditCard />
+      </div>
+    );
   }
 
   const v = verdict(a.score);
@@ -175,6 +181,8 @@ export function GoogleTab({ status }: { status: AiStatus }) {
           </div>
         </Card>
       )}
+
+      <LocalSeoAuditCard />
 
       <ReplyHelper aiMode={status.mode} />
     </div>

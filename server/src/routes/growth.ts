@@ -13,6 +13,7 @@ import {
 } from "../lib/geoGrid.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import { evaluateLocalSeoAudit, formatLocalSeoAuditMarkdown } from "../lib/localSeoAudit.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } from "../providers/places.js";
 import { competitorInsights, keywordIdeas, reviewReplies, type Lang } from "../services/ai.js";
@@ -343,6 +344,122 @@ growthRouter.delete("/geogrid/:id", requireWorkspacePermission("workspace.market
   if (!scan) throw notFound("Geo-Grid scan");
   await prisma.geoGridScan.delete({ where: { id: scan.id } });
   res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- Deep 40-Point Local SEO Audit
+
+async function computeBusinessLocalSeoAudit(b: ReturnType<typeof biz>) {
+  const now = Date.now();
+  const since30d = new Date(now - 30 * 86400_000);
+  const since14d = new Date(now - 14 * 86400_000);
+
+  const [
+    postsLast30d,
+    failedPosts,
+    activeProductsCount,
+    totalQuestions,
+    unansweredQuestions,
+    mediaRows,
+    failedMediaCount,
+    reviewAgg,
+    repliedReviewsCount,
+    latestReview,
+    keywords,
+    latestGeoGrid,
+    geoGridScansCount,
+    competitorCount,
+  ] = await Promise.all([
+    prisma.googlePost.count({ where: { businessId: b.id, status: "POSTED", postedAt: { gte: since30d } } }),
+    prisma.googlePost.count({ where: { businessId: b.id, status: "FAILED" } }),
+    prisma.product.count({ where: { businessId: b.id, active: true, showInStore: true } }),
+    prisma.googleQuestion.count({ where: { businessId: b.id } }),
+    prisma.googleQuestion.count({ where: { businessId: b.id, status: { not: "PUBLISHED" } } }),
+    prisma.googleMedia.findMany({
+      where: { businessId: b.id, status: "UPLOADED" },
+      select: { category: true },
+    }),
+    prisma.googleMedia.count({ where: { businessId: b.id, status: "FAILED" } }),
+    prisma.googleReview.aggregate({ where: { businessId: b.id }, _count: { _all: true }, _avg: { rating: true } }),
+    prisma.googleReview.count({ where: { businessId: b.id, replyStatus: "REPLIED" } }),
+    prisma.googleReview.findFirst({
+      where: { businessId: b.id },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      select: { reviewedAt: true, createdAt: true },
+    }),
+    prisma.keywordRank.findMany({
+      where: { businessId: b.id },
+      select: { rank: true, checkedAt: true },
+    }),
+    prisma.geoGridScan.findFirst({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      select: { solv: true },
+    }),
+    prisma.geoGridScan.count({ where: { businessId: b.id } }),
+    prisma.competitorSnapshot.count({ where: { businessId: b.id } }),
+  ]);
+
+  const hasBusinessHours = Boolean(
+    b.businessHours && typeof b.businessHours === "object" && Object.keys(b.businessHours as Record<string, unknown>).length > 0,
+  );
+  const specialHoursCount = Array.isArray(b.specialHours) ? b.specialHours.length : 0;
+  const latestReviewDate = latestReview?.reviewedAt ?? latestReview?.createdAt ?? null;
+  const daysSinceLatestReview = latestReviewDate
+    ? Math.max(0, Math.round((now - latestReviewDate.getTime()) / 86400_000))
+    : null;
+
+  return evaluateLocalSeoAudit({
+    name: b.name,
+    category: b.category,
+    phone: b.phone,
+    address: b.address,
+    city: b.city,
+    pincode: b.pincode,
+    websiteUrl: b.websiteUrl,
+    storeEnabled: b.storeEnabled,
+    description: b.description,
+    hasBusinessHours,
+    specialHoursCount,
+    gbpConnected: gbpConnected(b),
+    hasGooglePlaceOrMaps: Boolean(b.googlePlaceId || b.googleMapsUrl),
+    hasGeoCoords: b.googleLat != null && b.googleLng != null,
+    postsLast30d,
+    failedPosts,
+    activeProductsCount,
+    totalQuestions,
+    unansweredQuestions,
+    hasLogo: Boolean(b.logoUrl),
+    hasCover: Boolean(b.coverUrl),
+    uploadedMediaCount: mediaRows.length,
+    failedMediaCount,
+    mediaCategories: mediaRows.map((m) => m.category),
+    reviewCount: reviewAgg._count._all,
+    avgRating: reviewAgg._avg.rating != null ? Math.round(reviewAgg._avg.rating * 10) / 10 : null,
+    daysSinceLatestReview,
+    repliedReviewsCount,
+    hasReviewUrl: Boolean(b.googleReviewUrl),
+    trackedKeywordsCount: keywords.length,
+    keywordsCheckedRecently: keywords.some((k) => k.checkedAt != null && k.checkedAt >= since14d),
+    top3KeywordsCount: keywords.filter((k) => k.rank != null && k.rank <= 3).length,
+    geoGridScansCount,
+    latestGeoGridSolv: latestGeoGrid?.solv ?? null,
+    hasCompetitorSnapshot: competitorCount > 0,
+  });
+}
+
+growthRouter.get("/local-seo-audit", async (req, res) => {
+  const b = biz(req);
+  const report = await computeBusinessLocalSeoAudit(b);
+  res.json({ businessName: b.name, checkedAt: new Date().toISOString(), report });
+});
+
+growthRouter.get("/local-seo-audit/export", async (req, res) => {
+  const b = biz(req);
+  const report = await computeBusinessLocalSeoAudit(b);
+  const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+  res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-40pt-local-seo-audit.md"`);
+  res.send(formatLocalSeoAuditMarkdown(report, b.name));
 });
 
 // ---------------------------------------------------------------- daily WhatsApp report

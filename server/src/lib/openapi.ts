@@ -796,6 +796,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/ai/local-seo-audit": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run a real-time 40-point Local SEO audit across 5 pillars (GBP Foundation, Activity, Media, Reputation, Rankings & Geo-Grid)",
+          responses: { "200": { description: "40-point Local SEO audit report with pillar scores and quick wins" } },
+        },
+      },
+      "/ai/local-seo-audit/export": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download the 40-point Local SEO audit report as Markdown",
+          responses: { "200": { description: "Markdown audit download" } },
+        },
+      },
       "/ai/competitors": {
         get: {
           tags: ["Local SEO & AI"],
