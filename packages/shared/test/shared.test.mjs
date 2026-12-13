@@ -6,6 +6,7 @@ import {
   DEPIORO_RADII,
   ERROR_CODES,
   PLAN_CODES,
+  evaluatePasswordStrength,
   isValidEmail,
   isValidGstin,
   normalizeIndianPhone,
@@ -40,4 +41,15 @@ test("shared enums, error codes, and brand tokens are exported", () => {
   assert.equal(DEPIORO_BRAND.colors.navy, "#10172D");
   assert.equal(DEPIORO_DARK_COLORS.background, "#0B1020");
   assert.equal(DEPIORO_RADII.card ?? DEPIORO_RADII.lg, 18);
+});
+
+test("evaluatePasswordStrength rejects weak/common passwords and scores strong ones", () => {
+  assert.equal(evaluatePasswordStrength("short1").valid, false);
+  assert.equal(evaluatePasswordStrength("password123").valid, false);
+  assert.equal(evaluatePasswordStrength("onlyletters").valid, false);
+  assert.equal(evaluatePasswordStrength("depioro2026").valid, true);
+  const strong = evaluatePasswordStrength("Depioro@2026!");
+  assert.equal(strong.valid, true);
+  assert.equal(strong.level, "strong");
+  assert.equal(strong.score, 4);
 });

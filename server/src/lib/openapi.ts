@@ -197,6 +197,14 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Sessions revoked" } },
         },
       },
+      "/auth/security-events": {
+        get: {
+          tags: ["Auth"],
+          security: [{ bearerAuth: [] }],
+          summary: "List recent account security audit events (logins, lockouts, password resets, session revocations)",
+          responses: { "200": { description: "Security audit events" } },
+        },
+      },
       "/business": {
         get: {
           tags: ["Business"],

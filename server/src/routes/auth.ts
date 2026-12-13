@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
+import { ERROR_CODES, evaluatePasswordStrength } from "@depioro/shared";
 import { Router, type Request, type Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
@@ -15,6 +16,7 @@ import {
   setCsrfCookie,
 } from "../lib/cookies.js";
 import { HttpError } from "../lib/http.js";
+import { loginLockout } from "../lib/lockout.js";
 import { normalizePhone } from "../lib/phone.js";
 import { publicBusiness } from "../lib/serialize.js";
 import {
@@ -26,7 +28,12 @@ import {
   revokeSessionByToken,
   rotateRefreshSession,
 } from "../lib/sessions.js";
-import { passwordChangedTemplate, passwordResetTemplate, verifyEmailTemplate } from "../lib/emailTemplates.js";
+import {
+  passwordChangedTemplate,
+  passwordResetTemplate,
+  securityAlertTemplate,
+  verifyEmailTemplate,
+} from "../lib/emailTemplates.js";
 import { email } from "../providers/email.js";
 import { sms } from "../providers/sms.js";
 
@@ -168,6 +175,11 @@ authRouter.post("/register", async (req, res) => {
     })
     .parse(req.body);
 
+  const strength = evaluatePasswordStrength(body.password);
+  if (!strength.valid) {
+    throw new HttpError(400, strength.feedback[0] ?? "Password does not meet security requirements");
+  }
+
   const existing = await prisma.user.findUnique({ where: { email: body.email } });
   if (existing) throw new HttpError(409, "An account with this email already exists");
 
@@ -214,10 +226,57 @@ authRouter.post("/login", async (req, res) => {
     })
     .parse(req.body);
 
+  const lockStatus = await loginLockout.checkLocked(body.email);
+  if (lockStatus.locked) {
+    const mins = Math.max(1, Math.ceil(lockStatus.retryAfterSeconds / 60));
+    throw new HttpError(
+      429,
+      `Too many failed login attempts. Try again in ${mins} minute${mins > 1 ? "s" : ""} or reset your password.`,
+      ERROR_CODES.RATE_LIMITED,
+      { retryAfterSeconds: lockStatus.retryAfterSeconds },
+    );
+  }
+
   const user = await prisma.user.findUnique({ where: { email: body.email } });
   if (!user || !user.passwordHash || !verifyPassword(body.password, user.passwordHash)) {
+    const failure = await loginLockout.recordFailure(body.email);
+    const meta = sessionMeta(req);
+    if (user) {
+      void prisma.auditLog
+        .create({
+          data: {
+            actorId: user.id,
+            action: failure.justLocked ? "AUTH_LOGIN_LOCKED" : "AUTH_LOGIN_FAILED",
+            targetType: "User",
+            targetId: user.id,
+            ip: meta.ip ?? null,
+            meta: JSON.stringify({ attempts: failure.attempts, locked: failure.locked }),
+          },
+        })
+        .catch(() => {});
+      if (failure.justLocked && user.email) {
+        const alertTpl = securityAlertTemplate({
+          name: user.name,
+          eventTitle: "Account temporarily locked for 15 minutes after 5 failed password sign-in attempts",
+          ip: meta.ip,
+          settingsUrl: `${config.webUrl}/settings`,
+        });
+        void email.send({ to: user.email, ...alertTpl, tags: [{ name: "category", value: "security_alert" }] });
+      }
+    }
+    if (failure.locked) {
+      const mins = Math.max(1, Math.ceil(failure.retryAfterSeconds / 60));
+      throw new HttpError(
+        429,
+        `Account temporarily locked after repeated failed attempts. Try again in ${mins} minute${mins > 1 ? "s" : ""} or reset your password.`,
+        ERROR_CODES.RATE_LIMITED,
+        { retryAfterSeconds: failure.retryAfterSeconds },
+      );
+    }
     throw new HttpError(401, "Invalid email or password");
   }
+
+  await loginLockout.clearFailures(body.email);
   res.json(await buildAuthResponse(user.id, { includeToken: true, req, res }));
 });
 
@@ -305,6 +364,11 @@ authRouter.post("/reset-password", async (req, res) => {
     })
     .parse(req.body);
 
+  const strength = evaluatePasswordStrength(body.password);
+  if (!strength.valid) {
+    throw new HttpError(400, strength.feedback[0] ?? "Password does not meet security requirements");
+  }
+
   const record = await prisma.authToken.findFirst({
     where: {
       tokenHash: hashToken(body.token),
@@ -316,6 +380,7 @@ authRouter.post("/reset-password", async (req, res) => {
   if (!record) throw new HttpError(400, "Reset token is invalid or expired");
 
   const now = new Date();
+  const meta = sessionMeta(req);
   const [, updatedUser] = await prisma.$transaction([
     prisma.authToken.update({ where: { id: record.id }, data: { consumedAt: now } }),
     prisma.user.update({
@@ -329,13 +394,25 @@ authRouter.post("/reset-password", async (req, res) => {
     }),
   ]);
   if (updatedUser.email) {
+    await loginLockout.clearFailures(updatedUser.email);
     const changedTpl = passwordChangedTemplate({
       name: updatedUser.name,
-      ip: sessionMeta(req).ip,
+      ip: meta.ip,
       settingsUrl: `${config.webUrl}/settings`,
     });
     void email.send({ to: updatedUser.email, ...changedTpl, tags: [{ name: "category", value: "password_changed" }] });
   }
+  void prisma.auditLog
+    .create({
+      data: {
+        actorId: record.userId,
+        action: "AUTH_PASSWORD_RESET",
+        targetType: "User",
+        targetId: record.userId,
+        ip: meta.ip ?? null,
+      },
+    })
+    .catch(() => {});
   res.json({ ok: true });
 });
 
@@ -429,6 +506,26 @@ authRouter.post("/sessions/revoke-others", requireAuth, async (req, res) => {
   res.json({ ok: true, revokedCount: count });
 });
 
+authRouter.get("/security-events", requireAuth, async (req, res) => {
+  const rows = await prisma.auditLog.findMany({
+    where: {
+      actorId: req.userId!,
+      action: { startsWith: "AUTH_" },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 15,
+    select: { id: true, action: true, ip: true, createdAt: true },
+  });
+  res.json({
+    events: rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      ip: r.ip,
+      createdAt: r.createdAt.toISOString(),
+    })),
+  });
+});
+
 // ---------- Session & Profile ----------
 
 authRouter.get("/me", requireAuth, async (req, res) => {
@@ -457,6 +554,10 @@ authRouter.put("/profile", requireAuth, async (req, res) => {
     data.emailVerified = false;
   }
   if (body.newPassword) {
+    const strength = evaluatePasswordStrength(body.newPassword);
+    if (!strength.valid) {
+      throw new HttpError(400, strength.feedback[0] ?? "Password does not meet security requirements");
+    }
     if (user.passwordHash && (!body.currentPassword || !verifyPassword(body.currentPassword, user.passwordHash))) {
       throw new HttpError(400, "Current password is incorrect");
     }

@@ -1,9 +1,11 @@
+import { evaluatePasswordStrength } from "@depioro/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, KeyRound, Mail, UserCheck } from "lucide-react";
 import { useState } from "react";
 import { post, put } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { User } from "../lib/types";
+import { PasswordStrengthMeter } from "./PasswordStrengthMeter";
 import { Badge, Button, Card, Field, Input, errorText, useToast } from "./ui";
 
 export function AccountSecurityCard() {
@@ -74,8 +76,9 @@ export function AccountSecurityCard() {
   });
 
   const passwordMismatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
+  const passwordStrength = evaluatePasswordStrength(newPassword);
   const canSubmitPassword =
-    newPassword.length >= 8 &&
+    passwordStrength.valid &&
     newPassword === confirmPassword &&
     (!user?.hasPassword || currentPassword.length > 0);
 
@@ -162,7 +165,7 @@ export function AccountSecurityCard() {
             />
           </Field>
         )}
-        <Field label="New password" hint="Minimum 8 characters">
+        <Field label="New password" hint="Minimum 8 characters with letters and numbers">
           <Input
             type="password"
             minLength={8}
@@ -170,6 +173,7 @@ export function AccountSecurityCard() {
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="Min. 8 characters"
           />
+          <PasswordStrengthMeter password={newPassword} />
         </Field>
         <Field label="Confirm new password" error={passwordMismatch ? "Passwords do not match" : undefined}>
           <Input

@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import type { Business, User } from "../lib/types";
 import { tr } from "../lib/i18n";
 import { LanguageSwitch } from "../components/LanguageSwitch";
+import { PasswordStrengthMeter } from "../components/PasswordStrengthMeter";
 import { Button, Field, Input, cx, errorText } from "../components/ui";
 
 const FEATURES = [
@@ -282,6 +283,7 @@ export function LoginPage() {
               {(emailMode === "signin" || emailMode === "signup" || emailMode === "reset") && (
                 <Field label={emailMode === "reset" ? "New password" : "Password"} error={error}>
                   <Input required minLength={8} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min. 8 characters" />
+                  {(emailMode === "signup" || emailMode === "reset") && <PasswordStrengthMeter password={password} />}
                 </Field>
               )}
               {emailMode === "forgot" && error && <p className="text-xs text-red-600">{error}</p>}

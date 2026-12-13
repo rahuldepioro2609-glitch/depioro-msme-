@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Laptop, LogOut, RefreshCw, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
+import { AlertTriangle, History, Laptop, LogOut, RefreshCw, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
 import { Badge, Button, Card, Skeleton, errorText, useToast } from "./ui";
 import { api, del, post } from "../lib/api";
 
@@ -17,6 +17,22 @@ interface SessionsResponse {
   sessions: SessionItem[];
   total: number;
 }
+
+interface SecurityEventItem {
+  id: string;
+  action: string;
+  ip: string | null;
+  createdAt: string;
+}
+
+const EVENT_LABELS: Record<string, { label: string; warn?: boolean }> = {
+  AUTH_LOGIN_FAILED: { label: "Failed password sign-in attempt", warn: true },
+  AUTH_LOGIN_LOCKED: { label: "Account temporarily locked after failed attempts", warn: true },
+  AUTH_TOKEN_REUSE_DETECTED: { label: "Suspicious session token reuse blocked", warn: true },
+  AUTH_PASSWORD_RESET: { label: "Password reset completed" },
+  AUTH_REVOKE_OTHER_SESSIONS: { label: "Signed out other devices" },
+  AUTH_REVOKE_ALL_SESSIONS: { label: "Signed out all devices" },
+};
 
 function relativeTime(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -39,6 +55,11 @@ export function ActiveSessionsCard() {
     queryFn: () => api<SessionsResponse>("/auth/sessions"),
   });
 
+  const { data: secData } = useQuery({
+    queryKey: ["auth-security-events"],
+    queryFn: () => api<{ events: SecurityEventItem[] }>("/auth/security-events"),
+  });
+
   const revokeOne = useMutation({
     mutationFn: (id: string) => del(`/auth/sessions/${id}`),
     onSuccess: () => {
@@ -52,6 +73,7 @@ export function ActiveSessionsCard() {
     mutationFn: () => post<{ ok: boolean; revokedCount: number }>("/auth/sessions/revoke-others", { includeCurrent: false }),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ["auth-sessions"] });
+      qc.invalidateQueries({ queryKey: ["auth-security-events"] });
       toast(res.revokedCount > 0 ? `Signed out ${res.revokedCount} other device${res.revokedCount > 1 ? "s" : ""}` : "No other active sessions");
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -59,6 +81,7 @@ export function ActiveSessionsCard() {
 
   const sessions = data?.sessions ?? [];
   const otherCount = sessions.filter((s) => !s.current).length;
+  const securityEvents = secData?.events ?? [];
 
   return (
     <Card className="mt-6 p-5 sm:p-6">
@@ -136,6 +159,35 @@ export function ActiveSessionsCard() {
           })
         )}
       </div>
+
+      {securityEvents.length > 0 && (
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <div className="mb-2.5 flex items-center gap-2">
+            <History className="size-4 text-slate-500" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Recent Security Activity</h3>
+          </div>
+          <div className="space-y-2">
+            {securityEvents.slice(0, 6).map((ev) => {
+              const info = EVENT_LABELS[ev.action] ?? { label: ev.action.replace(/^AUTH_/, "").replace(/_/g, " ") };
+              return (
+                <div key={ev.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50/80 px-3 py-2 text-xs">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {info.warn ? (
+                      <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
+                    ) : (
+                      <ShieldCheck className="size-3.5 shrink-0 text-emerald-600" />
+                    )}
+                    <span className="truncate font-medium text-slate-700">{info.label}</span>
+                  </div>
+                  <span className="shrink-0 text-slate-400">
+                    {ev.ip ? `${ev.ip} · ` : ""}{relativeTime(ev.createdAt)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
