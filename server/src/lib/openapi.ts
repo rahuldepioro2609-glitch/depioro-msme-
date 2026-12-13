@@ -92,6 +92,16 @@ export function buildOpenApiSpec(serverUrl: string) {
           },
         },
       },
+      "/ready": {
+        get: {
+          tags: ["System"],
+          summary: "Deep readiness probe (DB, plans seeded, AI provider, cache, storage, worker stats)",
+          responses: {
+            "200": { description: "Ready" },
+            "503": { description: "Not ready" },
+          },
+        },
+      },
       "/meta": {
         get: {
           tags: ["System"],

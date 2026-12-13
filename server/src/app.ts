@@ -4,12 +4,13 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
-import { config } from "./config.js";
+import { activeAiProvider, config } from "./config.js";
 import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { cacheStore } from "./lib/cache.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler, HttpError } from "./lib/http.js";
+import { jobQueue } from "./lib/jobQueue.js";
 import { logger } from "./lib/logger.js";
 import { objectStorage } from "./lib/objectStorage.js";
 import { buildOpenApiSpec, rewriteApiVersionPath } from "./lib/openapi.js";
@@ -132,6 +133,27 @@ export function createApp() {
     } catch (err) {
       logger.error("health_check_failed", { error: err instanceof Error ? err.message : "unknown" });
       res.status(503).json({ ok: false, name: "depioro-api", db: "error", apiVersion: "1" });
+    }
+  });
+  app.get("/api/ready", async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      const planCount = await prisma.plan.count();
+      res.json({
+        ready: true,
+        db: "ok",
+        plansSeeded: planCount > 0,
+        planCount,
+        aiProvider: activeAiProvider(),
+        cacheBackend: cacheStore.backend,
+        storageBackend: objectStorage.isEnabled ? "s3" : "db",
+        workerEnabled: config.workerEnabled,
+        jobs: jobQueue.getStats(),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      logger.error("readiness_check_failed", { error: err instanceof Error ? err.message : "unknown" });
+      res.status(503).json({ ready: false, db: "error" });
     }
   });
   app.get("/api/meta", (_req, res) => {
