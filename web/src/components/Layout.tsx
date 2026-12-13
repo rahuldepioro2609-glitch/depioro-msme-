@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
   CreditCard,
   ExternalLink,
@@ -20,6 +21,7 @@ import {
   Megaphone,
   Menu,
   MessageSquareReply,
+  Moon,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,25 +32,27 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Swords,
   Users,
   Wand2,
   X,
   Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { api, post } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { AI_TABS, BUSINESS_TOOLS, aiHref, type AiTab } from "../lib/features";
 import { initials } from "../lib/format";
 import { tr } from "../lib/i18n";
+import { useTheme } from "../lib/theme";
 import type { Business } from "../lib/types";
 import { GeminiChatbox } from "./GeminiChatbox";
 import { HelpButton, NotificationsButton } from "./HeaderActions";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { Logo } from "./Logo";
-import { Button, Field, Input, Modal, cx, errorText, useToast } from "./ui";
+import { Button, Field, Input, Kbd, Modal, cx, errorText, useToast } from "./ui";
 
 interface NavItem {
   label: string;
@@ -57,6 +61,8 @@ interface NavItem {
   to?: string;
   badge?: "orders" | "reviews";
 }
+
+const SIDEBAR_STORAGE_KEY = "depioro.sidebar.collapsed";
 
 const OVERVIEW: NavItem[] = [
   { label: tr("Home"), icon: House, tab: "overview" },
@@ -107,22 +113,80 @@ const BOTTOM: NavItem[] = [
   STORE_CUSTOMERS[1],
 ];
 
+const NAV_GROUPS: Array<{ section: string; items: NavItem[] }> = [
+  { section: tr("Overview"), items: OVERVIEW },
+  { section: tr("Marketing"), items: [...MARKETING, ...ADVANCED_MARKETING] },
+  { section: tr("Store & Customers"), items: STORE_CUSTOMERS },
+  { section: tr("Billing & Khata"), items: BUSINESS_NAV },
+  { section: tr("Account"), items: [...ACCOUNT, ADMIN] },
+];
+
+function readInitialCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function Layout() {
   const business = useBusiness();
   const { user, businesses, switchBusiness, addBusiness, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [newBiz, setNewBiz] = useState({ name: "", category: "Services", city: "", phone: user?.phone ?? "" });
   const [creating, setCreating] = useState(false);
+  const switcherRef = useRef<HTMLDivElement>(null);
 
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const onAiPage = location.pathname === "/" || location.pathname === "/ai";
   const currentTab = (AI_TABS as readonly string[]).includes(params.get("tab") ?? "") ? params.get("tab") : "overview";
+
+  // Persist sidebar collapsed state
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
+    } catch {
+      // ignore
+    }
+  }, [collapsed]);
+
+  // Keyboard shortcut Cmd/Ctrl+B to toggle desktop sidebar
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        e.preventDefault();
+        setCollapsed((c) => !c);
+      }
+      if (e.key === "Escape") {
+        setSwitcherOpen(false);
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Close workspace switcher on outside click
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [switcherOpen]);
 
   const { data: overview } = useQuery({
     queryKey: ["ai-overview", business.id],
@@ -139,6 +203,18 @@ export function Layout() {
   const hrefOf = (n: NavItem) => (n.tab ? aiHref(n.tab) : n.to!);
   const isActive = (n: NavItem) => (n.tab ? onAiPage && currentTab === n.tab : location.pathname.startsWith(n.to!));
   const onAdvancedTab = onAiPage && ADVANCED_MARKETING.some((n) => n.tab === currentTab);
+
+  // Dynamic breadcrumb from active route/tab
+  const breadcrumb = useMemo(() => {
+    for (const grp of NAV_GROUPS) {
+      for (const n of grp.items) {
+        if (n.tab ? onAiPage && currentTab === n.tab : location.pathname.startsWith(n.to!)) {
+          return { section: grp.section, page: n.label };
+        }
+      }
+    }
+    return { section: tr("Workspace"), page: tr("Dashboard") };
+  }, [onAiPage, currentTab, location.pathname]);
 
   async function handleCreateBusiness(e: React.FormEvent) {
     e.preventDefault();
@@ -164,7 +240,7 @@ export function Layout() {
       title={compact ? n.label : undefined}
       onClick={() => setOpen(false)}
       className={cx(
-        "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition",
+        "relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition",
         compact && "justify-center px-2",
         isActive(n) ? "bg-brand-50 font-semibold text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
       )}
@@ -173,6 +249,9 @@ export function Layout() {
       {!compact && <span className="flex-1 truncate">{n.label}</span>}
       {!compact && n.badge && badges[n.badge] > 0 && (
         <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{badges[n.badge]}</span>
+      )}
+      {compact && n.badge && badges[n.badge] > 0 && (
+        <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-red-600" />
       )}
     </Link>
   );
@@ -194,65 +273,80 @@ export function Layout() {
           type="button"
           onClick={() => setCollapsed((c) => !c)}
           className="hidden rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 lg:inline-flex"
-          title={compact ? "Expand sidebar" : "Collapse sidebar"}
+          title={compact ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}
           aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
         >
           {compact ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
         </button>
       </div>
 
-      {!compact && (
-        <div className="relative mb-3">
+      <div ref={!compact ? switcherRef : undefined} className={cx("relative mb-3", compact && "flex justify-center")}>
+        {compact ? (
           <button
             type="button"
-            onClick={() => setSwitcherOpen((s) => !s)}
-            className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-left transition hover:border-brand-200 hover:bg-brand-50/40"
-            aria-expanded={switcherOpen}
+            onClick={() => {
+              setCollapsed(false);
+              setSwitcherOpen(true);
+            }}
+            title={`${business.name} — Switch workspace`}
+            className="bg-night flex size-9 items-center justify-center rounded-xl text-xs font-bold text-white shadow-sm transition hover:opacity-90"
           >
-            <div className="bg-night flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white">
-              {initials(business.name)}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-slate-900">{business.name}</p>
-              <p className="truncate text-[11px] text-slate-500">{business.city || business.category || "DEPIORO AI"}</p>
-            </div>
-            <ChevronsUpDown className="size-3.5 shrink-0 text-slate-400" />
+            {initials(business.name)}
           </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setSwitcherOpen((s) => !s)}
+              className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-left transition hover:border-brand-200 hover:bg-brand-50/40"
+              aria-expanded={switcherOpen}
+            >
+              <div className="bg-night flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white">
+                {initials(business.name)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-slate-900">{business.name}</p>
+                <p className="truncate text-[11px] text-slate-500">{business.city || business.category || "DEPIORO AI"}</p>
+              </div>
+              <ChevronsUpDown className="size-3.5 shrink-0 text-slate-400" />
+            </button>
 
-          {switcherOpen && (
-            <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-              {businesses.map((b) => (
+            {switcherOpen && (
+              <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-elevated">
+                <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Workspaces</p>
+                {businesses.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={async () => {
+                      if (b.id !== business.id) await switchBusiness(b.id);
+                      setSwitcherOpen(false);
+                    }}
+                    className={cx(
+                      "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium",
+                      b.id === business.id ? "bg-brand-50 text-brand-700" : "text-slate-700 hover:bg-slate-50",
+                    )}
+                  >
+                    <Building2 className="size-3.5 shrink-0" />
+                    <span className="flex-1 truncate">{b.name}</span>
+                    {b.id === business.id && <Check className="size-3.5 shrink-0" />}
+                  </button>
+                ))}
                 <button
-                  key={b.id}
                   type="button"
-                  onClick={async () => {
-                    if (b.id !== business.id) await switchBusiness(b.id);
+                  onClick={() => {
                     setSwitcherOpen(false);
+                    setAddOpen(true);
                   }}
-                  className={cx(
-                    "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium",
-                    b.id === business.id ? "bg-brand-50 text-brand-700" : "text-slate-700 hover:bg-slate-50",
-                  )}
+                  className="mt-1 flex w-full items-center gap-2 border-t border-slate-100 px-2.5 pt-2 pb-1 text-left text-xs font-semibold text-brand-700 hover:text-brand-900"
                 >
-                  <Building2 className="size-3.5 shrink-0" />
-                  <span className="flex-1 truncate">{b.name}</span>
-                  {b.id === business.id && <Check className="size-3.5 shrink-0" />}
+                  <Plus className="size-3.5" /> Add another business
                 </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setSwitcherOpen(false);
-                  setAddOpen(true);
-                }}
-                className="mt-1 flex w-full items-center gap-2 border-t border-slate-100 px-2.5 pt-2 pb-1 text-left text-xs font-semibold text-brand-700 hover:text-brand-900"
-              >
-                <Plus className="size-3.5" /> Add another business
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       {group(tr("Overview"), OVERVIEW, compact)}
       {group(tr("Marketing"), MARKETING, compact)}
@@ -318,10 +412,11 @@ export function Layout() {
 
   return (
     <div className="min-h-screen">
-      <aside className={cx("no-print fixed inset-y-0 left-0 hidden overflow-y-auto border-r border-slate-200/80 bg-white p-4 transition-all lg:block", collapsed ? "w-20" : "w-64")}>
+      <aside className={cx("no-print fixed inset-y-0 left-0 z-30 hidden overflow-y-auto border-r border-slate-200/80 bg-white p-4 transition-all lg:block", collapsed ? "w-20" : "w-64")}>
         {renderSidebar(collapsed)}
       </aside>
 
+      {/* Mobile Sticky Header */}
       <header className="no-print sticky top-0 z-30 flex items-center gap-2 bg-night px-3 py-3 text-white min-[360px]:gap-3 min-[360px]:px-4 lg:hidden">
         <button onClick={() => setOpen(true)} className="-ml-1 rounded-lg p-1.5 hover:bg-white/10" aria-label={tr("Menu")}>
           <Menu className="size-5" />
@@ -331,15 +426,25 @@ export function Layout() {
         </Link>
         <div className="min-w-0 flex-1">
           <p className="truncate font-bold leading-tight">{business.name}</p>
-          <p className="truncate text-[11px] text-white/70">{user?.email || user?.phone}</p>
+          <p className="truncate text-[11px] text-white/70">{breadcrumb.page}</p>
         </div>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="rounded-lg p-1.5 text-white/80 hover:bg-white/10 hover:text-white"
+          title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+        >
+          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </button>
         <HelpButton dark />
         <NotificationsButton dark />
       </header>
 
+      {/* Mobile Drawer */}
       {open && (
         <div className="no-print fixed inset-0 z-40 lg:hidden" onClick={() => setOpen(false)}>
-          <div className="absolute inset-0 bg-slate-900/40" />
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px]" />
           <div className="absolute inset-y-0 left-0 w-72 overflow-y-auto bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <button onClick={() => setOpen(false)} className="absolute right-3 top-3 rounded-lg p-1.5 hover:bg-slate-100" aria-label={tr("Close menu")}>
               <X className="size-5" />
@@ -349,24 +454,68 @@ export function Layout() {
         </div>
       )}
 
-      <main className={cx("px-4 pb-28 pt-5 transition-all sm:px-6 lg:px-8 lg:pb-10 lg:pt-8", collapsed ? "lg:ml-20" : "lg:ml-64")}>
-        <div key={`${business.id}:${location.pathname}`} className="mx-auto max-w-6xl">
-          <div className="no-print mb-5 hidden items-center justify-end gap-2 lg:flex">
-            <div className="mr-auto flex items-center gap-2 text-xs font-medium text-slate-500">
-              <span className="font-bold text-slate-900">DEPIORO AI</span>
-              <span>·</span>
-              <span>{business.name}</span>
-            </div>
-            <Link to="/support" className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-              Help & Support
-            </Link>
-            <HelpButton />
-            <NotificationsButton />
-          </div>
-          <Outlet />
-        </div>
-      </main>
+      {/* Main Column */}
+      <div className={cx("flex min-h-screen flex-col transition-all", collapsed ? "lg:ml-20" : "lg:ml-64")}>
+        {/* Desktop Sticky Enterprise Top Bar */}
+        <header className="no-print sticky top-0 z-20 hidden border-b border-slate-200/70 bg-white/85 backdrop-blur-md lg:block">
+          <div className="mx-auto flex max-w-6xl items-center gap-3 px-8 py-3">
+            {/* Dynamic Breadcrumbs */}
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-xs">
+              <Link to="/" className="truncate font-semibold text-slate-500 hover:text-slate-900">
+                {business.name}
+              </Link>
+              <ChevronRight className="size-3.5 shrink-0 text-slate-400" />
+              <span className="truncate text-slate-500">{breadcrumb.section}</span>
+              <ChevronRight className="size-3.5 shrink-0 text-slate-400" />
+              <span className="truncate font-bold text-slate-900">{breadcrumb.page}</span>
+            </nav>
 
+            <div className="ml-auto flex items-center gap-2">
+              {/* Command Palette Trigger (wired in Phase 14) */}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("depioro:open-command-palette"))}
+                className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs text-slate-500 transition hover:border-brand-200 hover:bg-white hover:text-slate-800"
+                title="Quick jump & search"
+              >
+                <Search className="size-3.5" />
+                <span className="hidden xl:inline">Quick jump...</span>
+                <Kbd>⌘K</Kbd>
+              </button>
+
+              <Link
+                to="/billing"
+                className="inline-flex items-center gap-1.5 rounded-full border border-brand-100 bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 transition hover:border-brand-200"
+                title="AI Credits balance"
+              >
+                <Sparkles className="size-3.5" />
+                <span>{business.aiCredits ?? 50}</span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              >
+                {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+              </button>
+
+              <HelpButton />
+              <NotificationsButton />
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
+          <div key={`${business.id}:${location.pathname}`} className="mx-auto max-w-6xl">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+
+      {/* Mobile Bottom Nav */}
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 bg-night pb-[env(safe-area-inset-bottom)] lg:hidden">
         {BOTTOM.map((n) => (
           <Link

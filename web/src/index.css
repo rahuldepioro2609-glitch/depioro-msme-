@@ -33,6 +33,37 @@
   --dp-brand: #8b72ff;
   --dp-brand-soft: rgb(118 87 246 / 0.16);
   --dp-cyan: #22d3ee;
+  color-scheme: dark;
+}
+
+/* Smooth dark-theme surface & text adaptation for existing Tailwind light classes */
+[data-theme="dark"] .bg-white,
+[data-theme="dark"] .bg-white\/85 {
+  background-color: var(--dp-surface) !important;
+}
+[data-theme="dark"] .bg-slate-50,
+[data-theme="dark"] .bg-slate-50\/80,
+[data-theme="dark"] .bg-slate-100,
+[data-theme="dark"] .bg-slate-100\/90 {
+  background-color: var(--dp-surface-subtle) !important;
+}
+[data-theme="dark"] .border-slate-100,
+[data-theme="dark"] .border-slate-200,
+[data-theme="dark"] .border-slate-200\/70,
+[data-theme="dark"] .border-slate-200\/80 {
+  border-color: var(--dp-border) !important;
+}
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800 {
+  color: var(--dp-text) !important;
+}
+[data-theme="dark"] .text-slate-700,
+[data-theme="dark"] .text-slate-600 {
+  color: var(--dp-text-secondary) !important;
+}
+[data-theme="dark"] .text-slate-500,
+[data-theme="dark"] .text-slate-400 {
+  color: var(--dp-text-muted) !important;
 }
 
 @theme {
