@@ -7,9 +7,12 @@ import morgan from "morgan";
 import { config } from "./config.js";
 import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
+import { cacheStore } from "./lib/cache.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler, HttpError } from "./lib/http.js";
 import { logger } from "./lib/logger.js";
+import { objectStorage } from "./lib/objectStorage.js";
+import { buildOpenApiSpec, rewriteApiVersionPath } from "./lib/openapi.js";
 import { createRateLimiter } from "./lib/rateLimit.js";
 import { requestIdMiddleware } from "./lib/requestId.js";
 import { adminRouter } from "./routes/admin.js";
@@ -103,17 +106,39 @@ export function createApp() {
   }
   app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "7d" }), serveStoredImage);
 
+  // Support /api/v1/* as a versioned alias of /api/* and expose X-API-Version header
+  app.use((req, res, next) => {
+    if (req.url.startsWith("/api")) {
+      res.setHeader("X-API-Version", "1");
+      req.url = rewriteApiVersionPath(req.url);
+    }
+    next();
+  });
+
   app.get("/api/health", async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      res.json({ ok: true, name: "depioro-api", db: "ok", uptimeSeconds: Math.round(process.uptime()), timestamp: new Date().toISOString() });
+      res.json({
+        ok: true,
+        name: "depioro-api",
+        db: "ok",
+        apiVersion: "1",
+        cacheBackend: cacheStore.backend,
+        storageBackend: objectStorage.isEnabled ? "s3" : "db",
+        workerEnabled: config.workerEnabled,
+        uptimeSeconds: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
     } catch (err) {
       logger.error("health_check_failed", { error: err instanceof Error ? err.message : "unknown" });
-      res.status(503).json({ ok: false, name: "depioro-api", db: "error" });
+      res.status(503).json({ ok: false, name: "depioro-api", db: "error", apiVersion: "1" });
     }
   });
   app.get("/api/meta", (_req, res) => {
     res.json({ states: STATES, gstRates: GST_RATES });
+  });
+  app.get("/api/openapi.json", (_req, res) => {
+    res.json(buildOpenApiSpec(config.publicApiUrl));
   });
 
   app.use("/api/auth", authLimiter, authRouter);
