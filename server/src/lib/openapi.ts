@@ -144,10 +144,17 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Authenticated" }, "400": { description: "Invalid OTP" } },
         },
       },
+      "/auth/csrf": {
+        get: {
+          tags: ["Auth"],
+          summary: "Issue or read the double-submit CSRF token cookie for web cookie-authenticated mutations",
+          responses: { "200": { description: "CSRF token issued" } },
+        },
+      },
       "/auth/refresh": {
         post: {
           tags: ["Auth"],
-          summary: "Rotate refresh token and issue a fresh 15m access JWT (with reuse detection)",
+          summary: "Rotate refresh token (via HttpOnly cookie or JSON body) and issue a fresh 15m access JWT",
           responses: { "200": { description: "Rotated token pair" }, "401": { description: "Invalid, expired, or reused token" } },
         },
       },

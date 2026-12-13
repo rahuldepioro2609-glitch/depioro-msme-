@@ -1,10 +1,18 @@
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
-import { Router, type Request } from "express";
+import { Router, type Request, type Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { isAdminPhone, requireAuth, signToken } from "../lib/auth.js";
+import {
+  clearAuthCookies,
+  CSRF_COOKIE_NAME,
+  parseCookies,
+  REFRESH_COOKIE_NAME,
+  setAuthCookies,
+  setCsrfCookie,
+} from "../lib/cookies.js";
 import { HttpError } from "../lib/http.js";
 import { normalizePhone } from "../lib/phone.js";
 import { publicBusiness } from "../lib/serialize.js";
@@ -57,7 +65,7 @@ function sessionMeta(req?: Request) {
   };
 }
 
-async function buildAuthResponse(userId: string, opts: { includeToken?: boolean; req?: Request } = {}) {
+async function buildAuthResponse(userId: string, opts: { includeToken?: boolean; req?: Request; res?: Response } = {}) {
   const includeToken = opts.includeToken ?? true;
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
@@ -66,14 +74,16 @@ async function buildAuthResponse(userId: string, opts: { includeToken?: boolean;
   const activeBiz = user.businesses.find((b) => b.id === user.activeBusinessId) ?? user.businesses[0] ?? null;
   const isAdmin = user.role === "ADMIN" || user.role === "SUPER_ADMIN" || isAdminPhone(user.phone);
 
-  let tokenPayload: { token?: string; refreshToken?: string; sessionId?: string; expiresIn?: number } = {};
+  let tokenPayload: { token?: string; refreshToken?: string; sessionId?: string; expiresIn?: number; csrfToken?: string } = {};
   if (includeToken) {
     const issued = await issueSession(user.id, sessionMeta(opts.req));
+    const csrfToken = opts.res ? setAuthCookies(opts.res, issued.refreshToken) : undefined;
     tokenPayload = {
       token: signToken(user.id, issued.sessionId),
       refreshToken: issued.refreshToken,
       sessionId: issued.sessionId,
       expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+      ...(csrfToken ? { csrfToken } : {}),
     };
   }
 
@@ -139,7 +149,7 @@ authRouter.post("/otp/verify", async (req, res) => {
     update: {},
     create: { phone },
   });
-  res.json(await buildAuthResponse(user.id, { includeToken: true, req }));
+  res.json(await buildAuthResponse(user.id, { includeToken: true, req, res }));
 });
 
 // ---------- Email & Password Auth ----------
@@ -182,7 +192,7 @@ authRouter.post("/register", async (req, res) => {
     },
   });
 
-  const payload = await buildAuthResponse(user.id, { includeToken: true, req });
+  const payload = await buildAuthResponse(user.id, { includeToken: true, req, res });
   res.status(201).json({ ...payload, devVerifyToken: !config.isProd ? rawToken : undefined });
 });
 
@@ -198,7 +208,7 @@ authRouter.post("/login", async (req, res) => {
   if (!user || !user.passwordHash || !verifyPassword(body.password, user.passwordHash)) {
     throw new HttpError(401, "Invalid email or password");
   }
-  res.json(await buildAuthResponse(user.id, { includeToken: true, req }));
+  res.json(await buildAuthResponse(user.id, { includeToken: true, req, res }));
 });
 
 authRouter.post("/verify-email", async (req, res) => {
@@ -269,31 +279,56 @@ authRouter.post("/reset-password", async (req, res) => {
   res.json({ ok: true });
 });
 
-// ---------- Refresh Token Rotation & Session Management ----------
+// ---------- Refresh Token Rotation, HttpOnly Cookies & Session Management ----------
+
+authRouter.get("/csrf", (req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  const csrfToken = setCsrfCookie(res, cookies[CSRF_COOKIE_NAME]);
+  res.json({ csrfToken });
+});
 
 authRouter.post("/refresh", async (req, res) => {
-  const { refreshToken } = z.object({ refreshToken: z.string().min(20) }).parse(req.body);
-  const rotated = await rotateRefreshSession(refreshToken, sessionMeta(req));
+  const body = z.object({ refreshToken: z.string().min(20).optional() }).parse(req.body ?? {});
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[REFRESH_COOKIE_NAME];
+  const rawToken = body.refreshToken ?? cookieToken;
+  if (!rawToken) {
+    clearAuthCookies(res);
+    throw new HttpError(401, "Refresh token missing. Please sign in again.");
+  }
+
+  let rotated: Awaited<ReturnType<typeof rotateRefreshSession>>;
+  try {
+    rotated = await rotateRefreshSession(rawToken, sessionMeta(req));
+  } catch (err) {
+    clearAuthCookies(res);
+    throw err;
+  }
 
   const user = await prisma.user.findUnique({ where: { id: rotated.userId }, select: { id: true, suspended: true } });
   if (!user || user.suspended) {
     await revokeSessionById(rotated.userId, rotated.session.sessionId);
+    clearAuthCookies(res);
     throw new HttpError(403, "Account is suspended or unavailable");
   }
 
+  const csrfToken = setAuthCookies(res, rotated.session.refreshToken);
   res.json({
     token: signToken(rotated.userId, rotated.session.sessionId),
-    refreshToken: rotated.session.refreshToken,
+    ...(body.refreshToken ? { refreshToken: rotated.session.refreshToken } : {}),
     sessionId: rotated.session.sessionId,
     expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+    csrfToken,
   });
 });
 
 authRouter.post("/logout", async (req, res) => {
   const body = z.object({ refreshToken: z.string().min(10).optional() }).parse(req.body ?? {});
+  const cookies = parseCookies(req.headers.cookie);
+  const rawToken = body.refreshToken ?? cookies[REFRESH_COOKIE_NAME];
   let revoked = false;
-  if (body.refreshToken) {
-    revoked = await revokeSessionByToken(body.refreshToken);
+  if (rawToken) {
+    revoked = await revokeSessionByToken(rawToken);
   }
   const header = req.headers.authorization ?? "";
   if (!revoked && header.startsWith("Bearer ")) {
@@ -306,6 +341,7 @@ authRouter.post("/logout", async (req, res) => {
       /* ignore expired access token on logout */
     }
   }
+  clearAuthCookies(res);
   res.json({ ok: true, revoked });
 });
 
@@ -329,6 +365,7 @@ authRouter.post("/sessions/revoke-others", requireAuth, async (req, res) => {
     ip: sessionMeta(req).ip,
     reason: includeCurrent ? "sign_out_all" : "sign_out_others",
   });
+  if (includeCurrent) clearAuthCookies(res);
   res.json({ ok: true, revokedCount: count });
 });
 

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, post, setUnauthorizedHandler, tokenStore } from "./api";
+import { api, csrfStore, post, setUnauthorizedHandler, tokenStore, tryRotateToken } from "./api";
 import type { Business, User } from "./types";
 
 interface AuthState {
@@ -35,16 +35,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   const logout = useCallback(() => {
-    const rt = tokenStore.getRefresh();
     const access = tokenStore.get();
-    if (rt || access) {
+    const csrf = csrfStore.get();
+    if (access || csrf) {
       fetch("/api/auth/logout", {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
           ...(access ? { Authorization: `Bearer ${access}` } : {}),
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
         },
-        body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+        body: JSON.stringify({}),
       }).catch(() => {
         /* best-effort server revocation */
       });
@@ -54,18 +56,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(clearLocalSession);
-    if (!tokenStore.get() && !tokenStore.getRefresh()) {
+    if (!tokenStore.hasSessionHint()) {
       setReady(true);
       return;
     }
-    api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me")
-      .then((d) => {
+
+    (async () => {
+      try {
+        if (!tokenStore.get() && csrfStore.get()) {
+          await tryRotateToken();
+        }
+        const d = await api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me");
         setUser(d.user);
         setBusinessState(d.business);
         setBusinesses(d.businesses ?? (d.business ? [d.business] : []));
-      })
-      .catch(() => tokenStore.clear())
-      .finally(() => setReady(true));
+      } catch {
+        tokenStore.clear();
+      } finally {
+        setReady(true);
+      }
+    })();
   }, [clearLocalSession]);
 
   const setBusiness = useCallback((b: Business) => {
@@ -99,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const refresh = useCallback(async () => {
-    if (!tokenStore.get() && !tokenStore.getRefresh()) return;
+    if (!tokenStore.hasSessionHint()) return;
     const d = await api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me");
     setUser(d.user);
     setBusinessState(d.business);
@@ -112,9 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       business,
       businesses,
-      login: (token, u, b, list, refreshToken) => {
+      login: (token, u, b, list) => {
         tokenStore.set(token);
-        if (refreshToken) tokenStore.setRefresh(refreshToken);
         setUser(u);
         setBusinessState(b);
         setBusinesses(list ?? (b ? [b] : []));

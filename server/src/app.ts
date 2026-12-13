@@ -8,6 +8,7 @@ import { activeAiProvider, config } from "./config.js";
 import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { cacheStore } from "./lib/cache.js";
+import { csrfProtectionMiddleware } from "./lib/cookies.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler, HttpError } from "./lib/http.js";
 import { jobQueue } from "./lib/jobQueue.js";
@@ -76,6 +77,8 @@ export function createApp() {
   const allowed = new Set([...config.corsOrigins, ...[config.webUrl, config.platformUrl].filter(Boolean).map((u) => new URL(u).origin)]);
   app.use(
     cors({
+      credentials: true,
+      exposedHeaders: ["X-API-Version", "X-Request-Id"],
       origin: (origin, cb) => {
         // allow mobile apps / curl (no origin), configured web origins, and any localhost port in development
         if (!origin || allowed.has(origin) || (!config.isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
@@ -115,6 +118,7 @@ export function createApp() {
     }
     next();
   });
+  app.use("/api", csrfProtectionMiddleware);
 
   app.get("/api/health", async (_req, res) => {
     try {

@@ -1,40 +1,62 @@
-const TOKEN_KEY = "depioro_token";
-const REFRESH_KEY = "depioro_refresh_token";
+const LEGACY_TOKEN_KEY = "depioro_token";
+const LEGACY_REFRESH_KEY = "depioro_refresh_token";
+const CSRF_COOKIE_NAME = "depioro_csrf";
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+let memoryAccessToken: string | null = null;
+
+function readCookie(name: string): string | null {
+  try {
+    const parts = document.cookie.split(";");
+    for (const part of parts) {
+      const idx = part.indexOf("=");
+      if (idx <= 0) continue;
+      if (part.slice(0, idx).trim() === name) {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      }
+    }
+  } catch {
+    /* cookie access unavailable */
+  }
+  return null;
+}
+
+export const csrfStore = {
+  get: () => readCookie(CSRF_COOKIE_NAME),
+};
 
 export const tokenStore = {
   get: () => {
+    if (memoryAccessToken) return memoryAccessToken;
     try {
-      return localStorage.getItem(TOKEN_KEY);
+      return localStorage.getItem(LEGACY_TOKEN_KEY);
     } catch {
       return null;
     }
   },
   set: (t: string | null) => {
+    memoryAccessToken = t;
     try {
-      if (t) localStorage.setItem(TOKEN_KEY, t);
-      else localStorage.removeItem(TOKEN_KEY);
+      // Never persist refresh tokens in localStorage; keep access token in memory when HttpOnly cookie is active
+      localStorage.removeItem(LEGACY_REFRESH_KEY);
+      if (!t || readCookie(CSRF_COOKIE_NAME)) {
+        localStorage.removeItem(LEGACY_TOKEN_KEY);
+      } else {
+        localStorage.setItem(LEGACY_TOKEN_KEY, t);
+      }
     } catch {
       /* storage unavailable */
     }
   },
-  getRefresh: () => {
-    try {
-      return localStorage.getItem(REFRESH_KEY);
-    } catch {
-      return null;
-    }
-  },
-  setRefresh: (t: string | null) => {
-    try {
-      if (t) localStorage.setItem(REFRESH_KEY, t);
-      else localStorage.removeItem(REFRESH_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-  },
+  hasSessionHint: () => Boolean(memoryAccessToken || readCookie(CSRF_COOKIE_NAME) || tokenStore.get()),
   clear: () => {
-    tokenStore.set(null);
-    tokenStore.setRefresh(null);
+    memoryAccessToken = null;
+    try {
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+      localStorage.removeItem(LEGACY_REFRESH_KEY);
+    } catch {
+      /* storage unavailable */
+    }
   },
 };
 
@@ -54,21 +76,23 @@ export const setUnauthorizedHandler = (fn: () => void) => {
 
 let refreshInFlight: Promise<string | null> | null = null;
 
-async function tryRotateToken(): Promise<string | null> {
-  const rt = tokenStore.getRefresh();
-  if (!rt) return null;
+export async function tryRotateToken(): Promise<string | null> {
   if (!refreshInFlight) {
+    const csrf = csrfStore.get();
     refreshInFlight = fetch("/api/auth/refresh", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: rt }),
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+      },
+      body: JSON.stringify({}),
     })
       .then(async (res) => {
         if (!res.ok) return null;
-        const data = (await res.json().catch(() => null)) as { token?: string; refreshToken?: string } | null;
-        if (!data?.token || !data?.refreshToken) return null;
+        const data = (await res.json().catch(() => null)) as { token?: string } | null;
+        if (!data?.token) return null;
         tokenStore.set(data.token);
-        tokenStore.setRefresh(data.refreshToken);
         return data.token;
       })
       .catch(() => null)
@@ -85,17 +109,22 @@ export async function api<T = unknown>(
   path: string,
   options: { method?: string; body?: unknown; _retried?: boolean } = {},
 ): Promise<T> {
+  const method = (options.method ?? (options.body !== undefined ? "POST" : "GET")).toUpperCase();
   const token = tokenStore.get();
+  const csrf = MUTATING_METHODS.has(method) ? csrfStore.get() : null;
+
   const res = await fetch(`/api${path}`, {
-    method: options.method ?? (options.body ? "POST" : "GET"),
+    method,
+    credentials: "include",
     headers: {
       ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(csrf ? { "X-CSRF-Token": csrf } : {}),
     },
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
-  if (res.status === 401 && !options._retried && !SKIP_REFRESH_PATHS.has(path) && tokenStore.getRefresh()) {
+  if (res.status === 401 && !options._retried && !SKIP_REFRESH_PATHS.has(path) && csrfStore.get()) {
     const newToken = await tryRotateToken();
     if (newToken) {
       return api<T>(path, { ...options, _retried: true });
@@ -104,7 +133,7 @@ export async function api<T = unknown>(
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && (token || tokenStore.getRefresh())) {
+    if (res.status === 401 && (token || csrfStore.get())) {
       tokenStore.clear();
       onUnauthorized?.();
     }

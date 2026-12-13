@@ -70,7 +70,7 @@ export function ActiveSessionsCard() {
           <div>
             <h2 className="font-semibold text-slate-900">Security &amp; Active Devices</h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              Short-lived access tokens with automatic rotation protect every signed-in device.
+              Protected by HttpOnly rotating refresh cookies, CSRF tokens, and 15-minute access JWTs.
             </p>
           </div>
         </div>
