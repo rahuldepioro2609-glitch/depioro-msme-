@@ -36,6 +36,18 @@ import {
 import { normalizePhone } from "../lib/phone.js";
 import { publicBusiness } from "../lib/serialize.js";
 import {
+  buildOtpAuthUri,
+  consumeRecoveryCode,
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  signTwoFactorChallenge,
+  twoFactorLockout,
+  verifyTotpCode,
+  verifyTwoFactorChallenge,
+} from "../lib/totp.js";
+import {
   ACCESS_TOKEN_TTL_SECONDS,
   issueSession,
   listActiveSessions,
@@ -121,6 +133,8 @@ async function buildAuthResponse(userId: string, opts: { includeToken?: boolean;
       emailVerified: user.emailVerified,
       hasPassword: Boolean(user.passwordHash),
       googleLinked: Boolean(user.googleId),
+      twoFactorEnabled: user.twoFactorEnabled,
+      recoveryCodesRemaining: user.twoFactorRecoveryHashes.length,
       avatarUrl: user.avatarUrl,
       name: user.name,
       role: user.role,
@@ -374,6 +388,14 @@ authRouter.post("/login", async (req, res) => {
   }
 
   await loginLockout.clearFailures(body.email);
+  if (user.suspended) throw new HttpError(403, "Account is suspended or unavailable");
+  if (user.twoFactorEnabled && user.twoFactorSecret) {
+    res.json({
+      requiresTwoFactor: true,
+      challengeToken: signTwoFactorChallenge(user.id),
+    });
+    return;
+  }
   res.json(await buildAuthResponse(user.id, { includeToken: true, req, res }));
 });
 
@@ -727,6 +749,162 @@ authRouter.get("/security-events", requireAuth, async (req, res) => {
       createdAt: r.createdAt.toISOString(),
     })),
   });
+});
+
+// ---------- Optional TOTP Two-Factor Authentication (2FA) ----------
+
+authRouter.post("/2fa/setup", requireAuth, async (req, res) => {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId } });
+  if (user.twoFactorEnabled) {
+    throw new HttpError(409, "Two-factor authentication is already enabled on this account");
+  }
+  const secret = generateTotpSecret();
+  const encrypted = encryptTotpSecret(secret);
+  await cacheStore.set(`auth_2fa_setup:${user.id}`, encrypted, 10 * 60_000);
+  const accountLabel = user.email ?? user.phone ?? user.id;
+  res.json({
+    secret,
+    otpauthUrl: buildOtpAuthUri({ secret, accountLabel }),
+    issuer: "DEPIORO AI",
+    accountLabel,
+  });
+});
+
+authRouter.post("/2fa/enable", requireAuth, async (req, res) => {
+  const { code } = z.object({ code: z.string().trim().min(6).max(8) }).parse(req.body);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId } });
+  if (user.twoFactorEnabled) {
+    throw new HttpError(409, "Two-factor authentication is already enabled");
+  }
+  const pendingEncrypted = await cacheStore.get<string>(`auth_2fa_setup:${user.id}`);
+  if (!pendingEncrypted) {
+    throw new HttpError(400, "2FA setup session expired. Please generate a new setup key.");
+  }
+  const secret = decryptTotpSecret(pendingEncrypted);
+  if (!verifyTotpCode(secret, code)) {
+    throw new HttpError(400, "Invalid 6-digit authenticator code. Check your device clock and try again.");
+  }
+  const { codes, hashes } = generateRecoveryCodes(8);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      twoFactorEnabled: true,
+      twoFactorSecret: pendingEncrypted,
+      twoFactorRecoveryHashes: hashes,
+    },
+  });
+  await cacheStore.del(`auth_2fa_setup:${user.id}`);
+  void prisma.auditLog
+    .create({
+      data: {
+        actorId: user.id,
+        action: "AUTH_2FA_ENABLED",
+        targetType: "User",
+        targetId: user.id,
+        ip: sessionMeta(req).ip ?? null,
+      },
+    })
+    .catch(() => {});
+  res.json({ ok: true, recoveryCodes: codes });
+});
+
+authRouter.post("/2fa/disable", requireAuth, async (req, res) => {
+  const body = z
+    .object({
+      code: z.string().trim().min(6).max(20),
+      currentPassword: z.string().optional(),
+    })
+    .parse(req.body);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId } });
+  if (!user.twoFactorEnabled || !user.twoFactorSecret) {
+    throw new HttpError(400, "Two-factor authentication is not enabled");
+  }
+  if (user.passwordHash && (!body.currentPassword || !verifyPassword(body.currentPassword, user.passwordHash))) {
+    throw new HttpError(400, "Current password is incorrect");
+  }
+  const secret = decryptTotpSecret(user.twoFactorSecret);
+  const totpOk = verifyTotpCode(secret, body.code);
+  const recovery = totpOk ? null : consumeRecoveryCode(body.code, user.twoFactorRecoveryHashes);
+  if (!totpOk && !recovery?.matched) {
+    throw new HttpError(400, "Invalid authenticator or recovery code");
+  }
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      twoFactorEnabled: false,
+      twoFactorSecret: null,
+      twoFactorRecoveryHashes: [],
+    },
+  });
+  void prisma.auditLog
+    .create({
+      data: {
+        actorId: user.id,
+        action: "AUTH_2FA_DISABLED",
+        targetType: "User",
+        targetId: user.id,
+        ip: sessionMeta(req).ip ?? null,
+      },
+    })
+    .catch(() => {});
+  res.json({ ok: true });
+});
+
+authRouter.post("/2fa/verify", async (req, res) => {
+  const body = z
+    .object({
+      challengeToken: z.string().min(20),
+      code: z.string().trim().min(6).max(20),
+    })
+    .parse(req.body);
+  const userId = verifyTwoFactorChallenge(body.challengeToken);
+  const lockStatus = await twoFactorLockout.checkLocked(userId);
+  if (lockStatus.locked) {
+    const mins = Math.max(1, Math.ceil(lockStatus.retryAfterSeconds / 60));
+    throw new HttpError(
+      429,
+      `Too many invalid 2FA attempts. Try again in ${mins} minute${mins > 1 ? "s" : ""}.`,
+      ERROR_CODES.RATE_LIMITED,
+      { retryAfterSeconds: lockStatus.retryAfterSeconds },
+    );
+  }
+
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || user.suspended || !user.twoFactorEnabled || !user.twoFactorSecret) {
+    throw new HttpError(401, "Two-factor verification is no longer valid. Please sign in again.");
+  }
+
+  const secret = decryptTotpSecret(user.twoFactorSecret);
+  const totpOk = verifyTotpCode(secret, body.code);
+  let usedRecovery = false;
+  if (!totpOk) {
+    const recovery = consumeRecoveryCode(body.code, user.twoFactorRecoveryHashes);
+    if (!recovery.matched) {
+      await twoFactorLockout.recordFailure(userId);
+      throw new HttpError(401, "Invalid authenticator or recovery code");
+    }
+    usedRecovery = true;
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { twoFactorRecoveryHashes: recovery.remainingHashes },
+    });
+    void prisma.auditLog
+      .create({
+        data: {
+          actorId: user.id,
+          action: "AUTH_2FA_RECOVERY_USED",
+          targetType: "User",
+          targetId: user.id,
+          ip: sessionMeta(req).ip ?? null,
+          meta: JSON.stringify({ remaining: recovery.remainingHashes.length }),
+        },
+      })
+      .catch(() => {});
+  }
+
+  await twoFactorLockout.clearFailures(userId);
+  const payload = await buildAuthResponse(user.id, { includeToken: true, req, res });
+  res.json({ ...payload, usedRecovery });
 });
 
 // ---------- Session & Profile ----------

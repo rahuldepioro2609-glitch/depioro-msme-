@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { AccountSecurityCard } from "../components/AccountSecurityCard";
 import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
+import { TwoFactorCard } from "../components/TwoFactorCard";
 import { Button, Card, Field, Input, PageHeader, Select, Textarea, errorText, useToast } from "../components/ui";
 import { put } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
@@ -125,6 +126,7 @@ export function SettingsPage() {
         </Card>
       </form>
       <AccountSecurityCard />
+      <TwoFactorCard />
       <ActiveSessionsCard />
     </>
   );

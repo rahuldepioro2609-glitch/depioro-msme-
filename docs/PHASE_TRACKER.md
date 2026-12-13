@@ -45,13 +45,14 @@
 | **P026** | Google OAuth Sign-In / Sign-Up (Web + Mobile) | Yes | Yes | Yes | Yes | Added `googleId` & `avatarUrl` on Prisma `User` (pushed to Postgres), built zero-dependency `googleAuth.ts` (HMAC-signed state, OAuth2 code exchange, ID-token verification) + 2 unit tests, added `/auth/providers`, `/auth/google/start`, `/auth/google/callback`, `POST /auth/google` with verified-email account linking & `AuditLog`, exposed `googleAuth` on `/api/ready`, updated OpenAPI, and built `GoogleSignInButton` on Web + mobile Google OAuth API helpers; 45/45 tests passing. |
 | **P027** | Hardened OTP Login (Cooldown, Lockout & Multi-Channel) | Yes | Yes | Yes | Yes | Built `otpPolicy.ts` (60s distributed `cacheStore` resend cooldown, per-phone & per-IP flood guard, `otpVerifyLockout` 5-attempt 15m lock, SMS <-> WhatsApp automatic failover) + 2 unit tests, upgraded `/auth/otp/request` & `/auth/otp/verify` with prior-OTP invalidation, suspended-user check & `AuditLog` (`AUTH_OTP_FAILED`/`AUTH_OTP_LOCKED`), updated OpenAPI, and added SMS/WhatsApp toggle + 60s countdown timer on Web Login; 47/47 tests passing. |
 | **P028** | Mobile Rotating Refresh Sessions & Active Devices | Yes | Yes | Yes | Yes | Upgraded `mobile/src/api.ts` & `mobile/src/context.tsx` with `SecureStore` rotating `refreshToken` storage, single-flight silent 401 refresh retry, cold-start refresh hydration, and remote `/auth/logout` revocation; passed `refreshToken` in `mobile/src/screens/Auth.tsx`; built native `mobile/src/screens/Security.tsx` (account badges, active device revocation, sign-out-others, security activity feed) wired into `More.tsx` & `App.tsx`; 47/47 tests + full server/web/mobile builds passing. |
+| **P029** | Optional TOTP Two-Factor Authentication (2FA) & Recovery | Yes | Yes | Yes | Yes | Added `twoFactorEnabled`, `twoFactorSecret`, `twoFactorRecoveryHashes` to Prisma `User` (pushed to Postgres), built zero-dependency RFC 6238 `totp.ts` (AES-256-GCM secret encryption, single-use recovery codes, challenge JWT, brute-force lockout) + 2 unit tests, added `/auth/2fa/setup`, `/enable`, `/disable`, `/verify` + OpenAPI, built `TwoFactorCard.tsx` in Web Settings, wired 2FA challenge step in Web Login, and added 2FA status/events in Mobile Security; 49/49 tests passing. |
 
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
-| Stage 03 | P021–P030 | Authentication & Identity | In Progress (8/10) |
+| Stage 03 | P021–P030 | Authentication & Identity | In Progress (9/10) |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |

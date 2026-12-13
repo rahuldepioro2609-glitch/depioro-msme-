@@ -226,6 +226,37 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Authenticated with access JWT and rotating refresh session" }, "401": { description: "Invalid Google ID token" } },
         },
       },
+      "/auth/2fa/setup": {
+        post: {
+          tags: ["Auth"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate a fresh RFC 6238 TOTP secret and otpauth:// URI for authenticator app enrollment",
+          responses: { "200": { description: "Secret and otpauth URI" }, "409": { description: "2FA already enabled" } },
+        },
+      },
+      "/auth/2fa/enable": {
+        post: {
+          tags: ["Auth"],
+          security: [{ bearerAuth: [] }],
+          summary: "Verify initial 6-digit TOTP code to activate 2FA and return 8 one-time backup recovery codes",
+          responses: { "200": { description: "2FA enabled with recovery codes" }, "400": { description: "Invalid TOTP code" } },
+        },
+      },
+      "/auth/2fa/disable": {
+        post: {
+          tags: ["Auth"],
+          security: [{ bearerAuth: [] }],
+          summary: "Disable 2FA after verifying current password and an active TOTP or recovery code",
+          responses: { "200": { description: "2FA disabled" }, "400": { description: "Invalid verification" } },
+        },
+      },
+      "/auth/2fa/verify": {
+        post: {
+          tags: ["Auth"],
+          summary: "Complete login challenge using a 6-digit TOTP code or one-time backup recovery code",
+          responses: { "200": { description: "Authenticated with access JWT and rotating refresh session" }, "401": { description: "Invalid code or expired challenge" } },
+        },
+      },
       "/business": {
         get: {
           tags: ["Business"],

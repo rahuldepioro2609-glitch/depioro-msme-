@@ -23,6 +23,8 @@ export interface User {
   emailVerified?: boolean;
   hasPassword?: boolean;
   googleLinked?: boolean;
+  twoFactorEnabled?: boolean;
+  recoveryCodesRemaining?: number;
   avatarUrl?: string | null;
   name: string | null;
   role?: string;

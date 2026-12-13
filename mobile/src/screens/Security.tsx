@@ -30,6 +30,9 @@ const EVENT_LABELS: Record<string, string> = {
   AUTH_PASSWORD_RESET: "Password reset completed",
   AUTH_GOOGLE_LOGIN: "Signed in with Google",
   AUTH_GOOGLE_LINKED: "Google account linked",
+  AUTH_2FA_ENABLED: "Two-factor authentication enabled",
+  AUTH_2FA_DISABLED: "Two-factor authentication disabled",
+  AUTH_2FA_RECOVERY_USED: "2FA backup recovery code used",
   AUTH_REVOKE_OTHER_SESSIONS: "Signed out other devices",
   AUTH_REVOKE_ALL_SESSIONS: "Signed out all devices",
 };
@@ -107,6 +110,7 @@ export function SecurityScreen() {
             <Badge text="Phone OTP Account" color={C.muted} bg="#f1f5f9" />
           )}
           {user?.googleLinked && <Badge text="Google Linked" color={C.brandDark} bg={C.brandSoft} />}
+          {user?.twoFactorEnabled && <Badge text="2FA Active" color={C.got} bg="#ecfdf5" />}
           {user?.hasPassword && <Badge text="Password Set" color={C.ink} bg="#eef2ff" />}
         </View>
         <T muted size={12}>

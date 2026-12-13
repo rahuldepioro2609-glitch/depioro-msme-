@@ -27,11 +27,13 @@ type AuthResponse = {
   devVerifyToken?: string;
 };
 
+type LoginResponse = AuthResponse | { requiresTwoFactor: true; challengeToken: string };
+
 export function LoginPage() {
   const { login } = useAuth();
   const [method, setMethod] = useState<"phone" | "email">("phone");
   const [step, setStep] = useState<"phone" | "otp">("phone");
-  const [emailMode, setEmailMode] = useState<"signin" | "signup" | "forgot" | "reset">("signin");
+  const [emailMode, setEmailMode] = useState<"signin" | "signup" | "forgot" | "reset" | "twoFactor">("signin");
 
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -44,6 +46,8 @@ export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [resetToken, setResetToken] = useState("");
+  const [challengeToken, setChallengeToken] = useState("");
+  const [totpCode, setTotpCode] = useState("");
   const [info, setInfo] = useState("");
 
   const [loading, setLoading] = useState(false);
@@ -127,7 +131,17 @@ export function LoginPage() {
     setLoading(true);
     try {
       if (emailMode === "signin") {
-        const res = await post<AuthResponse>("/auth/login", { email, password });
+        const res = await post<LoginResponse>("/auth/login", { email, password });
+        if ("requiresTwoFactor" in res) {
+          setChallengeToken(res.challengeToken);
+          setTotpCode("");
+          setEmailMode("twoFactor");
+          setInfo("Enter the 6-digit code from your authenticator app or a backup recovery code.");
+          return;
+        }
+        login(res.token, res.user, res.business, res.businesses, res.refreshToken);
+      } else if (emailMode === "twoFactor") {
+        const res = await post<AuthResponse>("/auth/2fa/verify", { challengeToken, code: totpCode.trim() });
         login(res.token, res.user, res.business, res.businesses, res.refreshToken);
       } else if (emailMode === "signup") {
         const res = await post<AuthResponse>("/auth/register", { name, email, password, phone: phone.length === 10 ? phone : undefined });
@@ -302,19 +316,42 @@ export function LoginPage() {
             <form onSubmit={submitEmail} className="space-y-4">
               <div>
                 <h2 className="text-2xl font-bold">
-                  {emailMode === "signin" ? "Sign in" : emailMode === "signup" ? "Create account" : emailMode === "forgot" ? "Forgot password" : "Reset password"}
+                  {emailMode === "signin"
+                    ? "Sign in"
+                    : emailMode === "twoFactor"
+                      ? "Two-factor verification"
+                      : emailMode === "signup"
+                        ? "Create account"
+                        : emailMode === "forgot"
+                          ? "Forgot password"
+                          : "Reset password"}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
                   {emailMode === "signin"
                     ? "Access your DEPIORO AI workspace"
-                    : emailMode === "signup"
-                      ? "Start your AI marketing workspace in seconds"
-                      : emailMode === "forgot"
-                        ? "Enter your email to get a reset token"
-                        : "Enter the reset token and your new password"}
+                    : emailMode === "twoFactor"
+                      ? "Verify your identity to finish signing in"
+                      : emailMode === "signup"
+                        ? "Start your AI marketing workspace in seconds"
+                        : emailMode === "forgot"
+                          ? "Enter your email to get a reset token"
+                          : "Enter the reset token and your new password"}
                 </p>
               </div>
               {info && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 break-all">{info}</div>}
+              {emailMode === "twoFactor" && (
+                <Field label="Authenticator or recovery code" error={error}>
+                  <Input
+                    autoFocus
+                    required
+                    maxLength={12}
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.toUpperCase())}
+                    placeholder="123456 or ABCD-EFGH"
+                    className="text-center font-mono text-lg tracking-widest"
+                  />
+                </Field>
+              )}
               {emailMode === "signup" && (
                 <Field label="Your name">
                   <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Rahul Dhakad" />
@@ -342,8 +379,16 @@ export function LoginPage() {
                 </Field>
               )}
               {emailMode === "forgot" && error && <p className="text-xs text-red-600">{error}</p>}
-              <Button type="submit" size="lg" className="w-full" loading={loading}>
-                {emailMode === "signin" ? "Sign in" : emailMode === "signup" ? "Create account" : emailMode === "forgot" ? "Send reset token" : "Update password"}
+              <Button type="submit" size="lg" className="w-full" loading={loading} disabled={emailMode === "twoFactor" && totpCode.trim().length < 6}>
+                {emailMode === "signin"
+                  ? "Sign in"
+                  : emailMode === "twoFactor"
+                    ? "Verify & sign in"
+                    : emailMode === "signup"
+                      ? "Create account"
+                      : emailMode === "forgot"
+                        ? "Send reset token"
+                        : "Update password"}
               </Button>
               <div className="flex items-center justify-between text-xs font-medium text-brand-600">
                 {emailMode === "signin" ? (
@@ -356,7 +401,17 @@ export function LoginPage() {
                     </button>
                   </>
                 ) : (
-                  <button type="button" onClick={() => { setEmailMode("signin"); setError(""); }} className="hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailMode("signin");
+                      setChallengeToken("");
+                      setTotpCode("");
+                      setError("");
+                      setInfo("");
+                    }}
+                    className="hover:underline"
+                  >
                     Back to sign in
                   </button>
                 )}

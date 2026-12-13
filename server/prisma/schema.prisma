@@ -26,9 +26,12 @@ model User {
   phone            String?         @unique // E.164, e.g. +919876543210
   email            String?         @unique
   googleId         String?         @unique
-  passwordHash     String?
-  emailVerified    Boolean         @default(false)
-  name             String?
+  passwordHash            String?
+  emailVerified           Boolean         @default(false)
+  twoFactorEnabled        Boolean         @default(false)
+  twoFactorSecret         String?
+  twoFactorRecoveryHashes String[]        @default([])
+  name                    String?
   avatarUrl        String?
   role             Role            @default(OWNER)
   suspended        Boolean         @default(false)

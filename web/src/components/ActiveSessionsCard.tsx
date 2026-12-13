@@ -34,6 +34,9 @@ const EVENT_LABELS: Record<string, { label: string; warn?: boolean }> = {
   AUTH_PASSWORD_RESET: { label: "Password reset completed" },
   AUTH_GOOGLE_LOGIN: { label: "Signed in with Google" },
   AUTH_GOOGLE_LINKED: { label: "Google account linked for sign-in" },
+  AUTH_2FA_ENABLED: { label: "Two-factor authentication enabled" },
+  AUTH_2FA_DISABLED: { label: "Two-factor authentication disabled", warn: true },
+  AUTH_2FA_RECOVERY_USED: { label: "Signed in using a 2FA recovery code", warn: true },
   AUTH_REVOKE_OTHER_SESSIONS: { label: "Signed out other devices" },
   AUTH_REVOKE_ALL_SESSIONS: { label: "Signed out all devices" },
 };
