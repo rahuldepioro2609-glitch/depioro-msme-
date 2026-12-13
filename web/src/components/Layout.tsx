@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  Activity,
   BarChart3,
   Bot,
   BookOpen,
@@ -48,6 +49,7 @@ import { initials } from "../lib/format";
 import { tr } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
 import type { Business } from "../lib/types";
+import { ActivityDrawer } from "./ActivityDrawer";
 import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { GeminiChatbox } from "./GeminiChatbox";
@@ -138,6 +140,7 @@ export function Layout() {
   const { theme, toggleTheme } = useTheme();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -174,8 +177,13 @@ export function Layout() {
         setOpen(false);
       }
     };
+    const onOpenActivity = () => setActivityOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("depioro:open-activity-drawer", onOpenActivity);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("depioro:open-activity-drawer", onOpenActivity);
+    };
   }, []);
 
   // Close workspace switcher on outside click
@@ -432,6 +440,15 @@ export function Layout() {
         </div>
         <button
           type="button"
+          onClick={() => setActivityOpen(true)}
+          className="rounded-lg p-1.5 text-white/80 hover:bg-white/10 hover:text-white"
+          title="Workspace Activity"
+          aria-label="Workspace Activity"
+        >
+          <Activity className="size-4" />
+        </button>
+        <button
+          type="button"
           onClick={toggleTheme}
           className="rounded-lg p-1.5 text-white/80 hover:bg-white/10 hover:text-white"
           title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
@@ -493,6 +510,16 @@ export function Layout() {
                 <Sparkles className="size-3.5" />
                 <span>{business.aiCredits ?? 50}</span>
               </Link>
+
+              <button
+                type="button"
+                onClick={() => setActivityOpen(true)}
+                className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                title="Workspace Activity Feed"
+                aria-label="Workspace Activity Feed"
+              >
+                <Activity className="size-4" />
+              </button>
 
               <button
                 type="button"
@@ -566,6 +593,7 @@ export function Layout() {
         onToggleSidebar={() => setCollapsed((c) => !c)}
         onAddBusiness={() => setAddOpen(true)}
       />
+      <ActivityDrawer open={activityOpen} onClose={() => setActivityOpen(false)} />
       <GeminiChatbox />
     </div>
   );

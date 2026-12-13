@@ -1,4 +1,5 @@
 import {
+  Activity,
   BarChart3,
   BookOpen,
   Bot,
@@ -140,6 +141,18 @@ export function CommandPalette({
         run: () => {
           setOpen(false);
           window.open(`/s/${business.storeSlug}`, "_blank", "noopener,noreferrer");
+        },
+      },
+      {
+        id: "act-activity",
+        group: "Quick Actions",
+        label: "Open Workspace Activity Feed",
+        hint: "Live timeline of orders, customers, posts & credits",
+        keywords: "activity audit timeline log feed history",
+        icon: Activity,
+        run: () => {
+          setOpen(false);
+          window.dispatchEvent(new CustomEvent("depioro:open-activity-drawer"));
         },
       },
       {

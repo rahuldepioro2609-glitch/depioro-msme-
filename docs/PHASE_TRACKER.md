@@ -30,12 +30,13 @@
 | **P016** | Error Boundaries, Offline Banner & Skeletons | Yes | Yes | Yes | Yes | Built `ErrorBoundary.tsx` (root + route-scoped auto-reset), `OfflineBanner.tsx` (live offline/reconnect status), and `PageSkeleton` Suspense transitions in `App.tsx` + `Layout.tsx`. |
 | **P017** | Mobile UI Primitives & Resilience Parity | Yes | Yes | Yes | Yes | Added `Skeleton`, `SkeletonCard`, `Alert`, `StatCard` (with trend deltas), and `Tabs` to `mobile/src/ui.tsx`, plus React Native `ErrorBoundary` wrapped around `mobile/App.tsx`; verified with Expo Metro web bundle & `tsc`. |
 | **P018** | Full-Stack Guided Onboarding & Launch Readiness | Yes | Yes | Yes | Yes | Built weighted activation engine (`server/src/lib/activation.ts` + 3 unit tests), live `GET /api/business/activation` endpoint, and interactive `ActivationChecklist.tsx` mounted on Home Overview. |
+| **P019** | Full-Stack Workspace Activity & Audit Feed | Yes | Yes | Yes | Yes | Built activity aggregation engine (`server/src/lib/activity.ts` + 3 unit tests), live `GET /api/business/activity` endpoint across 6 Prisma tables, slide-over `ActivityDrawer.tsx`, and wired into `Layout.tsx` + `CommandPalette.tsx`. |
 
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
-| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (8/10) |
+| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (9/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Not Started |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { computeBusinessActivation } from "../lib/activation.js";
+import { mergeActivityEvents, type ActivityCategory } from "../lib/activity.js";
 import { biz } from "../lib/auth.js";
 import { GSTIN_REGEX, STATES } from "../lib/gst.js";
 import { HttpError } from "../lib/http.js";
@@ -144,6 +145,56 @@ businessRouter.get("/activation", async (req, res) => {
     hasStoreSlug: Boolean(current.storeSlug),
   });
   res.json(snapshot);
+});
+
+businessRouter.get("/activity", async (req, res) => {
+  const current = biz(req);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 25, 1), 50);
+  const rawType = typeof req.query.type === "string" ? req.query.type.toUpperCase() : "ALL";
+  const allowed = new Set(["ALL", "ORDER", "CUSTOMER", "POST", "CAMPAIGN", "REVIEW", "CREDIT"]);
+  const category = (allowed.has(rawType) ? rawType : "ALL") as ActivityCategory | "ALL";
+
+  const [orders, customers, posts, campaigns, reviews, credits] = await Promise.all([
+    prisma.order.findMany({
+      where: { businessId: current.id },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { id: true, number: true, customerName: true, total: true, status: true, createdAt: true },
+    }),
+    prisma.customer.findMany({
+      where: { businessId: current.id },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { id: true, name: true, phone: true, createdAt: true },
+    }),
+    prisma.socialPost.findMany({
+      where: { businessId: current.id },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { id: true, headline: true, kind: true, status: true, createdAt: true },
+    }),
+    prisma.campaign.findMany({
+      where: { businessId: current.id },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { id: true, name: true, status: true, sentCount: true, createdAt: true },
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId: current.id },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { id: true, author: true, rating: true, replyStatus: true, createdAt: true },
+    }),
+    prisma.aiCreditLedger.findMany({
+      where: { businessId: current.id },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { id: true, delta: true, balanceAfter: true, reason: true, createdAt: true },
+    }),
+  ]);
+
+  const events = mergeActivityEvents({ orders, customers, posts, campaigns, reviews, credits }, { category, limit });
+  res.json({ events });
 });
 
 businessRouter.put("/", async (req, res) => {
