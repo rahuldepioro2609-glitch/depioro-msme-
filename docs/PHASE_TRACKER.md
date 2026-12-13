@@ -25,12 +25,13 @@
 | **P011** | Unified DEPIORO AI Design Tokens | Yes | Yes | Yes | Yes | Synced `DEPIORO_BRAND`, `DEPIORO_DARK_COLORS`, `DEPIORO_RADII`, `DEPIORO_SPACING` across `@depioro/shared`, `web/src/index.css` (Tailwind v4 + dark vars), and `mobile/src/ui.tsx`. |
 | **P012** | Core UI Primitives Library | Yes | Yes | Yes | Yes | Added `Drawer`, `Skeleton`, `SkeletonCard`, `Tabs`, `Alert`, `Kbd`, and `brand` gradient `Button` variant in `web/src/components/ui.tsx`; verified with Vite production build & fixed `mobile/metro.config.js` for `@depioro/shared`. |
 | **P013** | Enterprise App Shell & Theme Toggle | Yes | Yes | Yes | Yes | Upgraded `Layout.tsx` with persistent collapsible sidebar (`⌘B`), compact workspace switcher, sticky glassmorphic top bar with dynamic breadcrumbs, `⌘K` search trigger, and Light/Dark theme engine (`web/src/lib/theme.ts` + `index.css`). |
+| **P014** | Global `⌘K` Command Palette & Quick Actions | Yes | Yes | Yes | Yes | Built zero-dependency `CommandPalette.tsx` (`⌘K` / `Ctrl+K` + topbar trigger) with multi-token fuzzy search, keyboard navigation, Quick Actions, full route/tab navigation, and instant workspace switching; mounted in `Layout.tsx`. |
 
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
-| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (3/10) |
+| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (4/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Not Started |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |

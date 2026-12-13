@@ -48,6 +48,7 @@ import { initials } from "../lib/format";
 import { tr } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
 import type { Business } from "../lib/types";
+import { CommandPalette } from "./CommandPalette";
 import { GeminiChatbox } from "./GeminiChatbox";
 import { HelpButton, NotificationsButton } from "./HeaderActions";
 import { LanguageSwitch } from "./LanguageSwitch";
@@ -554,6 +555,12 @@ export function Layout() {
           </div>
         </form>
       </Modal>
+      <CommandPalette
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onToggleSidebar={() => setCollapsed((c) => !c)}
+        onAddBusiness={() => setAddOpen(true)}
+      />
       <GeminiChatbox />
     </div>
   );
