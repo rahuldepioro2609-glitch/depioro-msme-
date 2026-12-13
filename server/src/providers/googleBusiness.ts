@@ -1,6 +1,7 @@
 import type { Business } from "@prisma/client";
 import { config } from "../config.js";
 import { decrypt } from "../lib/crypto.js";
+import { classifyGbpError, type GbpErrorCode } from "../lib/gbpLifecycle.js";
 import { HttpError } from "../lib/http.js";
 
 /**
@@ -39,6 +40,7 @@ async function tokenRequest(params: Record<string, string>) {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: config.google.clientId, client_secret: config.google.clientSecret, ...params }),
+    signal: AbortSignal.timeout(10_000),
   });
   const data = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string; error_description?: string };
   if (!res.ok || !data.access_token) throw new HttpError(502, `Google sign-in failed: ${data.error_description ?? data.error ?? res.status}`);
@@ -65,11 +67,48 @@ async function accessToken(b: Pick<Business, "id" | "gbpRefreshToken">, force = 
 
 export const forgetToken = (businessId: string) => tokens.delete(businessId);
 
+export interface GbpTokenHealthResult {
+  ok: boolean;
+  checkedAt: string;
+  accountCount?: number;
+  errorCode?: GbpErrorCode;
+  reconnectRequired?: boolean;
+  message: string;
+}
+
+export async function verifyGbpTokenHealth(b: Pick<Business, "id" | "gbpRefreshToken">): Promise<GbpTokenHealthResult> {
+  const checkedAt = new Date().toISOString();
+  if (!b.gbpRefreshToken) {
+    return { ok: false, checkedAt, errorCode: "TOKEN_REVOKED", reconnectRequired: true, message: "Google Business Profile is not connected." };
+  }
+  try {
+    await accessToken(b, true);
+    const accounts = await gfetch<{ accounts?: { name: string }[] }>(b, "https://mybusinessaccountmanagement.googleapis.com/v1/accounts?pageSize=20");
+    const accountCount = accounts.accounts?.length ?? 0;
+    return {
+      ok: true,
+      checkedAt,
+      accountCount,
+      message: `Connected and verified (${accountCount} Google Business ${accountCount === 1 ? "account" : "accounts"} accessible).`,
+    };
+  } catch (err) {
+    const classified = classifyGbpError(err);
+    return {
+      ok: false,
+      checkedAt,
+      errorCode: classified.code,
+      reconnectRequired: classified.reconnectRequired,
+      message: classified.message,
+    };
+  }
+}
+
 async function gfetch<T>(b: Pick<Business, "id" | "gbpRefreshToken">, url: string, init: RequestInit = {}): Promise<T> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await fetch(url, {
       ...init,
       headers: { Authorization: `Bearer ${await accessToken(b, attempt > 0)}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+      signal: init.signal ?? AbortSignal.timeout(10_000),
     });
     if (res.status === 401 && attempt === 0) continue; // token expired early: refresh once
     const data = (await res.json().catch(() => ({}))) as T & { error?: { message?: string; status?: string } };

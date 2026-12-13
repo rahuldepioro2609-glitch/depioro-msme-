@@ -101,11 +101,12 @@ export function classifyAuditCategory(action: string): {
     upper.startsWith("AUTH_") ||
     upper === "WORKSPACE_AUDIT_EXPORTED" ||
     upper.startsWith("WORKSPACE_API_KEY_") ||
-    upper.startsWith("WORKSPACE_WEBHOOK_")
+    upper.startsWith("WORKSPACE_WEBHOOK_") ||
+    upper.startsWith("GBP_")
   ) {
     return {
       category: "SECURITY",
-      severity: upper.includes("LOCKED") || upper.includes("REUSE") ? "critical" : upper.includes("REVOKED") || upper.includes("ROTATED") || upper.includes("DELETED") ? "warning" : "info",
+      severity: upper.includes("LOCKED") || upper.includes("REUSE") ? "critical" : upper.includes("REVOKED") || upper.includes("ROTATED") || upper.includes("DELETED") || upper.includes("DISCONNECTED") ? "warning" : "info",
     };
   }
   return { category: "OTHER", severity: "info" };
@@ -217,6 +218,18 @@ export function describeAuditEvent(row: RawAuditRow): FormattedAuditEvent {
     case "WORKSPACE_FEATURE_FLAGS_UPDATED":
       label = "Feature overrides updated";
       summary = `${actorLabel} updated workspace feature flag overrides`;
+      break;
+    case "GBP_CONNECTED":
+      label = "Google Business Profile connected";
+      summary = `${actorLabel} authorized Google Business Profile OAuth access`;
+      break;
+    case "GBP_LOCATION_SELECTED":
+      label = "GBP location linked";
+      summary = `${actorLabel} linked Google Business location "${String(meta?.title ?? meta?.location ?? "listing")}"`;
+      break;
+    case "GBP_DISCONNECTED":
+      label = "Google Business Profile disconnected";
+      summary = `${actorLabel} disconnected Google Business Profile`;
       break;
     default:
       break;

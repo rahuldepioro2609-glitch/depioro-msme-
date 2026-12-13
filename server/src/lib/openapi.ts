@@ -509,6 +509,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Updated entitlements snapshot" }, "403": { description: "Admin access required" } },
         },
       },
+      "/google/status": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get GBP OAuth configuration, connection state, and linked location metadata",
+          responses: { "200": { description: "GBP connection status" } },
+        },
+      },
+      "/google/connect": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Start hardened GBP OAuth 2.0 flow with single-use signed state nonce (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Google OAuth consent URL" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/google/health/check": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Force-refresh stored GBP token and verify live Google account access (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Token health result and reconnect guidance" } },
+        },
+      },
+      "/google/locations": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "List and optionally filter (?q=) Google Business Profile locations accessible by the linked account",
+          responses: { "200": { description: "GBP locations list" } },
+        },
+      },
+      "/google/location": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Link a verified GBP account and location to the active workspace (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Location linked" }, "403": { description: "Location not in account or insufficient role" } },
+        },
+      },
+      "/google/disconnect": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Revoke stored GBP refresh token and clear linked location metadata (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Disconnected" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],
