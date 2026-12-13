@@ -1,13 +1,10 @@
+import { ERROR_CODES } from "@depioro/shared";
 import type { NextFunction, Request, Response } from "express";
-
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
+import { MemoryCacheStore, cacheStore, type CacheStore, type CounterResult } from "./cache.js";
 
 /**
- * Lightweight in-memory fixed-window rate limiter.
- * Returns 429 with Retry-After when a key exceeds maxRequests within windowMs.
+ * Fixed-window rate limiter backed by CacheStore (Redis REST when configured, else in-memory).
+ * Emits standard X-RateLimit-* headers and returns 429 + Retry-After when exceeded.
  */
 export function createRateLimiter(opts: {
   name: string;
@@ -15,37 +12,38 @@ export function createRateLimiter(opts: {
   maxRequests: number;
   keyFn?: (req: Request) => string;
   message?: string;
+  store?: CacheStore;
 }) {
-  const buckets = new Map<string, Bucket>();
+  const store = opts.store ?? (cacheStore.backend === "memory" ? new MemoryCacheStore(`rl:${opts.name}:`) : cacheStore);
+  const keyPrefix = opts.store || cacheStore.backend !== "memory" ? `rl:${opts.name}:` : "";
 
-  // Periodically prune expired buckets so memory stays bounded.
-  const timer = setInterval(() => {
-    const now = Date.now();
-    for (const [k, b] of buckets) {
-      if (b.resetAt <= now) buckets.delete(k);
-    }
-  }, Math.max(opts.windowMs, 60_000));
-  timer.unref();
+  const handleResult = (res: Response, next: NextFunction, result: CounterResult) => {
+    const remaining = Math.max(0, opts.maxRequests - result.count);
+    res.setHeader("X-RateLimit-Limit", String(opts.maxRequests));
+    res.setHeader("X-RateLimit-Remaining", String(remaining));
 
-  return (req: Request, res: Response, next: NextFunction) => {
-    const now = Date.now();
-    const key = opts.keyFn ? opts.keyFn(req) : req.ip || "unknown";
-    const bucket = buckets.get(key);
-
-    if (!bucket || bucket.resetAt <= now) {
-      buckets.set(key, { count: 1, resetAt: now + opts.windowMs });
-      return next();
-    }
-
-    if (bucket.count >= opts.maxRequests) {
-      const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+    if (result.count > opts.maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000));
       res.setHeader("Retry-After", String(retryAfterSec));
       return res.status(429).json({
         error: opts.message ?? "Too many requests. Please slow down and try again shortly.",
+        code: ERROR_CODES.RATE_LIMITED,
       });
     }
+    return next();
+  };
 
-    bucket.count += 1;
-    next();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const key = `${keyPrefix}${opts.keyFn ? opts.keyFn(req) : req.ip || "unknown"}`;
+
+    if (store.incrementSync) {
+      const result = store.incrementSync(key, opts.windowMs);
+      return handleResult(res, next, result);
+    }
+
+    return store
+      .increment(key, opts.windowMs)
+      .then((result) => handleResult(res, next, result))
+      .catch(next);
   };
 }

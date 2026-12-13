@@ -69,6 +69,10 @@ services:
         value: mock
       - key: EMAIL_FROM
         value: noreply@depioro.ai
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
 
 databases:
   - name: depioro-staging-db

@@ -87,6 +87,12 @@ export const config = {
     provider: env("EMAIL_PROVIDER", "mock"),
     from: env("EMAIL_FROM", "support@depioro.ai"),
   },
+  redis: {
+    url: env("REDIS_URL", ""),
+    restUrl: env("UPSTASH_REDIS_REST_URL", "").replace(/\/$/, ""),
+    restToken: env("UPSTASH_REDIS_REST_TOKEN", ""),
+    keyPrefix: env("REDIS_KEY_PREFIX", "depioro:"),
+  },
 };
 
 export function activeAiProvider(): "gemini" | "claude" | "mock" {

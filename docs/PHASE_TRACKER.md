@@ -12,7 +12,7 @@
 | **P003** | Monorepo Workspace & `packages/shared` | Yes | Yes | Yes | Yes | Created `@depioro/shared` (enums, DTOs, error codes, brand tokens, validators), wired into `server`, `web`, `mobile`, `Dockerfile`, and passed 4/4 unit tests + full `typecheck`. |
 | **P004** | Automated Test Harness & GitHub Actions CI | Yes | Yes | Yes | Yes | Fixed `server` test runner (`node --import tsx/esm --test`), added 6 backend unit tests + 4 shared tests (10/10 passing), root `npm test`, and `.github/workflows/ci.yml`. |
 | **P005** | Structured Logging, Correlation IDs & Errors | Yes | Yes | Yes | Yes | Upgraded `logger.ts` with recursive redaction & `AsyncLocalStorage` `requestId`, added `requestIdMiddleware`, standardized `HttpError`/`errorHandler` with `@depioro/shared` `ERROR_CODES`, and passed 13/13 tests. |
-| **P006** | Redis Layer (Distributed Rate Limit & Cache) | No | No | No | No | Replace in-memory `rateLimit.ts` Map with Redis store. |
+| **P006** | Redis Layer (Distributed Rate Limit & Cache) | Yes | Yes | Yes | Yes | Built pluggable `CacheStore` (`MemoryCacheStore` + zero-dependency `UpstashRestCacheStore` with fail-open fallback), upgraded `createRateLimiter` with `X-RateLimit-*` + `ERROR_CODES.RATE_LIMITED`, added `render.yaml` vars, 16/16 tests passing. |
 | **P007** | BullMQ Worker Architecture | No | No | No | No | Migrate in-process `node-cron` jobs to idempotent queues. |
 | **P008** | Object Storage Migration (S3 / Cloudflare R2) | No | No | No | No | Move `StoredImage` binary blobs out of PostgreSQL. |
 | **P009** | OpenAPI 3.1 Spec & `/api/v1` Versioning | No | No | No | No | Zod-to-OpenAPI generation + `/api/v1` alias. |
