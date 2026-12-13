@@ -15,7 +15,7 @@
 | **P006** | Redis Layer (Distributed Rate Limit & Cache) | Yes | Yes | Yes | Yes | Built pluggable `CacheStore` (`MemoryCacheStore` + zero-dependency `UpstashRestCacheStore` with fail-open fallback), upgraded `createRateLimiter` with `X-RateLimit-*` + `ERROR_CODES.RATE_LIMITED`, added `render.yaml` vars, 16/16 tests passing. |
 | **P007** | BullMQ / Idempotent Worker Architecture | Yes | Yes | Yes | Yes | Added distributed `acquireLock`/`releaseLock` to `CacheStore`, built `JobQueue` with retries & dead-letter ring buffer, refactored `server/src/index.ts` with `WORKER_ENABLED` toggle + graceful stop, 20/20 tests passing. |
 | **P008** | Object Storage Migration (S3 / Cloudflare R2) | Yes | Yes | Yes | Yes | Built zero-dependency AWS SigV4 `S3ObjectStorage` (`objectStorage.ts`), wired `images.ts` to offload blobs to S3/R2 with DB quota metadata & legacy fallback, added `render.yaml` vars, 21/21 tests passing. |
-| **P009** | OpenAPI 3.1 Spec & `/api/v1` Versioning | No | No | No | No | Zod-to-OpenAPI generation + `/api/v1` alias. |
+| **P009** | OpenAPI 3.1 Spec & `/api/v1` Versioning | Yes | Yes | Yes | Yes | Added `/api/v1/*` alias + `X-API-Version: 1` header, `GET /api/openapi.json` (OpenAPI 3.1.0), enriched `/api/health` runtime telemetry, and passed 23/23 tests. |
 | **P010** | Staging/Prod Parity, DB Seeding & Probes | No | No | No | No | Seed Render DB + idempotent seed CLI + readiness checks. |
 
 ## Stage Overview (Stages 02–20)

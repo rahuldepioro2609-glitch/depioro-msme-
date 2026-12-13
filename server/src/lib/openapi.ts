@@ -1,0 +1,233 @@
+import { ERROR_CODES, PLAN_CODES, ROLES, TICKET_PRIORITIES, TICKET_STATUSES } from "@depioro/shared";
+
+export function buildOpenApiSpec(serverUrl: string) {
+  const base = serverUrl.replace(/\/$/, "");
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "DEPIORO AI API",
+      version: "1.0.0",
+      description:
+        "AI-Powered Local Business Growth Operating System REST API. Available under both /api/v1 (recommended) and /api (legacy alias).",
+    },
+    servers: [
+      { url: `${base}/api/v1`, description: "Version 1 API (Recommended)" },
+      { url: `${base}/api`, description: "Default API alias" },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          bearerFormat: "JWT",
+        },
+      },
+      schemas: {
+        ErrorEnvelope: {
+          type: "object",
+          required: ["error"],
+          properties: {
+            error: { type: "string" },
+            code: { type: "string", enum: Object.values(ERROR_CODES) },
+            requestId: { type: "string" },
+            details: {},
+          },
+        },
+        HealthResponse: {
+          type: "object",
+          required: ["ok", "name", "db"],
+          properties: {
+            ok: { type: "boolean" },
+            name: { type: "string" },
+            db: { type: "string", enum: ["ok", "error"] },
+            apiVersion: { type: "string" },
+            cacheBackend: { type: "string", enum: ["memory", "redis-rest"] },
+            storageBackend: { type: "string", enum: ["s3", "db"] },
+            workerEnabled: { type: "boolean" },
+            uptimeSeconds: { type: "integer" },
+            timestamp: { type: "string", format: "date-time" },
+          },
+        },
+        Plan: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            code: { type: "string", enum: [...PLAN_CODES] },
+            name: { type: "string" },
+            tagline: { type: "string" },
+            monthlyPrice: { type: "integer", description: "Price in paise" },
+            annualPrice: { type: "integer", description: "Price in paise" },
+            monthlyCredits: { type: "integer" },
+            maxBusinesses: { type: "integer" },
+          },
+        },
+        UserRole: {
+          type: "string",
+          enum: [...ROLES],
+        },
+        SupportTicket: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            ticketNumber: { type: "string" },
+            subject: { type: "string" },
+            category: { type: "string" },
+            priority: { type: "string", enum: [...TICKET_PRIORITIES] },
+            status: { type: "string", enum: [...TICKET_STATUSES] },
+          },
+        },
+      },
+    },
+    paths: {
+      "/health": {
+        get: {
+          tags: ["System"],
+          summary: "Liveness and database readiness probe",
+          responses: {
+            "200": {
+              description: "Healthy",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/HealthResponse" } } },
+            },
+            "503": { description: "Database unavailable" },
+          },
+        },
+      },
+      "/meta": {
+        get: {
+          tags: ["System"],
+          summary: "Indian GST state codes and tax rate slabs",
+          responses: { "200": { description: "GST metadata" } },
+        },
+      },
+      "/openapi.json": {
+        get: {
+          tags: ["System"],
+          summary: "OpenAPI 3.1 specification document",
+          responses: { "200": { description: "OpenAPI JSON" } },
+        },
+      },
+      "/auth/login": {
+        post: {
+          tags: ["Auth"],
+          summary: "Email/password login",
+          responses: { "200": { description: "JWT token and user profile" }, "401": { description: "Invalid credentials" } },
+        },
+      },
+      "/auth/register": {
+        post: {
+          tags: ["Auth"],
+          summary: "Register a new account",
+          responses: { "201": { description: "Account created" }, "409": { description: "Already registered" } },
+        },
+      },
+      "/auth/otp/request": {
+        post: {
+          tags: ["Auth"],
+          summary: "Request phone or email OTP",
+          responses: { "200": { description: "OTP dispatched" }, "429": { description: "Rate limited" } },
+        },
+      },
+      "/auth/otp/verify": {
+        post: {
+          tags: ["Auth"],
+          summary: "Verify OTP and issue session token",
+          responses: { "200": { description: "Authenticated" }, "400": { description: "Invalid OTP" } },
+        },
+      },
+      "/business": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "List owned businesses and active workspace",
+          responses: { "200": { description: "Businesses list" } },
+        },
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a new business workspace",
+          responses: { "201": { description: "Business created" } },
+        },
+      },
+      "/billing/plans": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "List active SaaS subscription plans",
+          responses: { "200": { description: "Plans catalog" } },
+        },
+      },
+      "/billing/subscription": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get active subscription, credits, and payment history",
+          responses: { "200": { description: "Subscription state" } },
+        },
+      },
+      "/ai/audit": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Fetch latest Google Business Profile audit",
+          responses: { "200": { description: "Audit snapshot" } },
+        },
+        post: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run an AI-powered Google Business Profile audit",
+          responses: { "200": { description: "Audit result" }, "402": { description: "Insufficient AI credits" } },
+        },
+      },
+      "/ai/keywords": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "List tracked local keywords and ranks",
+          responses: { "200": { description: "Keywords list" } },
+        },
+      },
+      "/ai/competitors": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get latest nearby competitor comparison",
+          responses: { "200": { description: "Competitor snapshot" } },
+        },
+      },
+      "/support/tickets": {
+        get: {
+          tags: ["Support"],
+          security: [{ bearerAuth: [] }],
+          summary: "List support tickets for current user",
+          responses: { "200": { description: "Tickets list" } },
+        },
+        post: {
+          tags: ["Support"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a new support ticket",
+          responses: { "201": { description: "Ticket created" } },
+        },
+      },
+      "/webhooks/whatsapp": {
+        get: {
+          tags: ["Webhooks"],
+          summary: "Meta WhatsApp webhook verification handshake",
+          responses: { "200": { description: "Challenge echoed" }, "403": { description: "Token mismatch" } },
+        },
+        post: {
+          tags: ["Webhooks"],
+          summary: "Meta WhatsApp webhook event receiver (HMAC-SHA256 verified)",
+          responses: { "200": { description: "Event accepted" }, "401": { description: "Invalid signature" } },
+        },
+      },
+    },
+  };
+}
+
+/** Rewrites /api/v1/... URLs to /api/... while preserving query strings. */
+export function rewriteApiVersionPath(url: string): string {
+  if (url === "/api/v1") return "/api";
+  if (url.startsWith("/api/v1/")) return `/api/${url.slice("/api/v1/".length)}`;
+  if (url.startsWith("/api/v1?")) return `/api${url.slice("/api/v1".length)}`;
+  return url;
+}
