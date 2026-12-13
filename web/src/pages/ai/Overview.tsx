@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { ActivationChecklist } from "../../components/ActivationChecklist";
 import { NextPostCard, SocialCalendar } from "../../components/AgentPosts";
 import { ColumnChart } from "../../components/ColumnChart";
 import { GrowthActionsBar, GrowthActionsModal, useGrowth } from "../../components/GrowthActions";
@@ -71,6 +72,8 @@ export function OverviewTab() {
           </Button>
         </div>
       </div>
+
+      <ActivationChecklist />
 
       <ActivateBanner onActivate={() => go("settings")} />
 

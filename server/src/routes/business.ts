@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { computeBusinessActivation } from "../lib/activation.js";
 import { biz } from "../lib/auth.js";
 import { GSTIN_REGEX, STATES } from "../lib/gst.js";
 import { HttpError } from "../lib/http.js";
@@ -121,6 +122,28 @@ businessRouter.post("/switch", async (req, res) => {
 
 businessRouter.get("/", (req, res) => {
   res.json(publicBusiness(biz(req)));
+});
+
+businessRouter.get("/activation", async (req, res) => {
+  const current = biz(req);
+  const pub = publicBusiness(current);
+  const [customerCount, productCount, socialPostCount, campaignCount] = await Promise.all([
+    prisma.customer.count({ where: { businessId: current.id } }),
+    prisma.product.count({ where: { businessId: current.id } }),
+    prisma.socialPost.count({ where: { businessId: current.id } }),
+    prisma.campaign.count({ where: { businessId: current.id } }),
+  ]);
+  const snapshot = computeBusinessActivation({
+    hasProfileBasics: Boolean(current.name && current.category && current.city && (current.phone || current.address)),
+    hasGoogleConnected: Boolean(pub.gbpConnected || current.googleReviewUrl),
+    customerCount,
+    productCount,
+    socialPostCount,
+    campaignCount,
+    storeEnabled: Boolean(current.storeEnabled),
+    hasStoreSlug: Boolean(current.storeSlug),
+  });
+  res.json(snapshot);
 });
 
 businessRouter.put("/", async (req, res) => {

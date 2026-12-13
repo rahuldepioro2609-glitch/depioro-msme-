@@ -29,12 +29,13 @@
 | **P015** | Data Visualization & Enterprise `DataTable` | Yes | Yes | Yes | Yes | Added `Sparkline` + trend `delta` pills to `StatCard` (`ui.tsx`), created generic `DataTable.tsx` (search, sort, filter pills, pagination, RFC-4180 CSV export, skeleton states), and upgraded `Customers.tsx` live. |
 | **P016** | Error Boundaries, Offline Banner & Skeletons | Yes | Yes | Yes | Yes | Built `ErrorBoundary.tsx` (root + route-scoped auto-reset), `OfflineBanner.tsx` (live offline/reconnect status), and `PageSkeleton` Suspense transitions in `App.tsx` + `Layout.tsx`. |
 | **P017** | Mobile UI Primitives & Resilience Parity | Yes | Yes | Yes | Yes | Added `Skeleton`, `SkeletonCard`, `Alert`, `StatCard` (with trend deltas), and `Tabs` to `mobile/src/ui.tsx`, plus React Native `ErrorBoundary` wrapped around `mobile/App.tsx`; verified with Expo Metro web bundle & `tsc`. |
+| **P018** | Full-Stack Guided Onboarding & Launch Readiness | Yes | Yes | Yes | Yes | Built weighted activation engine (`server/src/lib/activation.ts` + 3 unit tests), live `GET /api/business/activation` endpoint, and interactive `ActivationChecklist.tsx` mounted on Home Overview. |
 
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
-| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (7/10) |
+| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (8/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Not Started |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
