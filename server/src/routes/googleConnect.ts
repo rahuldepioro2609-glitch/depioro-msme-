@@ -27,6 +27,11 @@ import {
   type ImportableGbpField,
 } from "../lib/gbpProfileSync.js";
 import { buildGbpServiceItems, evaluateCatalogReadiness, formatGbpCatalogCsv } from "../lib/gbpCatalog.js";
+import {
+  aggregatePortfolioHealth,
+  buildIndianCitationChecklist,
+  evaluateLocationHealth,
+} from "../lib/gbpMonitor.js";
 import { buildStarterFaqs, draftQaAnswer, summarizeQaHealth } from "../lib/gbpQa.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
@@ -583,4 +588,152 @@ googleRouter.get("/catalog/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-gbp-catalog.csv"');
   res.send(formatGbpCatalogCsv(products, links.store(b)));
+});
+
+// ---------------------------------------------------------------- GBP Multi-Location Health Monitor & Citations
+
+googleRouter.get("/monitor", async (req, res) => {
+  const active = biz(req);
+  const userId = req.userId!;
+
+  const [owned, memberships] = await Promise.all([
+    prisma.business.findMany({
+      where: { ownerId: userId, archivedAt: null },
+      orderBy: { createdAt: "asc" },
+      take: 25,
+    }),
+    prisma.workspaceMember.findMany({
+      where: { userId, business: { archivedAt: null } },
+      include: { business: true },
+      take: 25,
+    }),
+  ]);
+
+  const byId = new Map<string, typeof active>();
+  byId.set(active.id, active);
+  for (const b of owned) byId.set(b.id, b);
+  for (const m of memberships) byId.set(m.business.id, m.business);
+  const businesses = Array.from(byId.values());
+  const businessIds = businesses.map((b) => b.id);
+  const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+  const [
+    recentPostRows,
+    failedPostRows,
+    mediaRows,
+    failedMediaRows,
+    unansweredQaRows,
+    totalReviewRows,
+    unrepliedReviewRows,
+    activeProductRows,
+  ] = await Promise.all([
+    prisma.googlePost.groupBy({
+      by: ["businessId"],
+      where: { businessId: { in: businessIds }, status: "POSTED", postedAt: { gte: since30d } },
+      _count: { _all: true },
+    }),
+    prisma.googlePost.groupBy({
+      by: ["businessId"],
+      where: { businessId: { in: businessIds }, status: "FAILED" },
+      _count: { _all: true },
+    }),
+    prisma.googleMedia.groupBy({
+      by: ["businessId"],
+      where: { businessId: { in: businessIds }, status: "UPLOADED" },
+      _count: { _all: true },
+    }),
+    prisma.googleMedia.groupBy({
+      by: ["businessId"],
+      where: { businessId: { in: businessIds }, status: "FAILED" },
+      _count: { _all: true },
+    }),
+    prisma.googleQuestion.groupBy({
+      by: ["businessId"],
+      where: { businessId: { in: businessIds }, status: { not: "PUBLISHED" } },
+      _count: { _all: true },
+    }),
+    prisma.googleReview.groupBy({
+      by: ["businessId"],
+      where: { businessId: { in: businessIds } },
+      _count: { _all: true },
+    }),
+    prisma.googleReview.groupBy({
+      by: ["businessId"],
+      where: { businessId: { in: businessIds }, replyStatus: { not: "REPLIED" } },
+      _count: { _all: true },
+    }),
+    prisma.product.groupBy({
+      by: ["businessId"],
+      where: { businessId: { in: businessIds }, active: true, showInStore: true },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const toMap = (rows: Array<{ businessId: string; _count: { _all: number } }>) =>
+    new Map(rows.map((r) => [r.businessId, r._count._all]));
+
+  const recentPostsMap = toMap(recentPostRows);
+  const failedPostsMap = toMap(failedPostRows);
+  const mediaMap = toMap(mediaRows);
+  const failedMediaMap = toMap(failedMediaRows);
+  const unansweredQaMap = toMap(unansweredQaRows);
+  const totalReviewsMap = toMap(totalReviewRows);
+  const unrepliedReviewsMap = toMap(unrepliedReviewRows);
+  const activeProductsMap = toMap(activeProductRows);
+
+  const reports = businesses.map((b) => {
+    const hasBusinessHours = Boolean(
+      b.businessHours && typeof b.businessHours === "object" && Object.keys(b.businessHours as Record<string, unknown>).length > 0,
+    );
+    const specialHoursCount = Array.isArray(b.specialHours) ? b.specialHours.length : 0;
+    return evaluateLocationHealth({
+      id: b.id,
+      name: b.name,
+      branchLabel: b.branchLabel,
+      city: b.city,
+      phone: b.phone,
+      address: b.address,
+      category: b.category,
+      websiteUrl: b.websiteUrl,
+      hasRefreshToken: Boolean(b.gbpRefreshToken),
+      gbpLocation: b.gbpLocation,
+      gbpLocationTitle: b.gbpLocationTitle,
+      gbpConnectedAt: b.gbpConnectedAt,
+      hasBusinessHours,
+      specialHoursCount,
+      recentPosts30d: recentPostsMap.get(b.id) ?? 0,
+      failedPosts: failedPostsMap.get(b.id) ?? 0,
+      mediaCount: mediaMap.get(b.id) ?? 0,
+      failedMedia: failedMediaMap.get(b.id) ?? 0,
+      unansweredQuestions: unansweredQaMap.get(b.id) ?? 0,
+      totalReviews: totalReviewsMap.get(b.id) ?? 0,
+      unrepliedReviews: unrepliedReviewsMap.get(b.id) ?? 0,
+      activeProducts: activeProductsMap.get(b.id) ?? 0,
+    });
+  });
+
+  const { portfolio, sortedLocations } = aggregatePortfolioHealth(reports);
+  const activeReport = reports.find((r) => r.businessId === active.id) ?? reports[0];
+  const citations = buildIndianCitationChecklist({
+    name: active.name,
+    phone: active.phone,
+    address: active.address,
+    city: active.city,
+    pincode: active.pincode,
+    category: active.category,
+    websiteUrl: active.websiteUrl,
+    storeUrl: links.store(active),
+    gbpConnected: gbpConnected(active),
+    hasGoogleMapsUrl: Boolean(active.googleMapsUrl),
+    hasWhatsappNumber: Boolean(active.phone?.trim()),
+  });
+
+  res.json({
+    activeBusinessId: active.id,
+    checkedAt: new Date().toISOString(),
+    portfolio,
+    locations: sortedLocations,
+    activeAlerts: activeReport?.alerts ?? [],
+    citations,
+  });
 });

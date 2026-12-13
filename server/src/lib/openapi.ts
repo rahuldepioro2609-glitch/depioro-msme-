@@ -651,6 +651,14 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/google/monitor": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get multi-location GBP health scores, verification/operational alerts, and Indian local citation checklist",
+          responses: { "200": { description: "Portfolio health, location diagnostics, and citation checklist" } },
+        },
+      },
       "/ai/google-posts": {
         get: {
           tags: ["Google Business Profile"],

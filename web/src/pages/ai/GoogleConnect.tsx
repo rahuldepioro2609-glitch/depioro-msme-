@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, ExternalLink, Lock, LogOut, MapPin, Refres
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { GbpCatalogCard } from "../../components/GbpCatalogCard";
+import { GbpMonitorCard } from "../../components/GbpMonitorCard";
 import { GbpOptimizationCard } from "../../components/GbpOptimizationCard";
 import { GbpProfileSyncCard } from "../../components/GbpProfileSyncCard";
 import { GbpQaCard } from "../../components/GbpQaCard";
@@ -223,6 +224,7 @@ export function GoogleConnectCard() {
         <LocationPicker currentLocation={status.location?.name ?? null} onClose={() => setPicking(false)} onSaved={refresh} />
       )}
     </Card>
+    <GbpMonitorCard />
     <GbpProfileSyncCard />
     <GbpOptimizationCard />
     <GbpQaCard />
