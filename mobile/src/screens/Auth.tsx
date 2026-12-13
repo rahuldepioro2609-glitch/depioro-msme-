@@ -35,8 +35,8 @@ export function LoginScreen() {
     setError("");
     setLoading(true);
     try {
-      const r = await post<{ token: string; user: User; business: Business | null; businesses?: Business[] }>("/auth/otp/verify", { phone, code });
-      await login(r.token, r.user, r.business, r.businesses);
+      const r = await post<{ token: string; refreshToken?: string; user: User; business: Business | null; businesses?: Business[] }>("/auth/otp/verify", { phone, code });
+      await login(r.token, r.user, r.business, r.businesses, r.refreshToken);
     } catch (e) {
       setError((e as Error).message);
       setLoading(false);
@@ -47,8 +47,8 @@ export function LoginScreen() {
     setError("");
     setLoading(true);
     try {
-      const r = await post<{ token: string; user: User; business: Business | null; businesses?: Business[] }>("/auth/login", { email: email.trim(), password });
-      await login(r.token, r.user, r.business, r.businesses);
+      const r = await post<{ token: string; refreshToken?: string; user: User; business: Business | null; businesses?: Business[] }>("/auth/login", { email: email.trim(), password });
+      await login(r.token, r.user, r.business, r.businesses, r.refreshToken);
     } catch (e) {
       setError((e as Error).message);
       setLoading(false);

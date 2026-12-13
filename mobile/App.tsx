@@ -10,6 +10,7 @@ import { LoginScreen, OnboardingScreen } from "./src/screens/Auth";
 import { BillScreen, BillsScreen, NewBillScreen } from "./src/screens/Bills";
 import { CustomerScreen, KhataScreen } from "./src/screens/Khata";
 import { AutomationScreen, BillingScreen, CampaignScreen, MoreScreen, OrdersScreen, ProductsScreen, SupportScreen } from "./src/screens/More";
+import { SecurityScreen } from "./src/screens/Security";
 import { C, ToastProvider } from "./src/ui";
 
 // Marketing-first app (khata & billing are optional "business tools" in More)
@@ -35,6 +36,7 @@ const TITLES: Record<Route["name"], string> = {
   bills: "Bills",
   billing: "Billing & Credits",
   support: "Help & Support",
+  security: "Security & Active Devices",
   googleAudit: "Google Score Audit",
   keywords: "SEO Keywords",
   competitors: "Competitor Analysis",
@@ -69,6 +71,8 @@ function renderRoute(r: Route) {
       return <BillingScreen />;
     case "support":
       return <SupportScreen />;
+    case "security":
+      return <SecurityScreen />;
     case "googleAudit":
       return <GoogleAuditScreen />;
     case "keywords":

@@ -1,6 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BackHandler } from "react-native";
-import { api, post, setToken, setUnauthorizedHandler, tokenStore } from "./api";
+import {
+  api,
+  logoutRemote,
+  post,
+  refreshAccessToken,
+  refreshTokenStore,
+  setRefreshToken,
+  setToken,
+  setUnauthorizedHandler,
+  tokenStore,
+} from "./api";
 import type { Business, User } from "./types";
 
 // ---------- Auth ----------
@@ -10,7 +20,7 @@ interface AuthState {
   user: User | null;
   business: Business | null;
   businesses: Business[];
-  login: (token: string, user: User, business: Business | null, businesses?: Business[]) => Promise<void>;
+  login: (token: string, user: User, business: Business | null, businesses?: Business[], refreshToken?: string) => Promise<void>;
   logout: () => Promise<void>;
   setBusiness: (b: Business) => void;
   switchBusiness: (businessId: string) => Promise<void>;
@@ -25,13 +35,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [business, setBusiness] = useState<Business | null>(null);
   const [businesses, setBusinesses] = useState<Business[]>([]);
 
-  const logout = useCallback(async () => {
+  const clearLocalSession = useCallback(async () => {
     setToken(null);
-    await tokenStore.set(null);
+    setRefreshToken(null);
+    await Promise.all([tokenStore.set(null), refreshTokenStore.set(null)]);
     setUser(null);
     setBusiness(null);
     setBusinesses([]);
   }, []);
+
+  const logout = useCallback(async () => {
+    await logoutRemote();
+    await clearLocalSession();
+  }, [clearLocalSession]);
 
   const refreshAuth = useCallback(async () => {
     const me = await api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me");
@@ -41,20 +57,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => void logout());
+    setUnauthorizedHandler(() => void clearLocalSession());
     (async () => {
-      const token = await tokenStore.get();
-      if (token) {
-        setToken(token);
+      const [token, rt] = await Promise.all([tokenStore.get(), refreshTokenStore.get()]);
+      if (rt) setRefreshToken(rt);
+      if (token) setToken(token);
+      if (token || rt) {
         try {
+          if (!token && rt) {
+            await refreshAccessToken();
+          }
           await refreshAuth();
         } catch {
-          setToken(null);
+          await clearLocalSession();
         }
       }
       setReady(true);
     })();
-  }, [logout, refreshAuth]);
+  }, [clearLocalSession, refreshAuth]);
 
   const value = useMemo<AuthState>(
     () => ({
@@ -62,9 +82,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       business,
       businesses,
-      async login(token, u, b, list) {
+      async login(token, u, b, list, refreshToken) {
         setToken(token);
         await tokenStore.set(token);
+        if (refreshToken) {
+          setRefreshToken(refreshToken);
+          await refreshTokenStore.set(refreshToken);
+        }
         setUser(u);
         setBusiness(b);
         setBusinesses(list ?? (b ? [b] : []));
@@ -108,6 +132,7 @@ export type Route =
   | { name: "bills" }
   | { name: "billing" }
   | { name: "support" }
+  | { name: "security" }
   | { name: "googleAudit" }
   | { name: "keywords" }
   | { name: "competitors" }

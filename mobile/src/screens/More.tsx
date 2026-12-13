@@ -43,6 +43,7 @@ export function MoreScreen() {
     { icon: "🗝️", title: "SEO Keywords & Rank", sub: "Track local Google search rankings with AI", onPress: () => nav.push({ name: "keywords" }) },
     { icon: "🏆", title: "Competitor Analysis", sub: "Compare ratings, reviews & photos nearby", onPress: () => nav.push({ name: "competitors" }) },
     { icon: "💳", title: "Billing & AI Credits", sub: `${business?.aiCredits ?? 0} credits available · plans & usage`, onPress: () => nav.push({ name: "billing" }) },
+    { icon: "🛡️", title: "Security & Active Devices", sub: "Manage signed-in devices & security activity", onPress: () => nav.push({ name: "security" }) },
     { icon: "🛟", title: "Help & Support", sub: "Raise a ticket or track existing issues", onPress: () => nav.push({ name: "support" }) },
     { icon: "📣", title: "WhatsApp offer", sub: "Send offers & festival wishes to customers", onPress: () => nav.push({ name: "campaign" }) },
     { icon: "👥", title: "Customers", sub: "Your contacts for offers and review requests", onPress: () => nav.push({ name: "customers" }) },
