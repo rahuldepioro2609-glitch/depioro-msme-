@@ -3,7 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
-import { biz } from "../lib/auth.js";
+import { biz, requireVerifiedEmail } from "../lib/auth.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
 import { adjustCredits, getCreditCosts } from "../services/credits.js";
@@ -73,7 +73,7 @@ billingRouter.get("/overview", async (req, res) => {
   });
 });
 
-billingRouter.post("/subscribe", async (req, res) => {
+billingRouter.post("/subscribe", requireVerifiedEmail, async (req, res) => {
   const b = biz(req);
   const { planCode, billingCycle } = z
     .object({
@@ -217,7 +217,7 @@ billingRouter.post("/verify", async (req, res) => {
   res.json({ ok: true, subscription: result.sub, payment: result.payment });
 });
 
-billingRouter.post("/cancel", async (req, res) => {
+billingRouter.post("/cancel", requireVerifiedEmail, async (req, res) => {
   const b = biz(req);
   const sub = await prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } });
   if (!sub) throw notFound("Subscription");

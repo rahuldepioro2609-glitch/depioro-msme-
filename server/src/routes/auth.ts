@@ -5,6 +5,7 @@ import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { isAdminPhone, requireAuth, signToken } from "../lib/auth.js";
+import { cacheStore } from "../lib/cache.js";
 import {
   clearAuthCookies,
   CSRF_COOKIE_NAME,
@@ -96,6 +97,7 @@ async function buildAuthResponse(userId: string, opts: { includeToken?: boolean;
       phone: user.phone,
       email: user.email,
       emailVerified: user.emailVerified,
+      hasPassword: Boolean(user.passwordHash),
       name: user.name,
       role: user.role,
       isAdmin,
@@ -245,6 +247,11 @@ authRouter.post("/resend-verification", requireAuth, async (req, res) => {
     res.json({ ok: true, alreadyVerified: true });
     return;
   }
+  const cooldownKey = `email_verify_cooldown:${user.id}`;
+  if (await cacheStore.get(cooldownKey)) {
+    throw new HttpError(429, "Please wait 60 seconds before requesting another verification email.");
+  }
+  await cacheStore.set(cooldownKey, "1", 60_000);
   const rawToken = randomBytes(24).toString("hex");
   await prisma.authToken.create({
     data: {
@@ -441,8 +448,9 @@ authRouter.put("/profile", requireAuth, async (req, res) => {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId } });
   const data: { name?: string; email?: string; emailVerified?: boolean; passwordHash?: string } = {};
 
+  const emailChanged = Boolean(body.email && body.email !== user.email);
   if (body.name !== undefined) data.name = body.name;
-  if (body.email && body.email !== user.email) {
+  if (emailChanged && body.email) {
     const taken = await prisma.user.findUnique({ where: { email: body.email } });
     if (taken) throw new HttpError(409, "This email is already in use");
     data.email = body.email;
@@ -456,5 +464,44 @@ authRouter.put("/profile", requireAuth, async (req, res) => {
   }
 
   await prisma.user.update({ where: { id: user.id }, data });
-  res.json(await buildAuthResponse(user.id, { includeToken: false }));
+
+  let devVerifyToken: string | undefined;
+  if (emailChanged && body.email) {
+    const rawToken = randomBytes(24).toString("hex");
+    await prisma.authToken.create({
+      data: {
+        userId: user.id,
+        type: "EMAIL_VERIFY",
+        tokenHash: hashToken(rawToken),
+        expiresAt: new Date(Date.now() + VERIFY_TTL_MS),
+      },
+    });
+    const verifyTpl = verifyEmailTemplate({
+      name: body.name ?? user.name,
+      verifyUrl: `${config.webUrl}/login?verifyToken=${encodeURIComponent(rawToken)}`,
+    });
+    void email.send({ to: body.email, ...verifyTpl, tags: [{ name: "category", value: "email_verify" }] });
+    if (!config.isProd) devVerifyToken = rawToken;
+  }
+
+  let revokedOtherSessions = 0;
+  if (body.newPassword) {
+    revokedOtherSessions = await revokeAllUserSessions(user.id, {
+      exceptSessionId: req.sessionId,
+      ip: sessionMeta(req).ip,
+      reason: "password_change",
+    });
+    const targetEmail = body.email ?? user.email;
+    if (targetEmail) {
+      const changedTpl = passwordChangedTemplate({
+        name: body.name ?? user.name,
+        ip: sessionMeta(req).ip,
+        settingsUrl: `${config.webUrl}/settings`,
+      });
+      void email.send({ to: targetEmail, ...changedTpl, tags: [{ name: "category", value: "password_changed" }] });
+    }
+  }
+
+  const payload = await buildAuthResponse(user.id, { includeToken: false });
+  res.json({ ...payload, revokedOtherSessions, ...(devVerifyToken ? { devVerifyToken } : {}) });
 });

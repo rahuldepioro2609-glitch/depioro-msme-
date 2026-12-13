@@ -35,6 +35,7 @@ export interface User {
   phone: string | null;
   email?: string | null;
   emailVerified?: boolean;
+  hasPassword?: boolean;
   name: string | null;
   role?: "OWNER" | "ADMIN" | "SUPER_ADMIN";
   isAdmin?: boolean;

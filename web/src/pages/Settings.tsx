@@ -2,6 +2,7 @@ import { tr } from "../lib/i18n";
 import { useMutation } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
+import { AccountSecurityCard } from "../components/AccountSecurityCard";
 import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
 import { Button, Card, Field, Input, PageHeader, Select, Textarea, errorText, useToast } from "../components/ui";
 import { put } from "../lib/api";
@@ -123,6 +124,7 @@ export function SettingsPage() {
           </div>
         </Card>
       </form>
+      <AccountSecurityCard />
       <ActiveSessionsCard />
     </>
   );

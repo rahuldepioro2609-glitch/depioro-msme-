@@ -1,10 +1,10 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import type { Business } from "@prisma/client";
+import { ERROR_CODES } from "@depioro/shared";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { HttpError } from "./http.js";
-
 import { ACCESS_TOKEN_TTL_SECONDS, isSessionActive } from "./sessions.js";
 
 declare global {
@@ -15,6 +15,7 @@ declare global {
       sessionId?: string;
       userPhone?: string;
       userEmail?: string;
+      userEmailVerified?: boolean;
       userRole?: "OWNER" | "ADMIN" | "SUPER_ADMIN";
       business?: Business;
       businesses?: Business[];
@@ -58,6 +59,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   req.sessionId = sid;
   req.userPhone = user.phone ?? undefined;
   req.userEmail = user.email ?? undefined;
+  req.userEmailVerified = user.emailVerified;
   req.userRole = user.role;
   req.businesses = user.businesses;
   req.business =
@@ -68,6 +70,17 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 }
 
 export const isAdminPhone = (phone?: string | null) => Boolean(phone && config.adminPhones.has(phone));
+
+/**
+ * Use after requireAuth on sensitive actions (billing upgrades, cancellations, etc.).
+ * Enforces verified email when an account has an email address, while allowing phone-only MSME accounts.
+ */
+export function requireVerifiedEmail(req: Request, _res: Response, next: NextFunction) {
+  if (req.userEmail && !req.userEmailVerified) {
+    throw new HttpError(403, "Please verify your email address before performing this action.", ERROR_CODES.FORBIDDEN);
+  }
+  next();
+}
 
 /** Use after requireAuth. Allows SUPER_ADMIN / ADMIN roles or numbers in ADMIN_PHONES. */
 export function requireAdmin(req: Request, _res: Response, next: NextFunction) {

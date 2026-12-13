@@ -3,7 +3,7 @@ import test from "node:test";
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { config } from "../config.js";
-import { requireAdmin, requireBusiness, signToken } from "./auth.js";
+import { requireAdmin, requireBusiness, requireVerifiedEmail, signToken } from "./auth.js";
 import { HttpError } from "./http.js";
 import { createRateLimiter } from "./rateLimit.js";
 
@@ -78,4 +78,25 @@ test("auth guards enforce admin role, business context, and JWT signing", () => 
     () => requireBusiness({} as Request, {} as Response, () => {}),
     (err: unknown) => err instanceof HttpError && err.status === 409,
   );
+});
+
+test("requireVerifiedEmail blocks unverified email accounts while allowing verified and phone-only users", () => {
+  assert.throws(
+    () =>
+      requireVerifiedEmail(
+        { userEmail: "owner@example.com", userEmailVerified: false } as Request,
+        {} as Response,
+        () => {},
+      ),
+    (err: unknown) => err instanceof HttpError && err.status === 403,
+  );
+
+  let passed = 0;
+  requireVerifiedEmail({ userEmail: "owner@example.com", userEmailVerified: true } as Request, {} as Response, () => {
+    passed += 1;
+  });
+  requireVerifiedEmail({ userEmail: undefined, userEmailVerified: false } as Request, {} as Response, () => {
+    passed += 1;
+  });
+  assert.equal(passed, 2);
 });
