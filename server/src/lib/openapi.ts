@@ -858,6 +858,14 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Markdown audit download" } },
         },
       },
+      "/ai/local-seo/schema": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate Schema.org LocalBusiness, OfferCatalog, and FAQPage JSON-LD markup, meta tags, and a 10-point structured-data readiness audit",
+          responses: { "200": { description: "JSON-LD schema bundle and readiness audit" } },
+        },
+      },
       "/ai/competitors": {
         get: {
           tags: ["Local SEO & AI"],

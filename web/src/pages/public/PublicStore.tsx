@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, ExternalLink, Globe, MessageCircle, Minus, Package, Phone, Plus, Search, ShoppingCart, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Button, Field, Input, Spinner, Textarea, cx, errorText } from "../../components/ui";
 import { api, post } from "../../lib/api";
@@ -36,11 +36,57 @@ interface StoreData {
     openStatus?: { isOpen: boolean; label: string; todayHours: string } | null;
   };
   products: StoreProduct[];
+  seo?: {
+    meta: {
+      title: string;
+      description: string;
+      canonicalUrl: string;
+      ogTitle: string;
+      ogDescription: string;
+      ogImage: string | null;
+    };
+    jsonLd: Record<string, unknown>;
+  };
 }
 
 export function PublicStorePage() {
   const { slug } = useParams();
   const { data, isLoading, error } = useQuery({ queryKey: ["public-store", slug], queryFn: () => api<StoreData>(`/public/store/${slug}`), retry: false });
+
+  useEffect(() => {
+    if (!data?.seo) return;
+    const prevTitle = document.title;
+    document.title = data.seo.meta.title;
+
+    const setMeta = (attr: "name" | "property", key: string, content: string) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement("meta");
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+    setMeta("name", "description", data.seo.meta.description);
+    setMeta("property", "og:title", data.seo.meta.ogTitle);
+    setMeta("property", "og:description", data.seo.meta.ogDescription);
+    if (data.seo.meta.ogImage) setMeta("property", "og:image", data.seo.meta.ogImage);
+
+    const scriptId = "depioro-store-jsonld";
+    let script = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (!script) {
+      script = document.createElement("script");
+      script.id = scriptId;
+      script.type = "application/ld+json";
+      document.head.appendChild(script);
+    }
+    script.textContent = JSON.stringify(data.seo.jsonLd);
+
+    return () => {
+      document.title = prevTitle;
+      document.getElementById(scriptId)?.remove();
+    };
+  }, [data?.seo]);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");

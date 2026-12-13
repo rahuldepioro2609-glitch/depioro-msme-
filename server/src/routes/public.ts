@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
+import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { getOpenStatus } from "../lib/businessProfile.js";
+import { buildLocalSeoSchemaBundle } from "../lib/localSchema.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { evaluateInviteEligibility, hashInviteToken, maskInviteEmail } from "../lib/invites.js";
 import { normalizePhone } from "../lib/phone.js";
@@ -37,17 +39,74 @@ const publicBusiness = {
 } as const;
 
 publicRouter.get("/store/:slug", async (req, res) => {
-  const b = await prisma.business.findUnique({ where: { storeSlug: param(req, "slug") }, select: { ...publicBusiness, storeEnabled: true, archivedAt: true } });
+  const b = await prisma.business.findUnique({
+    where: { storeSlug: param(req, "slug") },
+    select: {
+      ...publicBusiness,
+      googleLat: true,
+      googleLng: true,
+      googleMapsUrl: true,
+      googleCategory: true,
+      storeEnabled: true,
+      archivedAt: true,
+    },
+  });
   if (!b || !b.storeEnabled || b.archivedAt) throw notFound("Store");
   // count a store view for the performance chart (fire and forget)
   const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   prisma.storeStat
     .upsert({ where: { businessId_date: { businessId: b.id, date: day } }, update: { views: { increment: 1 } }, create: { businessId: b.id, date: day, views: 1 } })
     .catch(() => {});
-  const products = await prisma.product.findMany({
-    where: { businessId: b.id, active: true, showInStore: true },
-    select: { id: true, name: true, description: true, category: true, unit: true, price: true, mrp: true, gstRate: true, imageUrl: true, stock: true },
-    orderBy: [{ category: "asc" }, { name: "asc" }],
+  const [products, faqs, reviewAgg] = await Promise.all([
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true, showInStore: true },
+      select: { id: true, name: true, description: true, category: true, unit: true, price: true, mrp: true, gstRate: true, imageUrl: true, stock: true },
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+    }),
+    prisma.googleQuestion.findMany({
+      where: { businessId: b.id, status: "PUBLISHED", answer: { not: null } },
+      select: { question: true, answer: true },
+      take: 8,
+      orderBy: { answeredAt: "desc" },
+    }),
+    prisma.googleReview.aggregate({ where: { businessId: b.id }, _count: { _all: true }, _avg: { rating: true } }),
+  ]);
+  const pricedProducts = products.map((p) => ({
+    ...p,
+    price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+    inStock: p.stock == null || p.stock > 0,
+    stock: undefined,
+  }));
+  const schemaBundle = buildLocalSeoSchemaBundle({
+    name: b.name,
+    category: b.googleCategory ?? b.category,
+    phone: b.phone,
+    address: b.address,
+    city: b.city,
+    pincode: b.pincode,
+    description: b.description,
+    storeTagline: b.storeTagline,
+    storeUrl: `${config.webUrl}/s/${b.storeSlug}`,
+    websiteUrl: b.websiteUrl,
+    logoUrl: b.logoUrl,
+    coverUrl: b.coverUrl,
+    lat: b.googleLat,
+    lng: b.googleLng,
+    googleMapsUrl: b.googleMapsUrl,
+    businessHours: b.businessHours,
+    socialLinks: (b.socialLinks as { instagram?: string | null; facebook?: string | null; youtube?: string | null } | null) ?? null,
+    rating: reviewAgg._avg.rating,
+    reviewCount: reviewAgg._count._all,
+    products: pricedProducts.slice(0, 12).map((p) => ({
+      name: p.name,
+      description: p.description,
+      pricePaise: p.price,
+      inStock: p.inStock,
+      imageUrl: p.imageUrl,
+    })),
+    faqs: faqs
+      .filter((f): f is { question: string; answer: string } => Boolean(f.answer))
+      .map((f) => ({ question: f.question, answer: f.answer })),
   });
   res.json({
     business: {
@@ -55,12 +114,11 @@ publicRouter.get("/store/:slug", async (req, res) => {
       openStatus: getOpenStatus(b.businessHours, new Date(), b.timezone),
     },
     // the store shows final prices including GST
-    products: products.map((p) => ({
-      ...p,
-      price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
-      inStock: p.stock == null || p.stock > 0,
-      stock: undefined,
-    })),
+    products: pricedProducts,
+    seo: {
+      meta: schemaBundle.meta,
+      jsonLd: schemaBundle.jsonLd,
+    },
   });
 });
 

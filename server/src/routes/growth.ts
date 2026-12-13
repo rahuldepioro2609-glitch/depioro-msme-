@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
 import {
@@ -23,6 +24,7 @@ import {
   discoverLocalKeywordIdeas,
   formatKeywordClustersCsv,
 } from "../lib/keywordClusters.js";
+import { buildLocalSeoSchemaBundle } from "../lib/localSchema.js";
 import { evaluateLocalSeoAudit, formatLocalSeoAuditMarkdown } from "../lib/localSeoAudit.js";
 import {
   classifyRankMovement,
@@ -686,6 +688,68 @@ growthRouter.get("/local-seo-audit/export", async (req, res) => {
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${slug}-40pt-local-seo-audit.md"`);
   res.send(formatLocalSeoAuditMarkdown(report, b.name));
+});
+
+growthRouter.get("/local-seo/schema", async (req, res) => {
+  const b = biz(req);
+  const [products, faqs, reviewAgg, keywords] = await Promise.all([
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true, showInStore: true },
+      select: { name: true, description: true, price: true, gstRate: true, stock: true, imageUrl: true },
+      take: 12,
+      orderBy: { name: "asc" },
+    }),
+    prisma.googleQuestion.findMany({
+      where: { businessId: b.id, status: "PUBLISHED", answer: { not: null } },
+      select: { question: true, answer: true },
+      take: 10,
+      orderBy: { answeredAt: "desc" },
+    }),
+    prisma.googleReview.aggregate({ where: { businessId: b.id }, _count: { _all: true }, _avg: { rating: true } }),
+    prisma.keywordRank.findMany({
+      where: { businessId: b.id },
+      select: { keyword: true },
+      take: 8,
+      orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+    }),
+  ]);
+
+  const storeUrl = `${config.webUrl}/s/${b.storeSlug}`;
+  const bundle = buildLocalSeoSchemaBundle({
+    name: b.name,
+    category: b.googleCategory ?? b.category,
+    phone: b.phone,
+    email: b.email,
+    address: b.address,
+    city: b.city,
+    pincode: b.pincode,
+    description: b.description,
+    storeTagline: b.storeTagline,
+    storeUrl,
+    websiteUrl: b.websiteUrl,
+    logoUrl: b.logoUrl,
+    coverUrl: b.coverUrl,
+    lat: b.googleLat,
+    lng: b.googleLng,
+    googleMapsUrl: b.googleMapsUrl,
+    businessHours: b.businessHours,
+    socialLinks: (b.socialLinks as { instagram?: string | null; facebook?: string | null; youtube?: string | null } | null) ?? null,
+    rating: reviewAgg._avg.rating,
+    reviewCount: reviewAgg._count._all,
+    keywords: keywords.map((k) => k.keyword),
+    products: products.map((p) => ({
+      name: p.name,
+      description: p.description,
+      pricePaise: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+      inStock: p.stock == null || p.stock > 0,
+      imageUrl: p.imageUrl,
+    })),
+    faqs: faqs
+      .filter((f): f is { question: string; answer: string } => Boolean(f.answer))
+      .map((f) => ({ question: f.question, answer: f.answer })),
+  });
+
+  res.json({ storeUrl, storeEnabled: b.storeEnabled, bundle });
 });
 
 // ---------------------------------------------------------------- daily WhatsApp report

@@ -87,6 +87,7 @@
 | **P053** | Local Keyword Discovery & Search-Intent Clustering | Yes | Yes | Yes | Yes | Built `keywordClusters.ts` + 4 unit tests (4-intent classifier: Transactional/Commercial/Navigational/Informational, business/locality/product-grounded Indian keyword discovery engine, per-cluster Top-3/avgRank/opportunityGap rollup, formula-safe CSV export); added `GET /ai/keywords/clusters`, `POST /ai/keywords/bulk-add` (`workspace.marketing.manage`, 20-keyword cap), and `GET /ai/keywords/export` + OpenAPI 3.1; built `KeywordClustersCard.tsx` mounted in `Keywords.tsx`; 138/138 tests + full builds passing. |
 | **P054** | Automated Rank Tracking Schedules, History Snapshots & Rank-Drop Alerts | Yes | Yes | Yes | Yes | Added `KeywordRankHistory` Prisma model (`prisma generate` verified); built `rankAlerts.ts` + 4 unit tests (rank-delta calculator, Top-3 exit/entry & drop-threshold alert classifier, IST Daily/Weekly schedule evaluator, history trend summarizer) and `rankTracker.ts` service (atomic snapshot persistence + batched in-app `Notification` alerts); wired `RANK_TRACKING` into `automation.ts` scheduler, upgraded `POST /ai/keywords/check`, added `GET/PUT /ai/keywords/schedule` (`workspace.marketing.manage`) & `GET /ai/keywords/history` + OpenAPI 3.1; built `RankScheduleCard.tsx` mounted in `Keywords.tsx`; 142/142 tests + full builds passing. |
 | **P055** | Competitor Intelligence Radar & Share-of-Voice Benchmarking | Yes | Yes | Yes | Yes | Built `competitorRadar.ts` + 4 unit tests (0–100 composite Authority Score across ratings/reviews/photos/SoV, HIGH/MEDIUM/LOW threat classifier, Top-3 Share-of-Voice leaderboard aggregated across `KeywordRank` & `GeoGridScan`, quantified market-gap playbook, formula-safe RFC-4180 CSV export); added `GET /ai/competitors/radar` & `GET /ai/competitors/export` + OpenAPI 3.1; built `CompetitorRadarCard.tsx` mounted in `Competitors.tsx`; 146/146 tests + full builds passing. |
+| **P056** | Local Schema Markup (JSON-LD) Generator & Storefront On-Page SEO | Yes | Yes | Yes | Yes | Built `localSchema.ts` + 4 unit tests (Schema.org `LocalBusiness` subtype detector across 14 Indian MSME verticals, `@graph` builder for `LocalBusiness` + `OfferCatalog` + `FAQPage`, XSS-safe `<script>` serializer, length-bounded SEO title/meta generator, 10-point structured-data readiness auditor); added `GET /ai/local-seo/schema` + OpenAPI 3.1; attached live `seo.meta` & `seo.jsonLd` to `GET /public/store/:slug` and injected dynamic meta tags + JSON-LD into `PublicStore.tsx`; built `LocalSchemaCard.tsx` (SERP preview, checklist, copy/download JSON-LD) mounted in `GoogleScore.tsx`; 150/150 tests + full builds passing. |
 
 ## Stage Overview (Stages 02–20)
 
@@ -96,7 +97,7 @@
 | Stage 03 | P021–P030 | Authentication & Identity | Complete (10/10) |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Complete (10/10) |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Complete (10/10) |
-| Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | In Progress (5/10) |
+| Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | In Progress (6/10) |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Not Started |
 | Stage 08 | P071–P080 | AI Content Studio | Not Started |
 | Stage 09 | P081–P090 | Social Media Publishing | Not Started |
