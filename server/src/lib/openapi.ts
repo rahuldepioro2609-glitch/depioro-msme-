@@ -573,6 +573,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Imported fields and updated business" } },
         },
       },
+      "/google/optimization": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get GBP category recommendations, weekly business hours, holiday/special hours, and upcoming Indian holiday presets",
+          responses: { "200": { description: "GBP optimization payload" } },
+        },
+      },
+      "/google/hours": {
+        put: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save regular weekly hours and holiday/special hours, and optionally push them to Google Business Profile (requires workspace.edit)",
+          responses: { "200": { description: "Hours saved and sync status returned" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],

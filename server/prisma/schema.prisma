@@ -230,6 +230,7 @@ model Business {
   branchLabel       String?
   timezone          String    @default("Asia/Kolkata")
   businessHours     Json?
+  specialHours      Json?
   socialLinks       Json?
   aiCredits         Int       @default(50)
   // Depioro AI marketing

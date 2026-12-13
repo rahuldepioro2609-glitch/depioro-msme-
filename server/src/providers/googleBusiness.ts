@@ -2,6 +2,7 @@ import type { Business } from "@prisma/client";
 import { config } from "../config.js";
 import { decrypt } from "../lib/crypto.js";
 import { classifyGbpError, type GbpErrorCode } from "../lib/gbpLifecycle.js";
+import type { GbpRegularPeriod, GbpSpecialPeriod } from "../lib/gbpHoursAndCategories.js";
 import type { GbpLocationProfile } from "../lib/gbpProfileSync.js";
 import { HttpError } from "../lib/http.js";
 
@@ -212,6 +213,35 @@ export async function getLocationProfile(
     mapsUri: data.metadata?.mapsUri ?? null,
     newReviewUri: data.metadata?.newReviewUri ?? null,
   };
+}
+
+export async function updateLocationHours(
+  b: Business,
+  regularHours: { periods: GbpRegularPeriod[] },
+  specialHours?: { specialHourPeriods: GbpSpecialPeriod[] },
+): Promise<GbpResult> {
+  if (!gbpConnected(b)) {
+    console.log(
+      `[google:mock] hours update for ${b.name}: ${regularHours.periods.length} regular periods, ${specialHours?.specialHourPeriods.length ?? 0} special periods`,
+    );
+    return { ok: true, provider: "mock" };
+  }
+  const fields = ["regularHours"];
+  const body: Record<string, unknown> = { regularHours };
+  if (specialHours) {
+    fields.push("specialHours");
+    body.specialHours = specialHours;
+  }
+  const q = new URLSearchParams({ updateMask: fields.join(",") });
+  try {
+    await gfetch(b, `https://mybusinessbusinessinformation.googleapis.com/v1/${b.gbpLocation}?${q}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+    return { ok: true, provider: "google" };
+  } catch (e) {
+    return { ok: false, provider: "google", error: (e as Error).message };
+  }
 }
 
 // ---------------------------------------------------------------- reviews

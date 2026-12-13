@@ -235,6 +235,10 @@ export function describeAuditEvent(row: RawAuditRow): FormattedAuditEvent {
       label = "GBP profile imported";
       summary = `${actorLabel} synced business profile fields from Google Business Profile`;
       break;
+    case "GBP_HOURS_SYNCED":
+      label = "GBP hours updated";
+      summary = `${actorLabel} updated business & holiday hours (${String(meta?.holidayCount ?? 0)} special date${Number(meta?.holidayCount ?? 0) === 1 ? "" : "s"}${meta?.syncedToGoogle ? ", synced to Google" : ""})`;
+      break;
     default:
       break;
   }

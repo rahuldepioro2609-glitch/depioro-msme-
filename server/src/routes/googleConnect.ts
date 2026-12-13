@@ -3,7 +3,15 @@ import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import { normalizeBusinessHours } from "../lib/businessProfile.js";
 import { decrypt, encrypt } from "../lib/crypto.js";
+import {
+  getUpcomingIndianHolidays,
+  normalizeHolidayHours,
+  recommendGbpCategories,
+  toGbpRegularHours,
+  toGbpSpecialHours,
+} from "../lib/gbpHoursAndCategories.js";
 import {
   computeGbpConnectionState,
   consumeGbpStateNonce,
@@ -31,6 +39,7 @@ import {
   listLocations,
   redirectUri,
   revoke,
+  updateLocationHours,
   verifyGbpTokenHealth,
 } from "../providers/googleBusiness.js";
 
@@ -302,4 +311,69 @@ googleRouter.post("/profile-sync/import", requireWorkspacePermission("workspace.
     },
   });
   res.json({ ok: true, importedFields: Object.keys(patch), business: publicBusiness(updated) });
+});
+
+googleRouter.get("/optimization", (req, res) => {
+  const b = biz(req);
+  res.json({
+    connected: gbpConnected(b),
+    categorySuggestions: recommendGbpCategories(b.category, b.name, b.description),
+    businessHours: normalizeBusinessHours(b.businessHours),
+    specialHours: normalizeHolidayHours(b.specialHours),
+    upcomingIndianHolidays: getUpcomingIndianHolidays(),
+  });
+});
+
+googleRouter.put("/hours", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      businessHours: z.record(z.unknown()).optional(),
+      specialHours: z.array(z.unknown()).max(30).optional(),
+      syncToGoogle: z.boolean().optional().default(true),
+    })
+    .parse(req.body ?? {});
+
+  const nextBusinessHours = normalizeBusinessHours(body.businessHours ?? b.businessHours);
+  const nextSpecialHours = normalizeHolidayHours(body.specialHours ?? b.specialHours);
+
+  const updated = await prisma.business.update({
+    where: { id: b.id },
+    data: {
+      businessHours: nextBusinessHours as unknown as object,
+      specialHours: nextSpecialHours as unknown as object[],
+    },
+  });
+
+  const googleSync = body.syncToGoogle
+    ? await updateLocationHours(
+        updated,
+        toGbpRegularHours(nextBusinessHours),
+        toGbpSpecialHours(nextSpecialHours),
+      )
+    : null;
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "GBP_HOURS_SYNCED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        holidayCount: nextSpecialHours.length,
+        syncedToGoogle: Boolean(googleSync?.ok && googleSync.provider === "google"),
+        provider: googleSync?.provider ?? "local",
+      },
+      ip: req.ip,
+    },
+  });
+
+  res.json({
+    ok: true,
+    businessHours: nextBusinessHours,
+    specialHours: nextSpecialHours,
+    googleSync,
+    business: publicBusiness(updated),
+  });
 });
