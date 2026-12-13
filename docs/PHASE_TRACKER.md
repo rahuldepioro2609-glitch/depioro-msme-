@@ -16,7 +16,7 @@
 | **P007** | BullMQ / Idempotent Worker Architecture | Yes | Yes | Yes | Yes | Added distributed `acquireLock`/`releaseLock` to `CacheStore`, built `JobQueue` with retries & dead-letter ring buffer, refactored `server/src/index.ts` with `WORKER_ENABLED` toggle + graceful stop, 20/20 tests passing. |
 | **P008** | Object Storage Migration (S3 / Cloudflare R2) | Yes | Yes | Yes | Yes | Built zero-dependency AWS SigV4 `S3ObjectStorage` (`objectStorage.ts`), wired `images.ts` to offload blobs to S3/R2 with DB quota metadata & legacy fallback, added `render.yaml` vars, 21/21 tests passing. |
 | **P009** | OpenAPI 3.1 Spec & `/api/v1` Versioning | Yes | Yes | Yes | Yes | Added `/api/v1/*` alias + `X-API-Version: 1` header, `GET /api/openapi.json` (OpenAPI 3.1.0), enriched `/api/health` runtime telemetry, and passed 23/23 tests. |
-| **P010** | Staging/Prod Parity, DB Seeding & Probes | No | No | No | No | Seed Render DB + idempotent seed CLI + readiness checks. |
+| **P010** | Staging/Prod Parity, DB Seeding & Probes | Yes | Yes | Yes | Yes | Created idempotent `server/prisma/seed-prod.ts` (`db:seed:prod`), added `GET /api/ready` readiness probe (DB, plan count, AI, cache, storage, jobQueue stats), updated OpenAPI spec, 23/23 tests passing. **Stage 01 Complete.** |
 
 ## Stage Overview (Stages 02–20)
 
