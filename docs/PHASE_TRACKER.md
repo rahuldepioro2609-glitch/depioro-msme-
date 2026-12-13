@@ -70,6 +70,7 @@
 | **P041** | Hardened GBP OAuth Lifecycle, Token Health & Multi-Location Selection | Yes | Yes | Yes | Yes | Built `gbpLifecycle.ts` + 4 unit tests (signed single-use `cacheStore` OAuth state nonces, `invalid_grant`/quota/403 error classifier, canonical connection state, multi-location filter), added 10s timeouts + `verifyGbpTokenHealth` in `googleBusiness.ts`, hardened `/google/*` routes with `workspace.marketing.manage` RBAC, archived-workspace guard, `POST /google/health/check`, `?q=` filter, `GBP_*` audit trail & OpenAPI 3.1, and upgraded `GoogleConnect.tsx` with Verify Token, Reconnect CTA, RBAC banner & searchable `LocationPicker`; 90/90 tests + full builds passing. |
 | **P042** | Live GBP Profile Sync, Completeness Audit & Profile Drift Detection | Yes | Yes | Yes | Yes | Added `getLocationProfile` in `googleBusiness.ts`, built `gbpProfileSync.ts` + 4 unit tests (7-pillar 0–100 completeness scorer, normalized NAP & SEO drift comparator, whitelisted local import patch builder), added `GET /google/profile-sync` (live GBP + local preview fallback) & `POST /google/profile-sync/import` (`workspace.edit` + `GBP_PROFILE_IMPORTED` audit log) + OpenAPI 3.1, and built `GbpProfileSyncCard.tsx` mounted in `GoogleConnect.tsx`; 94/94 tests + full builds passing. |
 | **P043** | GBP Category Optimizer, Business Hours Sync & Holiday Hours Manager | Yes | Yes | Yes | Yes | Added `Business.specialHours` in Prisma (`prisma generate` verified), built `gbpHoursAndCategories.ts` + 4 unit tests (regular/special GBP period mappers, validated holiday normalizer, 7-vertical Indian MSME category recommender, upcoming Indian holiday presets), added `updateLocationHours` in `googleBusiness.ts`, added `GET /google/optimization` & `PUT /google/hours` (`workspace.edit`, `GBP_HOURS_SYNCED` audit log) + OpenAPI 3.1, and built `GbpOptimizationCard.tsx` mounted in `GoogleConnect.tsx`; 98/98 tests + full builds passing. |
+| **P044** | GBP Posts Composer Upgrade (Offers, Events, CTAs & Retry Queue) | Yes | Yes | Yes | Yes | Extended Prisma `GooglePost` with `topicType`, `ctaType`, `ctaUrl`, `offerTitle`, `couponCode`, `eventTitle`, `eventStartDate`, `eventEndDate`, `retryCount`, `maxRetries`, `nextRetryAt`, `lastAttemptAt` (`prisma generate` verified); built `gbpPosts.ts` + 4 unit tests (strict field validation, GBP v4 `localPosts` payload builder for STANDARD/OFFER/EVENT + CTAs, 15m/60m/240m exponential retry scheduler); upgraded `googleBusiness.createPost`, `publishDueGoogle` worker, `/ai/google-posts*` + `POST /ai/google-posts/:id/retry` (`workspace.marketing.manage` RBAC) + OpenAPI 3.1; upgraded `GoogleProfile.tsx` composer & failed-post retry UI; 102/102 tests + full builds passing. |
 
 ## Stage Overview (Stages 02–20)
 
@@ -78,7 +79,7 @@
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Complete (10/10) |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Complete (10/10) |
-| Stage 05 | P041–P050 | Google Business Profile Ecosystem | In Progress (3/10) |
+| Stage 05 | P041–P050 | Google Business Profile Ecosystem | In Progress (4/10) |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Not Started |
 | Stage 08 | P071–P080 | AI Content Studio | Not Started |

@@ -2,9 +2,11 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import { validateGbpPostFields } from "../lib/gbpPosts.js";
 import { reviewLinkOf } from "../lib/reviewLink.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import { requireWorkspacePermission } from "../lib/rbac.js";
 import { dateInput } from "../lib/validate.js";
 import { dailyInsights, gbpConnected, googleBusiness } from "../providers/googleBusiness.js";
 import { links } from "../services/templates.js";
@@ -187,11 +189,35 @@ agentRouter.get("/google-posts", async (req, res) => {
   res.json({ posts, live: gbpConnected(b), keywords: await prisma.keywordRank.count({ where: { businessId: b.id } }) });
 });
 
-agentRouter.post("/google-posts", async (req, res) => {
+agentRouter.post("/google-posts", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
   const b = biz(req);
-  const body = z.object({ summary: z.string().trim().min(10).max(1500), scheduledAt: dateInput.optional() }).parse(req.body);
+  const body = z
+    .object({
+      summary: z.string().trim().min(10).max(1500),
+      keyword: z.string().trim().max(80).nullable().optional(),
+      topicType: z.string().optional(),
+      ctaType: z.string().nullable().optional(),
+      ctaUrl: z.string().max(500).nullable().optional(),
+      offerTitle: z.string().max(120).nullable().optional(),
+      couponCode: z.string().max(40).nullable().optional(),
+      eventTitle: z.string().max(120).nullable().optional(),
+      eventStartDate: z.string().nullable().optional(),
+      eventEndDate: z.string().nullable().optional(),
+      scheduledAt: dateInput.optional(),
+    })
+    .parse(req.body);
+  const fields = validateGbpPostFields(body);
   res.status(201).json(
-    await prisma.googlePost.create({ data: { businessId: b.id, summary: body.summary, source: "MANUAL", scheduledAt: body.scheduledAt ?? new Date(Date.now() + 5 * 60_000) } }),
+    await prisma.googlePost.create({
+      data: {
+        businessId: b.id,
+        summary: body.summary,
+        keyword: body.keyword || null,
+        ...fields,
+        source: "MANUAL",
+        scheduledAt: body.scheduledAt ?? new Date(Date.now() + 5 * 60_000),
+      },
+    }),
   );
 });
 
@@ -202,15 +228,63 @@ agentRouter.post("/google-posts/generate", async (req, res) => {
   res.json({ summary });
 });
 
-agentRouter.post("/google-posts/:id/now", async (req, res) => {
+agentRouter.post("/google-posts/:id/now", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
   const b = biz(req);
   const p = await prisma.googlePost.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
   if (!p) throw notFound("Post");
-  const r = await googleBusiness.createPost(b, p.summary, links.store(b));
-  res.json(await prisma.googlePost.update({ where: { id: p.id }, data: { status: r.ok ? "POSTED" : "FAILED", postedAt: r.ok ? new Date() : null, provider: r.provider, error: r.error ?? null } }));
+  const now = new Date();
+  const r = await googleBusiness.createPost(b, p, links.store(b));
+  res.json(
+    await prisma.googlePost.update({
+      where: { id: p.id },
+      data: {
+        status: r.ok ? "POSTED" : "FAILED",
+        postedAt: r.ok ? now : null,
+        lastAttemptAt: now,
+        nextRetryAt: null,
+        provider: r.provider,
+        error: r.error ?? null,
+      },
+    }),
+  );
 });
 
-agentRouter.delete("/google-posts/:id", async (req, res) => {
+agentRouter.post("/google-posts/:id/retry", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const { immediate } = z.object({ immediate: z.boolean().optional().default(true) }).parse(req.body ?? {});
+  const p = await prisma.googlePost.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!p) throw notFound("Post");
+  if (p.status === "POSTED") throw new HttpError(400, "This post is already published.");
+
+  const now = new Date();
+  if (!immediate) {
+    res.json(
+      await prisma.googlePost.update({
+        where: { id: p.id },
+        data: { status: "SCHEDULED", retryCount: 0, nextRetryAt: null, error: null, scheduledAt: now },
+      }),
+    );
+    return;
+  }
+
+  const r = await googleBusiness.createPost(b, p, links.store(b));
+  res.json(
+    await prisma.googlePost.update({
+      where: { id: p.id },
+      data: {
+        status: r.ok ? "POSTED" : "FAILED",
+        postedAt: r.ok ? now : null,
+        lastAttemptAt: now,
+        retryCount: r.ok ? p.retryCount : p.retryCount + 1,
+        nextRetryAt: null,
+        provider: r.provider,
+        error: r.error ?? null,
+      },
+    }),
+  );
+});
+
+agentRouter.delete("/google-posts/:id", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
   const b = biz(req);
   const p = await prisma.googlePost.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
   if (!p) throw notFound("Post");

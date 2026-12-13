@@ -684,20 +684,33 @@ model StoreStat {
 
 /// Text update for the Google Business Profile (keyword-based, written by AI or the owner).
 model GooglePost {
-  id          String    @id @default(cuid())
-  businessId  String
-  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  summary     String
-  keyword     String?
-  source      String    @default("AGENT") // AGENT | MANUAL
-  status      String    @default("SCHEDULED") // SCHEDULED | POSTED | FAILED
-  scheduledAt DateTime
-  postedAt    DateTime?
-  provider    String?
-  error       String?
-  createdAt   DateTime  @default(now())
+  id             String    @id @default(cuid())
+  businessId     String
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  summary        String
+  keyword        String?
+  topicType      String    @default("STANDARD") // STANDARD | OFFER | EVENT
+  ctaType        String?   // BOOK | ORDER | SHOP | LEARN_MORE | SIGN_UP | CALL
+  ctaUrl         String?
+  offerTitle     String?
+  couponCode     String?
+  eventTitle     String?
+  eventStartDate DateTime?
+  eventEndDate   DateTime?
+  source         String    @default("AGENT") // AGENT | MANUAL
+  status         String    @default("SCHEDULED") // SCHEDULED | POSTED | FAILED
+  scheduledAt    DateTime
+  postedAt       DateTime?
+  retryCount     Int       @default(0)
+  maxRetries     Int       @default(3)
+  nextRetryAt    DateTime?
+  lastAttemptAt  DateTime?
+  provider       String?
+  error          String?
+  createdAt      DateTime  @default(now())
 
   @@index([businessId, scheduledAt])
+  @@index([status, nextRetryAt])
 }
 
 /// Photo queued for the Google Business Profile.

@@ -370,10 +370,21 @@ export interface GooglePostT {
   id: string;
   summary: string;
   keyword: string | null;
+  topicType?: "STANDARD" | "OFFER" | "EVENT";
+  ctaType?: "BOOK" | "ORDER" | "SHOP" | "LEARN_MORE" | "SIGN_UP" | "CALL" | null;
+  ctaUrl?: string | null;
+  offerTitle?: string | null;
+  couponCode?: string | null;
+  eventTitle?: string | null;
+  eventStartDate?: string | null;
+  eventEndDate?: string | null;
   source: string;
   status: "SCHEDULED" | "POSTED" | "FAILED";
   scheduledAt: string;
   postedAt: string | null;
+  retryCount?: number;
+  maxRetries?: number;
+  nextRetryAt?: string | null;
   error: string | null;
 }
 

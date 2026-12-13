@@ -589,6 +589,28 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Hours saved and sync status returned" } },
         },
       },
+      "/ai/google-posts": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "List scheduled, posted, and failed Google Business Profile updates (Standard, Offer, and Event posts)",
+          responses: { "200": { description: "GBP posts list" } },
+        },
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a structured GBP Standard, Offer, or Event post with CTA button and schedule (requires workspace.marketing.manage)",
+          responses: { "201": { description: "GBP post created" } },
+        },
+      },
+      "/ai/google-posts/{id}/retry": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Retry a failed GBP post immediately or re-queue it into the exponential-backoff scheduler (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Retry outcome" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],

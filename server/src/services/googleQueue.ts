@@ -2,6 +2,7 @@ import type { Business } from "@prisma/client";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { FESTIVALS } from "../lib/festivals.js";
+import { computeRetrySchedule } from "../lib/gbpPosts.js";
 import { googleBusiness } from "../providers/googleBusiness.js";
 import { links } from "./templates.js";
 import { googlePostText, type Lang } from "./ai.js";
@@ -38,13 +39,45 @@ export async function ensureGooglePosts(b: Business): Promise<number> {
   return created;
 }
 
-/** Send due Google posts and photos to the Google Business Profile (test mode until phase 2). */
+/** Send due Google posts and photos to the Google Business Profile with exponential retry backoff. */
 export async function publishDueGoogle() {
   const now = new Date();
-  const posts = await prisma.googlePost.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: now } }, include: { business: true } });
+  const posts = await prisma.googlePost.findMany({
+    where: {
+      status: "SCHEDULED",
+      scheduledAt: { lte: now },
+      OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+    },
+    include: { business: true },
+  });
   for (const p of posts) {
-    const r = await googleBusiness.createPost(p.business, p.summary, links.store(p.business));
-    await prisma.googlePost.update({ where: { id: p.id }, data: { status: r.ok ? "POSTED" : "FAILED", postedAt: r.ok ? new Date() : null, provider: r.provider, error: r.error ?? null } });
+    const r = await googleBusiness.createPost(p.business, p, links.store(p.business));
+    if (r.ok) {
+      await prisma.googlePost.update({
+        where: { id: p.id },
+        data: {
+          status: "POSTED",
+          postedAt: now,
+          lastAttemptAt: now,
+          nextRetryAt: null,
+          provider: r.provider,
+          error: null,
+        },
+      });
+    } else {
+      const retry = computeRetrySchedule(p.retryCount, p.maxRetries, now);
+      await prisma.googlePost.update({
+        where: { id: p.id },
+        data: {
+          status: retry.nextStatus,
+          retryCount: retry.nextRetryCount,
+          nextRetryAt: retry.nextRetryAt,
+          lastAttemptAt: now,
+          provider: r.provider,
+          error: r.error ?? "Publishing failed",
+        },
+      });
+    }
   }
   const media = await prisma.googleMedia.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: now } }, include: { business: true } });
   for (const m of media) {

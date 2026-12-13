@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import { decrypt } from "../lib/crypto.js";
 import { classifyGbpError, type GbpErrorCode } from "../lib/gbpLifecycle.js";
 import type { GbpRegularPeriod, GbpSpecialPeriod } from "../lib/gbpHoursAndCategories.js";
+import { buildGbpLocalPostPayload, type GbpPostPayloadInput } from "../lib/gbpPosts.js";
 import type { GbpLocationProfile } from "../lib/gbpProfileSync.js";
 import { HttpError } from "../lib/http.js";
 
@@ -299,20 +300,17 @@ export interface GbpResult {
 }
 
 export const googleBusiness = {
-  async createPost(b: Business, summary: string, linkUrl?: string): Promise<GbpResult> {
+  async createPost(b: Business, postOrSummary: string | GbpPostPayloadInput, linkUrl?: string): Promise<GbpResult> {
+    const input: GbpPostPayloadInput = typeof postOrSummary === "string" ? { summary: postOrSummary } : postOrSummary;
+    const payload = buildGbpLocalPostPayload(input, linkUrl);
     if (!gbpConnected(b)) {
-      console.log(`\n[google:mock] post for ${b.name}\n${summary}\n`);
+      console.log(`\n[google:mock] ${String(payload.topicType)} post for ${b.name}\n${input.summary}\n`);
       return { ok: true, provider: "mock" };
     }
     try {
       await gfetch(b, `${v4Parent(b)}/localPosts`, {
         method: "POST",
-        body: JSON.stringify({
-          languageCode: "en",
-          summary: summary.slice(0, 1500),
-          topicType: "STANDARD",
-          ...(linkUrl && /^https:\/\//.test(linkUrl) ? { callToAction: { actionType: "ORDER", url: linkUrl } } : {}),
-        }),
+        body: JSON.stringify(payload),
       });
       return { ok: true, provider: "google" };
     } catch (e) {

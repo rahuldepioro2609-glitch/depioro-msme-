@@ -1,13 +1,24 @@
 import { dateLocale, tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CalendarClock, CheckCircle2, CloudUpload, ImagePlus, Info, Lightbulb, Send, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { AlertCircle, CalendarClock, CheckCircle2, CloudUpload, ImagePlus, Info, Lightbulb, RotateCcw, Send, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import type { GoogleMediaT, GooglePostT } from "../../lib/types";
 
 const when = (iso: string) => new Date(iso).toLocaleString(dateLocale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+const CTA_OPTIONS = [
+  { value: "", label: "Default (Store link)" },
+  { value: "CALL", label: "Call Now (uses listing phone)" },
+  { value: "ORDER", label: "Order Online" },
+  { value: "SHOP", label: "Buy / Shop" },
+  { value: "BOOK", label: "Book" },
+  { value: "LEARN_MORE", label: "Learn More" },
+  { value: "SIGN_UP", label: "Sign Up" },
+] as const;
 
 function TestModeNote() {
   const [, setParams] = useSearchParams();
@@ -43,12 +54,22 @@ function StatusTabs<T extends string>({ value, onChange, tabs }: { value: T; onC
 export function GooglePostsTab() {
   const qc = useQueryClient();
   const toast = useToast();
+  const { can } = useAuth();
+  const canManage = can("workspace.marketing.manage");
   const [, setParams] = useSearchParams();
   const [tab, setTab] = useState<"SCHEDULED" | "POSTED" | "FAILED">("SCHEDULED");
   const [writing, setWriting] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ["ai-gposts"], queryFn: () => api<{ posts: GooglePostT[]; live: boolean; keywords: number }>("/ai/google-posts") });
   const refresh = () => ["ai-gposts", "ai-growth"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const now = useMutation({ mutationFn: (id: string) => post(`/ai/google-posts/${id}/now`), onSuccess: refresh, onError: (e) => toast(errorText(e), "error") });
+  const retry = useMutation({
+    mutationFn: (id: string) => post(`/ai/google-posts/${id}/retry`, { immediate: true }),
+    onSuccess: () => {
+      toast("Post retry triggered", "success");
+      refresh();
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
   const remove = useMutation({ mutationFn: (id: string) => del(`/ai/google-posts/${id}`), onSuccess: refresh });
 
   if (isLoading || !data) return <Spinner />;
@@ -86,15 +107,51 @@ export function GooglePostsTab() {
             <Card key={p.id} className="p-4">
               <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
                 <Badge color={p.status === "POSTED" ? "green" : p.status === "FAILED" ? "red" : "blue"}>{p.status === "SCHEDULED" ? "scheduled" : p.status.toLowerCase()}</Badge>
+                {p.topicType && p.topicType !== "STANDARD" && (
+                  <Badge color={p.topicType === "OFFER" ? "amber" : "brand"}>
+                    {p.topicType === "OFFER" ? "Offer" : "Event"}
+                  </Badge>
+                )}
+                {p.ctaType && <Badge color="green">CTA: {p.ctaType.replace("_", " ")}</Badge>}
+                {p.couponCode && <Badge color="amber">Code: {p.couponCode}</Badge>}
                 {p.keyword && <Badge color="brand">🔑 {p.keyword}</Badge>}
+                {(p.retryCount ?? 0) > 0 && (
+                  <Badge color="red">
+                    Retry {p.retryCount}/{p.maxRetries ?? 3}
+                  </Badge>
+                )}
                 <span className="text-slate-500">{p.status === "POSTED" && p.postedAt ? tr("Posted {d}", { d: when(p.postedAt) }) : tr("For {d}", { d: when(p.scheduledAt) })}</span>
               </div>
+              {(p.offerTitle || p.eventTitle) && (
+                <p className="mb-1 text-sm font-semibold text-slate-900">
+                  {p.offerTitle || p.eventTitle}
+                  {p.eventStartDate && (
+                    <span className="ml-2 text-xs font-normal text-slate-500">
+                      ({new Date(p.eventStartDate).toLocaleDateString()}
+                      {p.eventEndDate ? ` – ${new Date(p.eventEndDate).toLocaleDateString()}` : ""})
+                    </span>
+                  )}
+                </p>
+              )}
               <p className="whitespace-pre-line text-sm text-slate-700">{p.summary}</p>
+              {p.nextRetryAt && p.status === "SCHEDULED" && (
+                <p className="mt-1 text-xs text-amber-700">Auto-retry queued for {when(p.nextRetryAt)}</p>
+              )}
               {p.error && <p className="mt-1 text-xs text-red-600">{p.error}</p>}
-              {p.status === "SCHEDULED" && (
+              {canManage && p.status === "SCHEDULED" && (
                 <div className="mt-3 flex gap-2">
                   <Button size="sm" variant="secondary" onClick={() => now.mutate(p.id)} loading={now.isPending && now.variables === p.id}>
                     <Send className="size-3.5" /> {tr("Post now")}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="text-red-600" onClick={() => remove.mutate(p.id)}>
+                    <Trash2 className="size-3.5" /> {tr("Remove")}
+                  </Button>
+                </div>
+              )}
+              {canManage && p.status === "FAILED" && (
+                <div className="mt-3 flex gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => retry.mutate(p.id)} loading={retry.isPending && retry.variables === p.id}>
+                    <RotateCcw className="size-3.5" /> Retry now
                   </Button>
                   <Button size="sm" variant="ghost" className="text-red-600" onClick={() => remove.mutate(p.id)}>
                     <Trash2 className="size-3.5" /> {tr("Remove")}
@@ -109,9 +166,11 @@ export function GooglePostsTab() {
         <Button size="lg" variant="secondary" onClick={() => setParams({ tab: "keywords" })}>
           <SlidersHorizontal className="size-4" /> {tr("Optimise keywords")}
         </Button>
-        <Button size="lg" onClick={() => setWriting(true)}>
-          <Sparkles className="size-4" /> {tr("Write an update")}
-        </Button>
+        {canManage && (
+          <Button size="lg" onClick={() => setWriting(true)}>
+            <Sparkles className="size-4" /> {tr("Write an update")}
+          </Button>
+        )}
       </div>
       {writing && <WriteUpdateModal onClose={() => setWriting(false)} onSaved={refresh} />}
     </div>
@@ -120,12 +179,15 @@ export function GooglePostsTab() {
 
 function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const [postType, setPostType] = useState<"UPDATE" | "OFFER" | "EVENT">("UPDATE");
+  const [topicType, setTopicType] = useState<"STANDARD" | "OFFER" | "EVENT">("STANDARD");
   const [keyword, setKeyword] = useState("");
   const [offerTitle, setOfferTitle] = useState("");
   const [couponCode, setCouponCode] = useState("");
   const [eventTitle, setEventTitle] = useState("");
-  const [eventDate, setEventDate] = useState("");
+  const [eventStartDate, setEventStartDate] = useState("");
+  const [eventEndDate, setEventEndDate] = useState("");
+  const [ctaType, setCtaType] = useState("");
+  const [ctaUrl, setCtaUrl] = useState("");
   const [summary, setSummary] = useState("");
   const [at, setAt] = useState("");
   const ai = useMutation({
@@ -133,19 +195,21 @@ function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
     onSuccess: (r) => setSummary(r.summary),
     onError: (e) => toast(errorText(e), "error"),
   });
-  const finalSummary = (() => {
-    const parts: string[] = [];
-    if (postType === "OFFER" && offerTitle.trim()) {
-      parts.push(`🎉 OFFER: ${offerTitle.trim()}${couponCode.trim() ? ` (Code: ${couponCode.trim().toUpperCase()})` : ""}`);
-    }
-    if (postType === "EVENT" && eventTitle.trim()) {
-      parts.push(`📅 EVENT: ${eventTitle.trim()}${eventDate ? ` · ${eventDate}` : ""}`);
-    }
-    if (summary.trim()) parts.push(summary.trim());
-    return parts.join("\n\n").slice(0, 1500);
-  })();
   const save = useMutation({
-    mutationFn: () => post("/ai/google-posts", { summary: finalSummary, scheduledAt: at ? new Date(at).toISOString() : undefined }),
+    mutationFn: () =>
+      post("/ai/google-posts", {
+        summary: summary.trim(),
+        keyword: keyword.trim() || undefined,
+        topicType,
+        ctaType: ctaType || undefined,
+        ctaUrl: ctaType && ctaType !== "CALL" ? ctaUrl.trim() || undefined : undefined,
+        offerTitle: topicType === "OFFER" ? offerTitle.trim() : undefined,
+        couponCode: topicType === "OFFER" ? couponCode.trim() || undefined : undefined,
+        eventTitle: topicType === "EVENT" ? eventTitle.trim() : undefined,
+        eventStartDate: topicType !== "STANDARD" && eventStartDate ? new Date(`${eventStartDate}T00:00:00Z`).toISOString() : undefined,
+        eventEndDate: topicType !== "STANDARD" && eventEndDate ? new Date(`${eventEndDate}T23:59:59Z`).toISOString() : undefined,
+        scheduledAt: at ? new Date(at).toISOString() : undefined,
+      }),
     onSuccess: () => {
       toast(at ? tr("Update scheduled") : tr("Update will post in a few minutes"));
       onSaved();
@@ -159,36 +223,67 @@ function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
           {(
             [
-              ["UPDATE", tr("Update")],
+              ["STANDARD", tr("Update")],
               ["OFFER", tr("Offer")],
               ["EVENT", tr("Event")],
             ] as const
           ).map(([k, label]) => (
-            <button key={k} type="button" onClick={() => setPostType(k)} className={cx("rounded-lg py-1.5", postType === k ? "bg-white text-ink-900 shadow-sm" : "text-slate-600")}>
+            <button key={k} type="button" onClick={() => setTopicType(k)} className={cx("rounded-lg py-1.5", topicType === k ? "bg-white text-ink-900 shadow-sm" : "text-slate-600")}>
               {label}
             </button>
           ))}
         </div>
-        {postType === "OFFER" && (
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Field label={tr("Offer title")}>
-              <Input value={offerTitle} onChange={(e) => setOfferTitle(e.target.value)} placeholder={tr("e.g. 15% off on festival sweets")} />
-            </Field>
-            <Field label={tr("Coupon code (optional)")}>
-              <Input value={couponCode} onChange={(e) => setCouponCode(e.target.value)} placeholder="SAVE15" />
-            </Field>
+        {topicType === "OFFER" && (
+          <div className="space-y-2">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label={tr("Offer title")}>
+                <Input value={offerTitle} onChange={(e) => setOfferTitle(e.target.value)} placeholder={tr("e.g. 15% off on festival sweets")} />
+              </Field>
+              <Field label={tr("Coupon code (optional)")}>
+                <Input value={couponCode} onChange={(e) => setCouponCode(e.target.value)} placeholder="SAVE15" />
+              </Field>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label="Offer start date">
+                <Input type="date" value={eventStartDate} onChange={(e) => setEventStartDate(e.target.value)} />
+              </Field>
+              <Field label="Offer end date">
+                <Input type="date" value={eventEndDate} onChange={(e) => setEventEndDate(e.target.value)} />
+              </Field>
+            </div>
           </div>
         )}
-        {postType === "EVENT" && (
-          <div className="grid gap-2 sm:grid-cols-2">
+        {topicType === "EVENT" && (
+          <div className="space-y-2">
             <Field label={tr("Event title")}>
               <Input value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder={tr("e.g. Weekend Mega Sale")} />
             </Field>
-            <Field label={tr("Event date")}>
-              <Input type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
-            </Field>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label="Start date">
+                <Input type="date" value={eventStartDate} onChange={(e) => setEventStartDate(e.target.value)} />
+              </Field>
+              <Field label="End date">
+                <Input type="date" value={eventEndDate} onChange={(e) => setEventEndDate(e.target.value)} />
+              </Field>
+            </div>
           </div>
         )}
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Field label="Call-to-action button">
+            <Select value={ctaType} onChange={(e) => setCtaType(e.target.value)}>
+              {CTA_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {ctaType && ctaType !== "CALL" && (
+            <Field label="Button link (URL)">
+              <Input value={ctaUrl} onChange={(e) => setCtaUrl(e.target.value)} placeholder="https://your-shop.com/offer" />
+            </Field>
+          )}
+        </div>
         <Field label={tr("Keyword (optional)")}>
           <div className="flex gap-2">
             <Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={tr("e.g. kirana store near me")} />
@@ -197,13 +292,13 @@ function WriteUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: 
             </Button>
           </div>
         </Field>
-        <Field label={tr("Update text ({n}/1500)", { n: finalSummary.length })}>
-          <Textarea value={summary} onChange={(e) => setSummary(e.target.value.slice(0, 1500))} className="min-h-36" />
+        <Field label={tr("Update text ({n}/1500)", { n: summary.length })}>
+          <Textarea value={summary} onChange={(e) => setSummary(e.target.value.slice(0, 1500))} className="min-h-32" />
         </Field>
         <Field label={tr("Schedule (optional)")} hint={tr("Leave empty to post now")}>
           <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
         </Field>
-        <Button className="w-full" onClick={() => save.mutate()} loading={save.isPending} disabled={finalSummary.trim().length < 10}>
+        <Button className="w-full" onClick={() => save.mutate()} loading={save.isPending} disabled={summary.trim().length < 10}>
           {tr("Save update")}
         </Button>
       </div>
