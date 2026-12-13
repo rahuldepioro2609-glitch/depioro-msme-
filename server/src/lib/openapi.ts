@@ -133,15 +133,15 @@ export function buildOpenApiSpec(serverUrl: string) {
       "/auth/otp/request": {
         post: {
           tags: ["Auth"],
-          summary: "Request phone or email OTP",
-          responses: { "200": { description: "OTP dispatched" }, "429": { description: "Rate limited" } },
+          summary: "Request phone OTP with 60s distributed cooldown, per-IP/phone flood guard, and SMS/WhatsApp failover",
+          responses: { "200": { description: "OTP dispatched with channelUsed and cooldownSeconds" }, "429": { description: "Cooldown active or rate limited" } },
         },
       },
       "/auth/otp/verify": {
         post: {
           tags: ["Auth"],
-          summary: "Verify OTP and issue short-lived access JWT + rotating refresh token",
-          responses: { "200": { description: "Authenticated" }, "400": { description: "Invalid OTP" } },
+          summary: "Verify phone OTP with brute-force lockout protection and issue short-lived access JWT + rotating refresh session",
+          responses: { "200": { description: "Authenticated" }, "400": { description: "Invalid or expired OTP" }, "429": { description: "Temporarily locked after failed attempts" } },
         },
       },
       "/auth/csrf": {

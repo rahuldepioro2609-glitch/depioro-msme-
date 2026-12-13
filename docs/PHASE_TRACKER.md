@@ -43,13 +43,14 @@
 | **P024** | Email Verification Guardrails & Account Security UI | Yes | Yes | Yes | Yes | Added `requireVerifiedEmail` middleware (enforced on billing subscribe/cancel with phone-only MSME fallback), 60s `cacheStore` cooldown on `/resend-verification`, auto email-verify & other-session revocation on `/auth/profile` updates, `AccountSecurityCard.tsx` in Settings, 41/41 tests passing. |
 | **P025** | Brute-Force Lockout, Password Policy & Security Trail | Yes | Yes | Yes | Yes | Added shared `evaluatePasswordStrength` policy in `@depioro/shared`, distributed `loginLockout` guard (`lockout.ts`, 5 attempts -> 15m lock + alert email + `AuditLog`), `GET /api/auth/security-events` + OpenAPI, live `PasswordStrengthMeter.tsx` on Login & Settings, and Recent Security Activity feed in `ActiveSessionsCard.tsx`; 43/43 tests passing. |
 | **P026** | Google OAuth Sign-In / Sign-Up (Web + Mobile) | Yes | Yes | Yes | Yes | Added `googleId` & `avatarUrl` on Prisma `User` (pushed to Postgres), built zero-dependency `googleAuth.ts` (HMAC-signed state, OAuth2 code exchange, ID-token verification) + 2 unit tests, added `/auth/providers`, `/auth/google/start`, `/auth/google/callback`, `POST /auth/google` with verified-email account linking & `AuditLog`, exposed `googleAuth` on `/api/ready`, updated OpenAPI, and built `GoogleSignInButton` on Web + mobile Google OAuth API helpers; 45/45 tests passing. |
+| **P027** | Hardened OTP Login (Cooldown, Lockout & Multi-Channel) | Yes | Yes | Yes | Yes | Built `otpPolicy.ts` (60s distributed `cacheStore` resend cooldown, per-phone & per-IP flood guard, `otpVerifyLockout` 5-attempt 15m lock, SMS <-> WhatsApp automatic failover) + 2 unit tests, upgraded `/auth/otp/request` & `/auth/otp/verify` with prior-OTP invalidation, suspended-user check & `AuditLog` (`AUTH_OTP_FAILED`/`AUTH_OTP_LOCKED`), updated OpenAPI, and added SMS/WhatsApp toggle + 60s countdown timer on Web Login; 47/47 tests passing. |
 
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
-| Stage 03 | P021–P030 | Authentication & Identity | In Progress (6/10) |
+| Stage 03 | P021–P030 | Authentication & Identity | In Progress (7/10) |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |

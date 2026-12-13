@@ -35,6 +35,9 @@ export function LoginPage() {
 
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  const [otpChannel, setOtpChannel] = useState<"sms" | "whatsapp">("sms");
+  const [deliveredVia, setDeliveredVia] = useState<"sms" | "whatsapp" | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [devOtp, setDevOtp] = useState<string>();
 
   const [name, setName] = useState("");
@@ -77,13 +80,24 @@ export function LoginPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = window.setInterval(() => setResendCooldown((c) => (c > 1 ? c - 1 : 0)), 1000);
+    return () => window.clearInterval(t);
+  }, [resendCooldown]);
+
   async function requestOtp(e?: React.FormEvent) {
     e?.preventDefault();
     setError("");
     setLoading(true);
     try {
-      const res = await post<{ devOtp?: string }>("/auth/otp/request", { phone });
+      const res = await post<{ devOtp?: string; channelUsed?: "sms" | "whatsapp"; cooldownSeconds?: number }>("/auth/otp/request", {
+        phone,
+        channel: otpChannel,
+      });
       setDevOtp(res.devOtp);
+      setDeliveredVia(res.channelUsed ?? otpChannel);
+      setResendCooldown(res.cooldownSeconds ?? 60);
       setStep("otp");
       setCode("");
     } catch (err) {
@@ -219,6 +233,25 @@ export function LoginPage() {
                     />
                   </div>
                 </Field>
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs">
+                  <span className="font-medium text-slate-600">Deliver OTP via</span>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setOtpChannel("sms")}
+                      className={cx("rounded-lg px-2.5 py-1 font-semibold transition", otpChannel === "sms" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700")}
+                    >
+                      SMS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOtpChannel("whatsapp")}
+                      className={cx("rounded-lg px-2.5 py-1 font-semibold transition", otpChannel === "whatsapp" ? "bg-emerald-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-700")}
+                    >
+                      WhatsApp
+                    </button>
+                  </div>
+                </div>
                 <Button type="submit" size="lg" className="w-full" loading={loading} disabled={phone.length !== 10}>
                   {tr("Get OTP")}
                 </Button>
@@ -231,7 +264,10 @@ export function LoginPage() {
                 </button>
                 <div>
                   <h2 className="text-2xl font-bold">{tr("Enter OTP")}</h2>
-                  <p className="mt-1 text-sm text-slate-500">{tr("6-digit code sent to +91")} {phone}</p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {tr("6-digit code sent to +91")} {phone}
+                    {deliveredVia ? ` via ${deliveredVia === "whatsapp" ? "WhatsApp" : "SMS"}` : ""}
+                  </p>
                 </div>
                 {devOtp && (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -252,8 +288,13 @@ export function LoginPage() {
                 <Button type="submit" size="lg" className="w-full" loading={loading} disabled={code.length !== 6}>
                   {tr("Verify & continue")}
                 </Button>
-                <button type="button" onClick={() => requestOtp()} className="w-full text-center text-sm font-medium text-brand-600 hover:underline">
-                  {tr("Resend OTP")}
+                <button
+                  type="button"
+                  disabled={resendCooldown > 0 || loading}
+                  onClick={() => requestOtp()}
+                  className="w-full text-center text-sm font-medium text-brand-600 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
+                >
+                  {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : tr("Resend OTP")}
                 </button>
               </form>
             )

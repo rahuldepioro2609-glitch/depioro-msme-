@@ -27,6 +27,12 @@ import {
 } from "../lib/googleAuth.js";
 import { HttpError } from "../lib/http.js";
 import { loginLockout } from "../lib/lockout.js";
+import {
+  deliverOtp,
+  OTP_COOLDOWN_SECONDS,
+  otpRequestGuard,
+  otpVerifyLockout,
+} from "../lib/otpPolicy.js";
 import { normalizePhone } from "../lib/phone.js";
 import { publicBusiness } from "../lib/serialize.js";
 import {
@@ -45,7 +51,6 @@ import {
   verifyEmailTemplate,
 } from "../lib/emailTemplates.js";
 import { email } from "../providers/email.js";
-import { sms } from "../providers/sms.js";
 
 export const authRouter = Router();
 
@@ -130,48 +135,128 @@ async function buildAuthResponse(userId: string, opts: { includeToken?: boolean;
 // ---------- Phone OTP Auth ----------
 
 authRouter.post("/otp/request", async (req, res) => {
-  const { phone: input } = z.object({ phone: z.string().min(10) }).parse(req.body);
-  const phone = normalizePhone(input);
+  const body = z
+    .object({
+      phone: z.string().min(10),
+      channel: z.enum(["auto", "sms", "whatsapp"]).optional(),
+    })
+    .parse(req.body);
+  const phone = normalizePhone(body.phone);
+  const meta = sessionMeta(req);
+
+  const lockStatus = await otpVerifyLockout.checkLocked(phone);
+  if (lockStatus.locked) {
+    const mins = Math.max(1, Math.ceil(lockStatus.retryAfterSeconds / 60));
+    throw new HttpError(
+      429,
+      `Too many failed OTP attempts. Try again in ${mins} minute${mins > 1 ? "s" : ""}.`,
+      ERROR_CODES.RATE_LIMITED,
+      { retryAfterSeconds: lockStatus.retryAfterSeconds },
+    );
+  }
+
+  const quota = await otpRequestGuard.checkAndConsume(phone, meta.ip);
+  if (!quota.allowed) {
+    const msg =
+      quota.reason === "cooldown"
+        ? `Please wait ${quota.retryAfterSeconds}s before requesting another OTP.`
+        : "Too many OTP requests. Please wait 15 minutes.";
+    throw new HttpError(429, msg, ERROR_CODES.RATE_LIMITED, { retryAfterSeconds: quota.retryAfterSeconds });
+  }
 
   const recent = await prisma.otp.count({
     where: { phone, createdAt: { gt: new Date(Date.now() - 15 * 60 * 1000) } },
   });
-  if (recent >= MAX_REQUESTS_PER_15_MIN) throw new HttpError(429, "Too many OTP requests. Please wait 15 minutes.");
+  if (recent >= MAX_REQUESTS_PER_15_MIN) {
+    throw new HttpError(429, "Too many OTP requests. Please wait 15 minutes.", ERROR_CODES.RATE_LIMITED);
+  }
 
   const code = String(randomInt(100000, 1000000));
-  await prisma.otp.create({ data: { phone, codeHash: hashOtp(phone, code), expiresAt: new Date(Date.now() + OTP_TTL_MS) } });
+  await prisma.$transaction([
+    prisma.otp.updateMany({ where: { phone, consumed: false }, data: { consumed: true } }),
+    prisma.otp.create({ data: { phone, codeHash: hashOtp(phone, code), expiresAt: new Date(Date.now() + OTP_TTL_MS) } }),
+  ]);
 
-  const result = await sms.send(phone, `${code} is your Depioro login OTP. Valid for 5 minutes. Do not share it with anyone.`);
-  if (!result.ok) throw new HttpError(502, `Could not send OTP: ${result.error}`);
+  const delivery = await deliverOtp(phone, code, body.channel ?? "auto");
+  if (!delivery.ok) throw new HttpError(502, `Could not send OTP: ${delivery.error}`);
 
-  const devOtp = !config.isProd && sms.name === "mock" ? code : undefined;
-  res.json({ ok: true, phone, devOtp });
+  const devOtp = !config.isProd && delivery.provider === "mock" ? code : undefined;
+  res.json({
+    ok: true,
+    phone,
+    channelUsed: delivery.channelUsed,
+    fallbackUsed: delivery.fallbackUsed,
+    cooldownSeconds: OTP_COOLDOWN_SECONDS,
+    devOtp,
+  });
 });
 
 authRouter.post("/otp/verify", async (req, res) => {
   const body = z.object({ phone: z.string().min(10), code: z.string().regex(/^\d{6}$/, "OTP must be 6 digits") }).parse(req.body);
   const phone = normalizePhone(body.phone);
+  const meta = sessionMeta(req);
+
+  const lockStatus = await otpVerifyLockout.checkLocked(phone);
+  if (lockStatus.locked) {
+    const mins = Math.max(1, Math.ceil(lockStatus.retryAfterSeconds / 60));
+    throw new HttpError(
+      429,
+      `Too many wrong OTP attempts. Try again in ${mins} minute${mins > 1 ? "s" : ""}.`,
+      ERROR_CODES.RATE_LIMITED,
+      { retryAfterSeconds: lockStatus.retryAfterSeconds },
+    );
+  }
 
   const otp = await prisma.otp.findFirst({
     where: { phone, consumed: false, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: "desc" },
   });
   if (!otp) throw new HttpError(400, "OTP expired. Please request a new one.");
-  if (otp.attempts >= MAX_ATTEMPTS) throw new HttpError(429, "Too many wrong attempts. Please request a new OTP.");
+  if (otp.attempts >= MAX_ATTEMPTS) {
+    throw new HttpError(429, "Too many wrong attempts. Please request a new OTP.", ERROR_CODES.RATE_LIMITED);
+  }
 
   const expected = Buffer.from(otp.codeHash, "hex");
   const actual = Buffer.from(hashOtp(phone, body.code), "hex");
   if (!timingSafeEqual(expected, actual)) {
     await prisma.otp.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
+    const failure = await otpVerifyLockout.recordFailure(phone);
+    const existingUser = await prisma.user.findUnique({ where: { phone }, select: { id: true } });
+    if (existingUser) {
+      void prisma.auditLog
+        .create({
+          data: {
+            actorId: existingUser.id,
+            action: failure.justLocked ? "AUTH_OTP_LOCKED" : "AUTH_OTP_FAILED",
+            targetType: "User",
+            targetId: existingUser.id,
+            ip: meta.ip ?? null,
+            meta: JSON.stringify({ attempts: failure.attempts, locked: failure.locked }),
+          },
+        })
+        .catch(() => {});
+    }
+    if (failure.locked) {
+      const mins = Math.max(1, Math.ceil(failure.retryAfterSeconds / 60));
+      throw new HttpError(
+        429,
+        `Phone login temporarily locked after repeated wrong OTP attempts. Try again in ${mins} minute${mins > 1 ? "s" : ""}.`,
+        ERROR_CODES.RATE_LIMITED,
+        { retryAfterSeconds: failure.retryAfterSeconds },
+      );
+    }
     throw new HttpError(400, "Wrong OTP. Please try again.");
   }
+
   await prisma.otp.update({ where: { id: otp.id }, data: { consumed: true } });
+  await Promise.all([otpVerifyLockout.clearFailures(phone), otpRequestGuard.clearCooldown(phone)]);
 
   const user = await prisma.user.upsert({
     where: { phone },
     update: {},
     create: { phone },
   });
+  if (user.suspended) throw new HttpError(403, "Account is suspended or unavailable");
   res.json(await buildAuthResponse(user.id, { includeToken: true, req, res }));
 });
 
