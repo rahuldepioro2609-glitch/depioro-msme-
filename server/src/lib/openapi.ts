@@ -772,6 +772,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Keywords list" } },
         },
       },
+      "/ai/geogrid": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "List saved Geo-Grid multi-point local rank scans and default map center coordinates",
+          responses: { "200": { description: "Geo-Grid scan history" } },
+        },
+      },
+      "/ai/geogrid/scan": {
+        post: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run a 3x3, 5x5, or 7x7 Geo-Grid coordinate rank matrix scan and compute SoLV %, ARP, and ATRP (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Saved Geo-Grid scan with per-pin ranks" } },
+        },
+      },
+      "/ai/geogrid/{id}/export": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download a formula-safe CSV of all coordinate pins and competitors for a Geo-Grid scan",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/ai/competitors": {
         get: {
           tags: ["Local SEO & AI"],

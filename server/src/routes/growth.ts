@@ -3,8 +3,17 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
 import { upcomingFestivals } from "../lib/festivals.js";
+import {
+  computeGeoGridMetrics,
+  formatGeoGridCsv,
+  generateGeoGridPoints,
+  simulateGeoGridRank,
+  type GeoGridPointResult,
+  type GeoGridSize,
+} from "../lib/geoGrid.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import { requireWorkspacePermission } from "../lib/rbac.js";
 import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } from "../providers/places.js";
 import { competitorInsights, keywordIdeas, reviewReplies, type Lang } from "../services/ai.js";
 import { withAiCredits } from "../services/credits.js";
@@ -224,6 +233,116 @@ growthRouter.post("/keywords/check", async (req, res) => {
     await prisma.keywordRank.update({ where: { id: k.id }, data: { rank: r.rank, topResults: r.top, sample, checkedAt: new Date() } });
   }
   res.json({ checked: keywords.length, sample });
+});
+
+// ---------------------------------------------------------------- Geo-Grid multi-point rank matrix
+
+growthRouter.get("/geogrid", async (req, res) => {
+  const b = biz(req);
+  const scans = await prisma.geoGridScan.findMany({
+    where: { businessId: b.id },
+    orderBy: { createdAt: "desc" },
+    take: 15,
+  });
+  res.json({
+    scans,
+    defaultCenter: {
+      lat: b.googleLat ?? 22.7196,
+      lng: b.googleLng ?? 75.8577,
+      hasBusinessCoords: b.googleLat != null && b.googleLng != null,
+    },
+    placesEnabled: placesEnabled(),
+    googleConnected: Boolean(b.googlePlaceId),
+  });
+});
+
+growthRouter.post("/geogrid/scan", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      keyword: z.string().trim().min(2).max(80),
+      gridSize: z.union([z.literal(3), z.literal(5), z.literal(7)]).default(3),
+      radiusKm: z.number().min(1).max(25).default(5),
+      centerLat: z.number().min(-85).max(85).optional(),
+      centerLng: z.number().min(-180).max(180).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const centerLat = body.centerLat ?? b.googleLat ?? 22.7196;
+  const centerLng = body.centerLng ?? b.googleLng ?? 75.8577;
+  const coords = generateGeoGridPoints({
+    centerLat,
+    centerLng,
+    gridSize: body.gridSize as GeoGridSize,
+    radiusKm: body.radiusKm,
+  });
+
+  const useLivePlaces = placesEnabled() && Boolean(b.googlePlaceId);
+  const points: GeoGridPointResult[] = [];
+
+  if (useLivePlaces) {
+    const batchSize = 5;
+    for (let i = 0; i < coords.length; i += batchSize) {
+      const batch = coords.slice(i, i + batchSize);
+      const results = await Promise.all(
+        batch.map(async (c) => {
+          const r = await rankForKeyword(body.keyword, { lat: c.lat, lng: c.lng }, b.googlePlaceId!);
+          return { ...c, rank: r.rank, topCompetitors: r.top };
+        }),
+      );
+      points.push(...results);
+    }
+  } else {
+    for (const c of coords) {
+      const sim = simulateGeoGridRank(body.keyword, c, body.radiusKm, b.name);
+      points.push({ ...c, rank: sim.rank, topCompetitors: sim.topCompetitors });
+    }
+  }
+
+  const metrics = computeGeoGridMetrics(points);
+  const scan = await prisma.geoGridScan.create({
+    data: {
+      businessId: b.id,
+      keyword: body.keyword.toLowerCase(),
+      gridSize: body.gridSize,
+      radiusKm: body.radiusKm,
+      centerLat,
+      centerLng,
+      solv: metrics.solv,
+      arp: metrics.arp,
+      atrp: metrics.atrp,
+      top3Count: metrics.top3Count,
+      top10Count: metrics.top10Count,
+      unrankedCount: metrics.unrankedCount,
+      totalPoints: metrics.totalPoints,
+      points: points as unknown as object[],
+      sample: !useLivePlaces,
+    },
+  });
+
+  res.status(201).json({ scan, metrics });
+});
+
+growthRouter.get("/geogrid/:id/export", async (req, res) => {
+  const b = biz(req);
+  const scan = await prisma.geoGridScan.findFirst({
+    where: { id: param(req, "id"), businessId: b.id },
+  });
+  if (!scan) throw notFound("Geo-Grid scan");
+  const pts = (scan.points as unknown as GeoGridPointResult[]) ?? [];
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-geogrid-${scan.gridSize}x${scan.gridSize}.csv"`);
+  res.send(formatGeoGridCsv({ keyword: scan.keyword, gridSize: scan.gridSize, radiusKm: scan.radiusKm, points: pts }));
+});
+
+growthRouter.delete("/geogrid/:id", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const scan = await prisma.geoGridScan.findFirst({
+    where: { id: param(req, "id"), businessId: b.id },
+  });
+  if (!scan) throw notFound("Geo-Grid scan");
+  await prisma.geoGridScan.delete({ where: { id: scan.id } });
+  res.json({ ok: true });
 });
 
 // ---------------------------------------------------------------- daily WhatsApp report

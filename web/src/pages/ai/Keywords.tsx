@@ -2,6 +2,7 @@ import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw, Search, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import { useState } from "react";
+import { GeoGridCard } from "../../components/GeoGridCard";
 import { Badge, Button, Card, EmptyState, Input, Spinner, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
@@ -150,6 +151,8 @@ export function KeywordsTab() {
           </table>
         </Card>
       )}
+
+      <GeoGridCard suggestedKeywords={list.map((k) => k.keyword)} />
     </div>
   );
 }

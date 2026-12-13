@@ -270,6 +270,7 @@ model Business {
   aiChats        AiChatMessage[]
   reviews        GoogleReview[]
   keywords       KeywordRank[]
+  geoGridScans   GeoGridScan[]
   competitors    CompetitorSnapshot[]
   storeStats     StoreStat[]
   gPosts         GooglePost[]
@@ -655,6 +656,31 @@ model KeywordRank {
   createdAt  DateTime  @default(now())
 
   @@unique([businessId, keyword])
+}
+
+/// Multi-point Geo-Grid local rank matrix scan (3x3, 5x5, or 7x7 coordinate mesh around the shop).
+model GeoGridScan {
+  id            String   @id @default(cuid())
+  businessId    String
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  keyword       String
+  gridSize      Int      @default(3) // 3, 5, or 7
+  radiusKm      Float    @default(5)
+  centerLat     Float
+  centerLng     Float
+  solv          Float    @default(0) // Share of Local Voice (% of pins in top 3)
+  arp           Float? // Average Rank Position (ranked pins only)
+  atrp          Float    @default(21) // Average Total Rank Position (unranked = 21)
+  top3Count     Int      @default(0)
+  top10Count    Int      @default(0)
+  unrankedCount Int      @default(0)
+  totalPoints   Int      @default(9)
+  points        Json // [{ row, col, lat, lng, distanceKm, isCenter, rank, topCompetitors }]
+  sample        Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([businessId, keyword, createdAt])
 }
 
 /// Nearby competitors on Google and the AI's comparison.
