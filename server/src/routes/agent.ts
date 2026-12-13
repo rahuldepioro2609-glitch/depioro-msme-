@@ -3,6 +3,7 @@ import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import { computePeriodComparison, formatGbpInsightsCsv } from "../lib/gbpInsights.js";
 import { GBP_MEDIA_CATEGORIES, summarizeMediaCoverage, validateGbpMediaUpload } from "../lib/gbpMedia.js";
 import { validateGbpPostFields } from "../lib/gbpPosts.js";
 import { reviewLinkOf } from "../lib/reviewLink.js";
@@ -110,7 +111,7 @@ agentRouter.get("/performance", async (req, res) => {
   res.json({ days, totals: { views: sum("views"), leads: sum("leads"), bills: sum("bills") }, series });
 });
 
-/** Google Business Profile views / calls / directions / website clicks (needs the Google connection). */
+/** Google Business Profile views / calls / directions / website clicks with period-over-period trends. */
 agentRouter.get("/google-insights", async (req, res) => {
   const b = biz(req);
   if (!gbpConnected(b)) return res.json({ connected: false });
@@ -118,13 +119,47 @@ agentRouter.get("/google-insights", async (req, res) => {
   // Google's numbers lag by a few days, so end the range 3 days ago
   const to = addDays(istDate(), -3);
   const from = addDays(to, -days + 1);
+  const previousTo = addDays(from, -1);
+  const previousFrom = addDays(previousTo, -days + 1);
+
+  const rows = await dailyInsights(b, previousFrom, to);
+  const byDate = new Map(rows.map((r) => [r.date, r]));
+  const fill = (start: string) =>
+    Array.from({ length: days }, (_, i) => {
+      const date = addDays(start, i);
+      return byDate.get(date) ?? { date, views: 0, calls: 0, directions: 0, website: 0 };
+    });
+
+  const previousSeries = fill(previousFrom);
+  const series = fill(from);
+  const comparison = computePeriodComparison(series, previousSeries);
+
+  res.json({
+    connected: true,
+    from,
+    to,
+    previousFrom,
+    previousTo,
+    ...comparison,
+    series,
+  });
+});
+
+agentRouter.get("/google-insights/export", async (req, res) => {
+  const b = biz(req);
+  if (!gbpConnected(b)) throw new HttpError(400, "Connect Google Business Profile to export insights.");
+  const { days } = z.object({ days: z.coerce.number().int().min(7).max(90).default(30) }).parse(req.query);
+  const to = addDays(istDate(), -3);
+  const from = addDays(to, -days + 1);
   const rows = await dailyInsights(b, from, to);
+  const byDate = new Map(rows.map((r) => [r.date, r]));
   const series = Array.from({ length: days }, (_, i) => {
     const date = addDays(from, i);
-    return rows.find((r) => r.date === date) ?? { date, views: 0, calls: 0, directions: 0, website: 0 };
+    return byDate.get(date) ?? { date, views: 0, calls: 0, directions: 0, website: 0 };
   });
-  const sum = (k: "views" | "calls" | "directions" | "website") => series.reduce((s, x) => s + x[k], 0);
-  res.json({ connected: true, from, to, totals: { views: sum("views"), calls: sum("calls"), directions: sum("directions"), website: sum("website") }, series });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-gbp-insights-${days}d.csv"`);
+  res.send(formatGbpInsightsCsv(series));
 });
 
 // ---------------------------------------------------------------- reviews: trend + review requests

@@ -428,7 +428,20 @@ export interface GoogleInsightsT {
   connected: boolean;
   from?: string;
   to?: string;
-  totals?: { views: number; calls: number; directions: number; website: number };
+  previousFrom?: string;
+  previousTo?: string;
+  totals?: { views: number; calls: number; directions: number; website: number; actions?: number };
+  previousTotals?: { views: number; calls: number; directions: number; website: number; actions?: number };
+  deltas?: {
+    views: number | null;
+    calls: number | null;
+    directions: number | null;
+    website: number | null;
+    actions: number | null;
+  };
+  actionRatePct?: number;
+  peakDay?: { date: string; views: number; actions: number } | null;
+  highlights?: string[];
   series?: { date: string; views: number; calls: number; directions: number; website: number }[];
 }
 

@@ -303,6 +303,7 @@ interface Metric {
   label: string;
   icon: React.ElementType;
   total: number;
+  delta?: number | null;
   series: { date: string; value: number }[];
 }
 
@@ -316,9 +317,10 @@ function Performance() {
   if (google?.connected && google.series && google.totals) {
     const g = google.series;
     metrics.push(
-      { key: "gviews", label: tr("Google views"), icon: Eye, total: google.totals.views, series: g.map((d) => ({ date: d.date, value: d.views })) },
-      { key: "gcalls", label: tr("Calls"), icon: Phone, total: google.totals.calls, series: g.map((d) => ({ date: d.date, value: d.calls })) },
-      { key: "gdir", label: tr("Directions"), icon: Navigation, total: google.totals.directions, series: g.map((d) => ({ date: d.date, value: d.directions })) },
+      { key: "gviews", label: tr("Google views"), icon: Eye, total: google.totals.views, delta: google.deltas?.views, series: g.map((d) => ({ date: d.date, value: d.views })) },
+      { key: "gcalls", label: tr("Calls"), icon: Phone, total: google.totals.calls, delta: google.deltas?.calls, series: g.map((d) => ({ date: d.date, value: d.calls })) },
+      { key: "gdir", label: tr("Directions"), icon: Navigation, total: google.totals.directions, delta: google.deltas?.directions, series: g.map((d) => ({ date: d.date, value: d.directions })) },
+      { key: "gweb", label: tr("Website clicks"), icon: ExternalLink, total: google.totals.website, delta: google.deltas?.website, series: g.map((d) => ({ date: d.date, value: d.website })) },
     );
   }
   if (store) {
@@ -346,9 +348,14 @@ function Performance() {
   return (
     <Card className="p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-lg font-bold">
-          <BarChart3 className="size-5 text-brand-600" /> {tr("Performance")}
-        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <BarChart3 className="size-5 text-brand-600" /> {tr("Performance")}
+          </h2>
+          {google?.connected && google.actionRatePct != null && (
+            <Badge color="green">{google.actionRatePct}% Action Rate</Badge>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-1.5 print:hidden">
           <div className="flex rounded-full bg-slate-100 p-0.5 text-xs font-semibold" role="group" aria-label={tr("Date range")}>
             {RANGES.map((d) => (
@@ -367,7 +374,7 @@ function Performance() {
           </button>
         </div>
       </div>
-      <div className={cx("mb-4 grid gap-2", metrics.length % 3 === 0 ? "grid-cols-3" : "grid-cols-2")}>
+      <div className={cx("mb-4 grid gap-2", metrics.length % 3 === 0 ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-3")}>
         {metrics.map((m) => (
           <button
             key={m.key}
@@ -377,7 +384,14 @@ function Performance() {
             <span className="flex items-center gap-1.5 text-xs text-slate-500">
               <m.icon className="size-3.5" /> {m.label}
             </span>
-            <span className="mt-1 block text-xl font-extrabold">{m.total}</span>
+            <div className="mt-1 flex items-baseline justify-between gap-1">
+              <span className="text-xl font-extrabold">{m.total}</span>
+              {m.delta != null && (
+                <span className={cx("rounded-full px-1.5 py-0.5 text-[10px] font-bold", m.delta >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700")}>
+                  {m.delta >= 0 ? `+${m.delta}%` : `${m.delta}%`}
+                </span>
+              )}
+            </div>
           </button>
         ))}
       </div>
@@ -387,6 +401,16 @@ function Performance() {
           data={current.series.map((d) => ({ label: new Date(`${d.date}T00:00:00`).toLocaleDateString(dateLocale, { day: "numeric", month: "short" }), value: d.value }))}
           emptyText={tr("No activity in this period")}
         />
+      )}
+      {google?.connected && google.highlights && google.highlights.length > 0 && (
+        <ul className="mt-3 space-y-1 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+          {google.highlights.map((h, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              <Sparkles className="mt-0.5 size-3 shrink-0 text-brand-600" />
+              <span>{h}</span>
+            </li>
+          ))}
+        </ul>
       )}
       <p className="mt-2 text-[11px] text-slate-400">
         {google?.connected

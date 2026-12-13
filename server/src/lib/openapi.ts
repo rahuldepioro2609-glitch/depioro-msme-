@@ -679,6 +679,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Retry outcome" } },
         },
       },
+      "/ai/google-insights": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get GBP daily views, calls, directions, website clicks, action rate, peak day, and period-over-period deltas",
+          responses: { "200": { description: "GBP performance insights" } },
+        },
+      },
+      "/ai/google-insights/export": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download daily GBP performance insights (views, calls, directions, website clicks) as CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],
