@@ -772,6 +772,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Keywords list" } },
         },
       },
+      "/ai/keywords/clusters": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Group tracked keywords by search intent (Transactional, Commercial, Navigational, Informational) and return product/locality discovery ideas",
+          responses: { "200": { description: "Intent clusters and local keyword discovery ideas" } },
+        },
+      },
+      "/ai/keywords/bulk-add": {
+        post: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Bulk-add up to 10 discovered local keywords (up to the 20-keyword workspace limit, requires workspace.marketing.manage)",
+          responses: { "201": { description: "Keywords added" } },
+        },
+      },
+      "/ai/keywords/export": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export tracked keywords with intent clusters and ranks as formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/ai/geogrid": {
         get: {
           tags: ["Local SEO & AI"],

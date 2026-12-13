@@ -13,6 +13,11 @@ import {
 } from "../lib/geoGrid.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import {
+  clusterTrackedKeywords,
+  discoverLocalKeywordIdeas,
+  formatKeywordClustersCsv,
+} from "../lib/keywordClusters.js";
 import { evaluateLocalSeoAudit, formatLocalSeoAuditMarkdown } from "../lib/localSeoAudit.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } from "../providers/places.js";
@@ -188,6 +193,75 @@ growthRouter.get("/keywords", async (req, res) => {
     placesEnabled: placesEnabled(),
     googleConnected: Boolean(b.googlePlaceId),
   });
+});
+
+growthRouter.get("/keywords/clusters", async (req, res) => {
+  const b = biz(req);
+  const [keywords, products] = await Promise.all([
+    prisma.keywordRank.findMany({
+      where: { businessId: b.id },
+      orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+    }),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true, showInStore: true },
+      select: { name: true },
+      take: 10,
+    }),
+  ]);
+  const { clusters, summary } = clusterTrackedKeywords(keywords, b.name);
+  const discoveryIdeas = discoverLocalKeywordIdeas({
+    name: b.name,
+    category: categoryOf(b),
+    city: b.city,
+    address: b.address,
+    productNames: products.map((p) => p.name),
+    existingKeywords: keywords.map((k) => k.keyword),
+  });
+  res.json({ clusters, summary, discoveryIdeas, maxKeywords: 20 });
+});
+
+growthRouter.post("/keywords/bulk-add", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const { keywords } = z
+    .object({
+      keywords: z
+        .array(z.string().trim().toLowerCase().min(3).max(80))
+        .min(1)
+        .max(10),
+    })
+    .parse(req.body ?? {});
+
+  const existing = await prisma.keywordRank.findMany({
+    where: { businessId: b.id },
+    select: { keyword: true },
+  });
+  const existingSet = new Set(existing.map((e) => e.keyword.toLowerCase()));
+  const uniqueNew = Array.from(new Set(keywords)).filter((k) => !existingSet.has(k));
+  const remainingSlots = Math.max(0, 20 - existing.length);
+  if (remainingSlots === 0 && uniqueNew.length > 0) {
+    throw new HttpError(400, "You can track up to 20 keywords");
+  }
+  const toAdd = uniqueNew.slice(0, remainingSlots);
+  for (const kw of toAdd) {
+    await prisma.keywordRank.upsert({
+      where: { businessId_keyword: { businessId: b.id, keyword: kw } },
+      update: {},
+      create: { businessId: b.id, keyword: kw, popularity: "MEDIUM" },
+    });
+  }
+  res.status(201).json({ added: toAdd.length, total: existing.length + toAdd.length });
+});
+
+growthRouter.get("/keywords/export", async (req, res) => {
+  const b = biz(req);
+  const keywords = await prisma.keywordRank.findMany({
+    where: { businessId: b.id },
+    orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+  });
+  const { clusters } = clusterTrackedKeywords(keywords, b.name);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-keyword-clusters.csv"');
+  res.send(formatKeywordClustersCsv(clusters));
 });
 
 growthRouter.post("/keywords/suggest", async (req, res) => {

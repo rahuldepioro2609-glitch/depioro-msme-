@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw, Search, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import { GeoGridCard } from "../../components/GeoGridCard";
+import { KeywordClustersCard } from "../../components/KeywordClustersCard";
 import { Badge, Button, Card, EmptyState, Input, Spinner, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
@@ -21,7 +22,7 @@ export function KeywordsTab() {
   const toast = useToast();
   const [kw, setKw] = useState("");
   const { data, isLoading } = useQuery({ queryKey: ["ai-keywords"], queryFn: () => api<KeywordData>("/ai/keywords") });
-  const refresh = () => ["ai-keywords", "ai-overview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  const refresh = () => ["ai-keywords", "ai-keyword-clusters", "ai-overview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const suggest = useMutation({
     mutationFn: () => post<{ added: number }>("/ai/keywords/suggest"),
     onSuccess: (r) => {
@@ -151,6 +152,8 @@ export function KeywordsTab() {
           </table>
         </Card>
       )}
+
+      <KeywordClustersCard />
 
       <GeoGridCard suggestedKeywords={list.map((k) => k.keyword)} />
     </div>
