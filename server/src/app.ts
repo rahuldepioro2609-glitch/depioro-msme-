@@ -8,6 +8,7 @@ import { activeAiProvider, config } from "./config.js";
 import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { getAuthSecurityPosture } from "./lib/authPosture.js";
+import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getMultiTenancyPosture } from "./lib/tenancyPosture.js";
 import { cacheStore } from "./lib/cache.js";
 import { csrfProtectionMiddleware } from "./lib/cookies.js";
@@ -157,6 +158,7 @@ export function createApp() {
         googleAuth: isGoogleAuthConfigured(),
         authPosture: getAuthSecurityPosture(),
         tenancyPosture: getMultiTenancyPosture(),
+        gbpPosture: getGbpEcosystemPosture(),
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
