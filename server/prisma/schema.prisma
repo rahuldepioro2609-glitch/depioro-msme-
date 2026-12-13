@@ -715,20 +715,29 @@ model GooglePost {
 
 /// Photo queued for the Google Business Profile.
 model GoogleMedia {
-  id          String    @id @default(cuid())
-  businessId  String
-  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  imagePath   String
-  category    String    @default("ADDITIONAL") // COVER | PRODUCT | INTERIOR | EXTERIOR | TEAM | ADDITIONAL
-  status      String    @default("SCHEDULED") // SCHEDULED | UPLOADED | FAILED
-  scheduledAt DateTime
-  uploadedAt  DateTime?
-  provider    String?
-  error       String?
-  createdAt   DateTime  @default(now())
-  image       StoredImage?
+  id            String       @id @default(cuid())
+  businessId    String
+  business      Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  imagePath     String
+  category      String       @default("ADDITIONAL") // COVER | PRODUCT | INTERIOR | EXTERIOR | TEAM | ADDITIONAL
+  caption       String?
+  width         Int?
+  height        Int?
+  sizeBytes     Int?
+  status        String       @default("SCHEDULED") // SCHEDULED | UPLOADED | FAILED
+  scheduledAt   DateTime
+  uploadedAt    DateTime?
+  retryCount    Int          @default(0)
+  maxRetries    Int          @default(3)
+  nextRetryAt   DateTime?
+  lastAttemptAt DateTime?
+  provider      String?
+  error         String?
+  createdAt     DateTime     @default(now())
+  image         StoredImage?
 
   @@index([businessId, scheduledAt])
+  @@index([status, nextRetryAt])
 }
 
 /// Posters and Google photos, kept in the database so they survive hosts that wipe their disk. Removed with their post.

@@ -79,10 +79,42 @@ export async function publishDueGoogle() {
       });
     }
   }
-  const media = await prisma.googleMedia.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: now } }, include: { business: true } });
+  const media = await prisma.googleMedia.findMany({
+    where: {
+      status: "SCHEDULED",
+      scheduledAt: { lte: now },
+      OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+    },
+    include: { business: true },
+  });
   for (const m of media) {
     const r = await googleBusiness.uploadPhoto(m.business, `${config.publicApiUrl}${m.imagePath}`, m.category);
-    await prisma.googleMedia.update({ where: { id: m.id }, data: { status: r.ok ? "UPLOADED" : "FAILED", uploadedAt: r.ok ? new Date() : null, provider: r.provider, error: r.error ?? null } });
+    if (r.ok) {
+      await prisma.googleMedia.update({
+        where: { id: m.id },
+        data: {
+          status: "UPLOADED",
+          uploadedAt: now,
+          lastAttemptAt: now,
+          nextRetryAt: null,
+          provider: r.provider,
+          error: null,
+        },
+      });
+    } else {
+      const retry = computeRetrySchedule(m.retryCount, m.maxRetries, now);
+      await prisma.googleMedia.update({
+        where: { id: m.id },
+        data: {
+          status: retry.nextStatus,
+          retryCount: retry.nextRetryCount,
+          nextRetryAt: retry.nextRetryAt,
+          lastAttemptAt: now,
+          provider: r.provider,
+          error: r.error ?? "Photo upload failed",
+        },
+      });
+    }
   }
   return { posts: posts.length, media: media.length };
 }

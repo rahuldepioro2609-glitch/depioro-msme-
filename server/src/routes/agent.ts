@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
+import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import { GBP_MEDIA_CATEGORIES, summarizeMediaCoverage, validateGbpMediaUpload } from "../lib/gbpMedia.js";
 import { validateGbpPostFields } from "../lib/gbpPosts.js";
 import { reviewLinkOf } from "../lib/reviewLink.js";
 import { HttpError, notFound, param } from "../lib/http.js";
@@ -296,36 +298,101 @@ agentRouter.delete("/google-posts/:id", requireWorkspacePermission("workspace.ma
 
 agentRouter.get("/google-media", async (req, res) => {
   const b = biz(req);
-  res.json({ media: await prisma.googleMedia.findMany({ where: { businessId: b.id }, orderBy: { scheduledAt: "desc" }, take: 100 }), live: gbpConnected(b) });
+  const media = await prisma.googleMedia.findMany({ where: { businessId: b.id }, orderBy: { scheduledAt: "desc" }, take: 100 });
+  res.json({ media, live: gbpConnected(b), coverage: summarizeMediaCoverage(media) });
 });
 
-agentRouter.post("/google-media", async (req, res) => {
+agentRouter.post("/google-media", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
   const b = biz(req);
   const body = z
     .object({
       dataUrl: z.string().max(8_000_000),
-      category: z.enum(["COVER", "PRODUCT", "INTERIOR", "EXTERIOR", "TEAM", "ADDITIONAL"]).default("ADDITIONAL"),
+      category: z.enum(GBP_MEDIA_CATEGORIES).default("ADDITIONAL"),
+      caption: z.string().trim().max(200).nullable().optional(),
       scheduledAt: dateInput.optional(),
     })
     .parse(req.body);
-  const m = body.dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
-  if (!m) throw new HttpError(400, "Photo must be a JPG, PNG or WEBP image");
-  const buf = Buffer.from(m[2], "base64");
-  if (buf.length > 5_000_000) throw new HttpError(400, "Photo is too large (max 5 MB)");
-  if (buf.length < 10_000) throw new HttpError(400, "Photo is too small; Google needs at least 10 KB");
-  const imagePath = `/uploads/google/${b.id}-${publicId(8)}.${m[1] === "jpeg" ? "jpg" : m[1]}`;
+  const validated = validateGbpMediaUpload(body.dataUrl);
+  const imagePath = `/uploads/google/${b.id}-${publicId(8)}.${validated.ext}`;
   // spread uploads out: one photo per day after the last scheduled one
   const last = await prisma.googleMedia.findFirst({ where: { businessId: b.id, status: "SCHEDULED" }, orderBy: { scheduledAt: "desc" } });
   const next = body.scheduledAt ?? (last ? new Date(Math.max(last.scheduledAt.getTime() + 86400_000, Date.now() + 5 * 60_000)) : new Date(Date.now() + 5 * 60_000));
   const media = await prisma.$transaction(async (tx) => {
-    const created = await tx.googleMedia.create({ data: { businessId: b.id, imagePath, category: body.category, scheduledAt: next } });
-    await storeImage(tx, { path: imagePath, businessId: b.id, mediaId: created.id, mime: `image/${m[1]}`, data: buf });
+    const created = await tx.googleMedia.create({
+      data: {
+        businessId: b.id,
+        imagePath,
+        category: body.category,
+        caption: body.caption || null,
+        width: validated.width,
+        height: validated.height,
+        sizeBytes: validated.sizeBytes,
+        scheduledAt: next,
+      },
+    });
+    await storeImage(tx, { path: imagePath, businessId: b.id, mediaId: created.id, mime: validated.mime, data: validated.buffer });
     return created;
   });
-  res.status(201).json(media);
+  res.status(201).json({ ...media, qualityWarning: validated.qualityWarning });
 });
 
-agentRouter.delete("/google-media/:id", async (req, res) => {
+agentRouter.post("/google-media/:id/now", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const m = await prisma.googleMedia.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!m) throw notFound("Photo");
+  const now = new Date();
+  const r = await googleBusiness.uploadPhoto(b, `${config.publicApiUrl}${m.imagePath}`, m.category);
+  res.json(
+    await prisma.googleMedia.update({
+      where: { id: m.id },
+      data: {
+        status: r.ok ? "UPLOADED" : "FAILED",
+        uploadedAt: r.ok ? now : null,
+        lastAttemptAt: now,
+        nextRetryAt: null,
+        provider: r.provider,
+        error: r.error ?? null,
+      },
+    }),
+  );
+});
+
+agentRouter.post("/google-media/:id/retry", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const { immediate } = z.object({ immediate: z.boolean().optional().default(true) }).parse(req.body ?? {});
+  const m = await prisma.googleMedia.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!m) throw notFound("Photo");
+  if (m.status === "UPLOADED") throw new HttpError(400, "This photo is already uploaded.");
+
+  const now = new Date();
+  if (!immediate) {
+    res.json(
+      await prisma.googleMedia.update({
+        where: { id: m.id },
+        data: { status: "SCHEDULED", retryCount: 0, nextRetryAt: null, error: null, scheduledAt: now },
+      }),
+    );
+    return;
+  }
+
+  const r = await googleBusiness.uploadPhoto(b, `${config.publicApiUrl}${m.imagePath}`, m.category);
+  res.json(
+    await prisma.googleMedia.update({
+      where: { id: m.id },
+      data: {
+        status: r.ok ? "UPLOADED" : "FAILED",
+        uploadedAt: r.ok ? now : null,
+        lastAttemptAt: now,
+        retryCount: r.ok ? m.retryCount : m.retryCount + 1,
+        nextRetryAt: null,
+        provider: r.provider,
+        error: r.error ?? null,
+      },
+    }),
+  );
+});
+
+agentRouter.delete("/google-media/:id", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
   const b = biz(req);
   const m = await prisma.googleMedia.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
   if (!m) throw notFound("Photo");

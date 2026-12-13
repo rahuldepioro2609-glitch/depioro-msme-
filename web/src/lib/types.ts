@@ -392,9 +392,16 @@ export interface GoogleMediaT {
   id: string;
   imagePath: string;
   category: string;
+  caption?: string | null;
+  width?: number | null;
+  height?: number | null;
+  sizeBytes?: number | null;
   status: "SCHEDULED" | "UPLOADED" | "FAILED";
   scheduledAt: string;
   uploadedAt: string | null;
+  retryCount?: number;
+  maxRetries?: number;
+  nextRetryAt?: string | null;
   error: string | null;
 }
 

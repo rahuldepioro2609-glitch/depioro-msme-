@@ -317,17 +317,38 @@ const CATEGORIES = [
   ["COVER", tr("Cover photo")],
 ] as const;
 
+interface MediaCoverage {
+  total: number;
+  byCategory: Record<string, number>;
+  missingRecommended: string[];
+  readinessScore: number;
+}
+
+const RECOMMENDED_LABELS: Record<string, string> = {
+  COVER: "Cover photo",
+  EXTERIOR: "Shop front",
+  INTERIOR: "Inside",
+  PRODUCT: "Products",
+};
+
 export function GoogleMediaTab() {
   const qc = useQueryClient();
   const toast = useToast();
+  const { can } = useAuth();
+  const canManage = can("workspace.marketing.manage");
   const [tab, setTab] = useState<"SCHEDULED" | "UPLOADED" | "FAILED">("SCHEDULED");
   const [category, setCategory] = useState("ADDITIONAL");
+  const [filterCat, setFilterCat] = useState<string>("ALL");
   const [info, setInfo] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const { data, isLoading } = useQuery({ queryKey: ["ai-gmedia"], queryFn: () => api<{ media: GoogleMediaT[]; live: boolean }>("/ai/google-media") });
+  const { data, isLoading } = useQuery({
+    queryKey: ["ai-gmedia"],
+    queryFn: () => api<{ media: GoogleMediaT[]; live: boolean; coverage?: MediaCoverage }>("/ai/google-media"),
+  });
   const refresh = () => ["ai-gmedia", "ai-growth"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const upload = useMutation({
     mutationFn: async (files: FileList) => {
+      const warnings: string[] = [];
       for (const f of Array.from(files).slice(0, 10)) {
         const dataUrl = await new Promise<string>((resolve, reject) => {
           const r = new FileReader();
@@ -335,12 +356,34 @@ export function GoogleMediaTab() {
           r.onerror = reject;
           r.readAsDataURL(f);
         });
-        await post("/ai/google-media", { dataUrl, category });
+        const res = await post<{ qualityWarning?: string | null }>("/ai/google-media", { dataUrl, category });
+        if (res.qualityWarning) warnings.push(res.qualityWarning);
       }
-      return Math.min(files.length, 10);
+      return { count: Math.min(files.length, 10), warning: warnings[0] ?? null };
     },
-    onSuccess: (n) => {
-      toast(tr(n > 1 ? "{n} photos scheduled for Google" : "{n} photo scheduled for Google", { n }));
+    onSuccess: ({ count: n, warning }) => {
+      toast(
+        warning
+          ? `${tr(n > 1 ? "{n} photos scheduled for Google" : "{n} photo scheduled for Google", { n })}. ${warning}`
+          : tr(n > 1 ? "{n} photos scheduled for Google" : "{n} photo scheduled for Google", { n }),
+        "success",
+      );
+      refresh();
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const uploadNow = useMutation({
+    mutationFn: (id: string) => post(`/ai/google-media/${id}/now`),
+    onSuccess: () => {
+      toast("Photo upload triggered", "success");
+      refresh();
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const retry = useMutation({
+    mutationFn: (id: string) => post(`/ai/google-media/${id}/retry`, { immediate: true }),
+    onSuccess: () => {
+      toast("Photo retry triggered", "success");
       refresh();
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -348,12 +391,50 @@ export function GoogleMediaTab() {
   const remove = useMutation({ mutationFn: (id: string) => del(`/ai/google-media/${id}`), onSuccess: refresh });
 
   if (isLoading || !data) return <Spinner />;
-  const list = data.media.filter((m) => m.status === tab);
+  const byStatus = data.media.filter((m) => m.status === tab);
+  const list = filterCat === "ALL" ? byStatus : byStatus.filter((m) => m.category === filterCat);
   const count = (s: GoogleMediaT["status"]) => data.media.filter((m) => m.status === s).length;
+  const coverage = data.coverage;
 
   return (
     <div className="space-y-4">
       {!data.live && <TestModeNote />}
+      {coverage && (
+        <Card className="space-y-2.5 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Photo Library Readiness</p>
+              <p className="text-xs text-slate-500">
+                Listings with Cover, Shop front, Interior, and Product photos get 2× more direction requests.
+              </p>
+            </div>
+            <Badge color={coverage.readinessScore >= 75 ? "green" : coverage.readinessScore >= 50 ? "amber" : "red"}>
+              {coverage.readinessScore}% Ready
+            </Badge>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {Object.entries(RECOMMENDED_LABELS).map(([key, label]) => {
+              const has = (coverage.byCategory[key] ?? 0) > 0;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setCategory(key)}
+                  className={cx(
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition",
+                    has
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-brand-400",
+                  )}
+                >
+                  {has ? <CheckCircle2 className="size-3 text-emerald-600" /> : <ImagePlus className="size-3 text-slate-400" />}
+                  {label} ({coverage.byCategory[key] ?? 0})
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+      )}
       <button onClick={() => setInfo(true)} className="flex w-full items-center justify-between rounded-2xl bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-slate-200/70">
         <span className="text-slate-600">{tr("Where will it upload?")}</span>
         <span className="flex items-center gap-1 font-semibold text-brand-700">
@@ -369,9 +450,30 @@ export function GoogleMediaTab() {
           ["FAILED", tr("Not posted"), AlertCircle, count("FAILED")],
         ]}
       />
-      <p className="font-semibold">
-        {tr(tab === "SCHEDULED" ? "{n} media scheduled" : tab === "UPLOADED" ? "{n} media uploaded" : "{n} media not posted", { n: list.length })}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">
+          {tr(tab === "SCHEDULED" ? "{n} media scheduled" : tab === "UPLOADED" ? "{n} media uploaded" : "{n} media not posted", { n: list.length })}
+        </p>
+        <div className="flex flex-wrap gap-1">
+          <button
+            type="button"
+            onClick={() => setFilterCat("ALL")}
+            className={cx("rounded-full px-2.5 py-1 text-xs font-medium", filterCat === "ALL" ? "bg-ink-900 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200")}
+          >
+            All
+          </button>
+          {CATEGORIES.map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setFilterCat(k)}
+              className={cx("rounded-full px-2.5 py-1 text-xs font-medium", filterCat === k ? "bg-ink-900 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200")}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
       {list.length === 0 ? (
         <Card>
           <EmptyState icon={<ImagePlus className="size-6" />} title={tab === "SCHEDULED" ? tr("No media scheduled") : tr("Nothing here yet")} text={tr("Upload shop, product and team photos to attract more customers on Google.")} />
@@ -380,50 +482,70 @@ export function GoogleMediaTab() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {list.map((m) => (
             <Card key={m.id} className="overflow-hidden">
-              <img src={m.imagePath} alt="" className="aspect-square w-full object-cover" />
-              <div className="flex items-center justify-between gap-1 p-2">
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold">{CATEGORIES.find((c) => c[0] === m.category)?.[1] ?? m.category}</p>
-                  <p className="text-[11px] text-slate-500">{m.uploadedAt ? tr("Uploaded {d}", { d: when(m.uploadedAt) }) : when(m.scheduledAt)}</p>
+              <img src={m.imagePath} alt={m.caption ?? ""} className="aspect-square w-full object-cover" />
+              <div className="space-y-1.5 p-2.5">
+                <div className="flex items-start justify-between gap-1">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold">{CATEGORIES.find((c) => c[0] === m.category)?.[1] ?? m.category}</p>
+                    <p className="text-[11px] text-slate-500">{m.uploadedAt ? tr("Uploaded {d}", { d: when(m.uploadedAt) }) : when(m.scheduledAt)}</p>
+                    {m.width && m.height && (
+                      <p className="text-[10px] text-slate-400">
+                        {m.width}×{m.height}px{m.sizeBytes ? ` · ${Math.round(m.sizeBytes / 1024)} KB` : ""}
+                      </p>
+                    )}
+                  </div>
+                  {canManage && (m.status === "SCHEDULED" || m.status === "FAILED") && (
+                    <button onClick={() => remove.mutate(m.id)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600" title={tr("Remove")}>
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  )}
                 </div>
-                {m.status === "SCHEDULED" && (
-                  <button onClick={() => remove.mutate(m.id)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600" title={tr("Remove")}>
-                    <Trash2 className="size-4" />
-                  </button>
+                {m.error && <p className="line-clamp-2 text-[11px] text-red-600">{m.error}</p>}
+                {canManage && m.status === "SCHEDULED" && (
+                  <Button size="sm" variant="secondary" className="w-full" onClick={() => uploadNow.mutate(m.id)} loading={uploadNow.isPending && uploadNow.variables === m.id}>
+                    <CloudUpload className="size-3" /> Upload now
+                  </Button>
+                )}
+                {canManage && m.status === "FAILED" && (
+                  <Button size="sm" variant="secondary" className="w-full" onClick={() => retry.mutate(m.id)} loading={retry.isPending && retry.variables === m.id}>
+                    <RotateCcw className="size-3" /> Retry
+                  </Button>
                 )}
               </div>
             </Card>
           ))}
         </div>
       )}
-      <div className="sticky bottom-20 z-10 flex gap-2 lg:bottom-6">
-        <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-40 rounded-full bg-white" aria-label={tr("Photo type")}>
-          {CATEGORIES.map(([k, l]) => (
-            <option key={k} value={k}>
-              {l}
-            </option>
-          ))}
-        </Select>
-        <Button size="lg" className="flex-1" onClick={() => file.current?.click()} loading={upload.isPending}>
-          <CloudUpload className="size-5" /> {tr("Upload media")}
-        </Button>
-        <input
-          ref={file}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          multiple
-          hidden
-          onChange={(e) => {
-            if (e.target.files?.length) upload.mutate(e.target.files);
-            e.target.value = "";
-          }}
-        />
-      </div>
+      {canManage && (
+        <div className="sticky bottom-20 z-10 flex gap-2 lg:bottom-6">
+          <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-40 rounded-full bg-white" aria-label={tr("Photo type")}>
+            {CATEGORIES.map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+          </Select>
+          <Button size="lg" className="flex-1" onClick={() => file.current?.click()} loading={upload.isPending}>
+            <CloudUpload className="size-5" /> {tr("Upload media")}
+          </Button>
+          <input
+            ref={file}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files?.length) upload.mutate(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </div>
+      )}
       <Modal open={info} onClose={() => setInfo(false)} title={tr("Where will it upload?")}>
         <div className="space-y-3 text-sm text-slate-600">
           <p>{tr("Photos go to the")} <b>{tr("Photos")}</b> {tr("section of your Google Business Profile (the listing customers see on Google Maps and Search).")}</p>
           <p>{tr("To look natural to Google, Depioro spreads uploads out: one photo per day, in the order you add them.")}</p>
-          <p>{tr("Good photos: shop front (so people can find you), inside the shop, best-selling products, and your team. JPG or PNG, at least 720×720, max 5 MB.")}</p>
+          <p>{tr("Good photos: shop front (so people can find you), inside the shop, best-selling products, and your team. JPG, PNG or WEBP, minimum 250×250px (720×720px+ recommended), 10 KB – 5 MB.")}</p>
           <p className="text-amber-700">{tr("Right now this runs in test mode until your Google Business Profile is connected.")}</p>
         </div>
       </Modal>

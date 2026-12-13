@@ -611,6 +611,36 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Retry outcome" } },
         },
       },
+      "/ai/google-media": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "List GBP photos and category coverage readiness score",
+          responses: { "200": { description: "GBP media library and coverage summary" } },
+        },
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Upload a magic-byte and resolution-validated photo to the GBP scheduled upload queue (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Photo queued with dimensions and optional quality warning" } },
+        },
+      },
+      "/ai/google-media/{id}/now": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Upload a scheduled GBP photo immediately (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Upload result" } },
+        },
+      },
+      "/ai/google-media/{id}/retry": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Retry a failed GBP photo upload immediately or re-queue it (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Retry outcome" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],
