@@ -12,6 +12,10 @@ export interface CacheStore {
   set<T>(key: string, value: T, ttlMs: number): Promise<void>;
   del(key: string): Promise<void>;
   increment(key: string, windowMs: number): Promise<CounterResult>;
+  /** Acquire a distributed mutex lock for ttlMs; returns true if acquired. */
+  acquireLock(key: string, ttlMs: number): Promise<boolean>;
+  /** Release a previously acquired lock. */
+  releaseLock(key: string): Promise<void>;
   /** Optional synchronous fast-path for in-memory stores. */
   incrementSync?(key: string, windowMs: number): CounterResult;
 }
@@ -30,6 +34,7 @@ export class MemoryCacheStore implements CacheStore {
   readonly backend = "memory" as const;
   private readonly entries = new Map<string, MemoryEntry>();
   private readonly counters = new Map<string, CounterBucket>();
+  private readonly locks = new Map<string, number>();
   private readonly prefix: string;
 
   constructor(prefix = "depioro:") {
@@ -49,6 +54,9 @@ export class MemoryCacheStore implements CacheStore {
     }
     for (const [k, bucket] of this.counters) {
       if (bucket.resetAt <= now) this.counters.delete(k);
+    }
+    for (const [k, expiresAt] of this.locks) {
+      if (expiresAt <= now) this.locks.delete(k);
     }
   }
 
@@ -90,6 +98,19 @@ export class MemoryCacheStore implements CacheStore {
 
   async increment(key: string, windowMs: number): Promise<CounterResult> {
     return this.incrementSync(key, windowMs);
+  }
+
+  async acquireLock(key: string, ttlMs: number): Promise<boolean> {
+    const now = Date.now();
+    const fullKey = this.k(key);
+    const existing = this.locks.get(fullKey);
+    if (existing && existing > now) return false;
+    this.locks.set(fullKey, now + Math.max(1, ttlMs));
+    return true;
+  }
+
+  async releaseLock(key: string): Promise<void> {
+    this.locks.delete(this.k(key));
   }
 }
 
@@ -189,6 +210,32 @@ export class UpstashRestCacheStore implements CacheStore {
     } catch (err) {
       logger.warn("redis_increment_fallback", { error: err instanceof Error ? err.message : String(err) });
       return this.fallback.increment(key, windowMs);
+    }
+  }
+
+  async acquireLock(key: string, ttlMs: number): Promise<boolean> {
+    try {
+      const result = await this.cmd<string | null>([
+        "SET",
+        this.k(key),
+        "1",
+        "NX",
+        "PX",
+        Math.max(1, Math.ceil(ttlMs)),
+      ]);
+      return result === "OK";
+    } catch (err) {
+      logger.warn("redis_lock_fallback", { error: err instanceof Error ? err.message : String(err) });
+      return this.fallback.acquireLock(key, ttlMs);
+    }
+  }
+
+  async releaseLock(key: string): Promise<void> {
+    try {
+      await this.cmd(["DEL", this.k(key)]);
+    } catch (err) {
+      logger.warn("redis_unlock_fallback", { error: err instanceof Error ? err.message : String(err) });
+      await this.fallback.releaseLock(key);
     }
   }
 }

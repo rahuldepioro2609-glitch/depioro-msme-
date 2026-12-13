@@ -13,7 +13,7 @@
 | **P004** | Automated Test Harness & GitHub Actions CI | Yes | Yes | Yes | Yes | Fixed `server` test runner (`node --import tsx/esm --test`), added 6 backend unit tests + 4 shared tests (10/10 passing), root `npm test`, and `.github/workflows/ci.yml`. |
 | **P005** | Structured Logging, Correlation IDs & Errors | Yes | Yes | Yes | Yes | Upgraded `logger.ts` with recursive redaction & `AsyncLocalStorage` `requestId`, added `requestIdMiddleware`, standardized `HttpError`/`errorHandler` with `@depioro/shared` `ERROR_CODES`, and passed 13/13 tests. |
 | **P006** | Redis Layer (Distributed Rate Limit & Cache) | Yes | Yes | Yes | Yes | Built pluggable `CacheStore` (`MemoryCacheStore` + zero-dependency `UpstashRestCacheStore` with fail-open fallback), upgraded `createRateLimiter` with `X-RateLimit-*` + `ERROR_CODES.RATE_LIMITED`, added `render.yaml` vars, 16/16 tests passing. |
-| **P007** | BullMQ Worker Architecture | No | No | No | No | Migrate in-process `node-cron` jobs to idempotent queues. |
+| **P007** | BullMQ / Idempotent Worker Architecture | Yes | Yes | Yes | Yes | Added distributed `acquireLock`/`releaseLock` to `CacheStore`, built `JobQueue` with retries & dead-letter ring buffer, refactored `server/src/index.ts` with `WORKER_ENABLED` toggle + graceful stop, 20/20 tests passing. |
 | **P008** | Object Storage Migration (S3 / Cloudflare R2) | No | No | No | No | Move `StoredImage` binary blobs out of PostgreSQL. |
 | **P009** | OpenAPI 3.1 Spec & `/api/v1` Versioning | No | No | No | No | Zod-to-OpenAPI generation + `/api/v1` alias. |
 | **P010** | Staging/Prod Parity, DB Seeding & Probes | No | No | No | No | Seed Render DB + idempotent seed CLI + readiness checks. |

@@ -53,6 +53,7 @@ export const config = {
     fromNumber: env("TWILIO_FROM_NUMBER", ""),
   },
   automationCron: env("AUTOMATION_CRON", "*/15 * * * *"),
+  workerEnabled: env("WORKER_ENABLED", "true").toLowerCase() !== "false",
   /** Public base URL of this API (used for poster image links that Facebook/Instagram must download). */
   // in production the API and the web app share one address
   publicApiUrl: env("PUBLIC_API_URL", isProd ? webUrl : `http://localhost:${process.env.PORT ?? "4000"}`).replace(/\/$/, ""),

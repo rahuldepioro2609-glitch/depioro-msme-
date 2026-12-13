@@ -91,6 +91,10 @@ test("createRateLimiter works with async distributed store and sets X-RateLimit 
       count += 1;
       return { count, resetAt: Date.now() + windowMs };
     },
+    async acquireLock() {
+      return true;
+    },
+    async releaseLock() {},
   };
 
   const limiter = createRateLimiter({
