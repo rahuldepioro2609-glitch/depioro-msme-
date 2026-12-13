@@ -39,13 +39,14 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P021** | Short-Lived Access JWT & Rotating `RefreshSession` | Yes | Yes | Yes | Yes | Added `RefreshSession` Prisma model, `sessions.ts` rotating token engine with OAuth2 reuse detection & audit logs, 15m access JWT + instant session check, `/auth/refresh`, `/auth/logout`, `/auth/sessions*` routes + OpenAPI, Web silent refresh retry (`api.ts`), and `ActiveSessionsCard.tsx` in Settings; 33/33 tests passing. |
 | **P022** | `HttpOnly` Cookie Auth for Web + CSRF Protection | Yes | Yes | Yes | Yes | Built zero-dependency `cookies.ts` (`depioro_rt` `HttpOnly; SameSite=Lax; Path=/api` + `depioro_csrf` double-submit CSRF middleware + `GET /api/auth/csrf`), enabled CORS `credentials: true`, removed refresh tokens from Web `localStorage` (in-memory 15m JWT + cookie silent boot), kept Mobile Bearer compatibility, 37/37 tests passing. |
+| **P023** | Transactional Email Engine (Resend + Templates) | Yes | Yes | Yes | Yes | Built zero-dependency Resend/mock `providers/email.ts` + 4 XSS-safe branded HTML templates (`emailTemplates.ts`), wired into register, `/auth/resend-verification`, forgot/reset password, and token-reuse security alerts, exposed `emailProvider` on `/api/ready`, added `EmailVerifyBanner.tsx` + `Login.tsx` token links, 40/40 tests passing. |
 
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
-| Stage 03 | P021–P030 | Authentication & Identity | In Progress (2/10) |
+| Stage 03 | P021–P030 | Authentication & Identity | In Progress (3/10) |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |

@@ -85,8 +85,10 @@ export const config = {
     webhookSecret: env("RAZORPAY_WEBHOOK_SECRET", ""),
   },
   email: {
-    provider: env("EMAIL_PROVIDER", "mock"),
-    from: env("EMAIL_FROM", "support@depioro.ai"),
+    provider: env("EMAIL_PROVIDER", "auto"), // auto | resend | mock
+    from: env("EMAIL_FROM", "DEPIORO AI <noreply@depioro.ai>"),
+    replyTo: env("EMAIL_REPLY_TO", "support@depioro.ai"),
+    resendApiKey: env("RESEND_API_KEY", ""),
   },
   redis: {
     url: env("REDIS_URL", ""),

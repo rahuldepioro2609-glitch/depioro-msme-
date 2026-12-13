@@ -1,6 +1,8 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
+import { email } from "../providers/email.js";
+import { securityAlertTemplate } from "./emailTemplates.js";
 import { HttpError } from "./http.js";
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
@@ -127,7 +129,7 @@ export async function rotateRefreshSession(
   }
 
   if (state === "REUSED" && existing) {
-    await prisma.$transaction([
+    const [, , affectedUser] = await prisma.$transaction([
       prisma.refreshSession.updateMany({
         where: { userId: existing.userId, familyId: existing.familyId, revokedAt: null },
         data: { revokedAt: now },
@@ -142,7 +144,21 @@ export async function rotateRefreshSession(
           meta: { familyId: existing.familyId, deviceLabel: existing.deviceLabel },
         },
       }),
+      prisma.user.findUnique({
+        where: { id: existing.userId },
+        select: { email: true, name: true },
+      }),
     ]);
+    if (affectedUser?.email) {
+      const tpl = securityAlertTemplate({
+        name: affectedUser.name,
+        eventTitle: "Suspicious session token reuse detected",
+        deviceLabel: existing.deviceLabel,
+        ip: meta.ip ?? existing.ip,
+        settingsUrl: `${config.webUrl}/settings`,
+      });
+      void email.send({ to: affectedUser.email, ...tpl, tags: [{ name: "category", value: "security_alert" }] });
+    }
     throw new HttpError(401, "Security alert: session was revoked due to token reuse. Please sign in again.");
   }
 

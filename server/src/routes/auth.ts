@@ -25,6 +25,8 @@ import {
   revokeSessionByToken,
   rotateRefreshSession,
 } from "../lib/sessions.js";
+import { passwordChangedTemplate, passwordResetTemplate, verifyEmailTemplate } from "../lib/emailTemplates.js";
+import { email } from "../providers/email.js";
 import { sms } from "../providers/sms.js";
 
 export const authRouter = Router();
@@ -192,6 +194,12 @@ authRouter.post("/register", async (req, res) => {
     },
   });
 
+  const verifyTpl = verifyEmailTemplate({
+    name: user.name,
+    verifyUrl: `${config.webUrl}/login?verifyToken=${encodeURIComponent(rawToken)}`,
+  });
+  void email.send({ to: body.email, ...verifyTpl, tags: [{ name: "category", value: "email_verify" }] });
+
   const payload = await buildAuthResponse(user.id, { includeToken: true, req, res });
   res.status(201).json({ ...payload, devVerifyToken: !config.isProd ? rawToken : undefined });
 });
@@ -230,9 +238,37 @@ authRouter.post("/verify-email", async (req, res) => {
   res.json({ ok: true });
 });
 
+authRouter.post("/resend-verification", requireAuth, async (req, res) => {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId } });
+  if (!user.email) throw new HttpError(400, "Add an email address to your account first");
+  if (user.emailVerified) {
+    res.json({ ok: true, alreadyVerified: true });
+    return;
+  }
+  const rawToken = randomBytes(24).toString("hex");
+  await prisma.authToken.create({
+    data: {
+      userId: user.id,
+      type: "EMAIL_VERIFY",
+      tokenHash: hashToken(rawToken),
+      expiresAt: new Date(Date.now() + VERIFY_TTL_MS),
+    },
+  });
+  const verifyTpl = verifyEmailTemplate({
+    name: user.name,
+    verifyUrl: `${config.webUrl}/login?verifyToken=${encodeURIComponent(rawToken)}`,
+  });
+  const sent = await email.send({ to: user.email, ...verifyTpl, tags: [{ name: "category", value: "email_verify" }] });
+  res.json({
+    ok: sent.ok,
+    provider: sent.provider,
+    devVerifyToken: !config.isProd ? rawToken : undefined,
+  });
+});
+
 authRouter.post("/forgot-password", async (req, res) => {
-  const { email } = z.object({ email: z.string().trim().toLowerCase().email() }).parse(req.body);
-  const user = await prisma.user.findUnique({ where: { email } });
+  const { email: targetEmail } = z.object({ email: z.string().trim().toLowerCase().email() }).parse(req.body);
+  const user = await prisma.user.findUnique({ where: { email: targetEmail } });
   if (!user) {
     res.json({ ok: true });
     return;
@@ -246,6 +282,11 @@ authRouter.post("/forgot-password", async (req, res) => {
       expiresAt: new Date(Date.now() + RESET_TTL_MS),
     },
   });
+  const resetTpl = passwordResetTemplate({
+    name: user.name,
+    resetUrl: `${config.webUrl}/login?resetToken=${encodeURIComponent(rawToken)}`,
+  });
+  void email.send({ to: targetEmail, ...resetTpl, tags: [{ name: "category", value: "password_reset" }] });
   res.json({ ok: true, devResetToken: !config.isProd ? rawToken : undefined });
 });
 
@@ -268,14 +309,26 @@ authRouter.post("/reset-password", async (req, res) => {
   if (!record) throw new HttpError(400, "Reset token is invalid or expired");
 
   const now = new Date();
-  await prisma.$transaction([
+  const [, updatedUser] = await prisma.$transaction([
     prisma.authToken.update({ where: { id: record.id }, data: { consumedAt: now } }),
-    prisma.user.update({ where: { id: record.userId }, data: { passwordHash: hashPassword(body.password) } }),
+    prisma.user.update({
+      where: { id: record.userId },
+      data: { passwordHash: hashPassword(body.password) },
+      select: { email: true, name: true },
+    }),
     prisma.refreshSession.updateMany({
       where: { userId: record.userId, revokedAt: null },
       data: { revokedAt: now },
     }),
   ]);
+  if (updatedUser.email) {
+    const changedTpl = passwordChangedTemplate({
+      name: updatedUser.name,
+      ip: sessionMeta(req).ip,
+      settingsUrl: `${config.webUrl}/settings`,
+    });
+    void email.send({ to: updatedUser.email, ...changedTpl, tags: [{ name: "category", value: "password_changed" }] });
+  }
   res.json({ ok: true });
 });
 

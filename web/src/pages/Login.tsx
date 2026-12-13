@@ -1,6 +1,6 @@
 import { ArrowLeft, Mail, MapPin, MessageCircle, MessageSquareReply, Phone, Sparkles, Store } from "lucide-react";
 import { Logo } from "../components/Logo";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { post } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { Business, User } from "../lib/types";
@@ -43,6 +43,24 @@ export function LoginPage() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const vt = params.get("verifyToken");
+    const rt = params.get("resetToken");
+    if (vt) {
+      setMethod("email");
+      setEmailMode("signin");
+      post("/auth/verify-email", { token: vt })
+        .then(() => setInfo("Email verified! You can sign in now."))
+        .catch((err) => setError(errorText(err)));
+    } else if (rt) {
+      setMethod("email");
+      setEmailMode("reset");
+      setResetToken(rt);
+      setInfo("Enter a new password to complete your reset.");
+    }
+  }, []);
 
   async function requestOtp(e?: React.FormEvent) {
     e?.preventDefault();

@@ -51,6 +51,7 @@ import { useTheme } from "../lib/theme";
 import type { Business } from "../lib/types";
 import { ActivityDrawer } from "./ActivityDrawer";
 import { CommandPalette } from "./CommandPalette";
+import { EmailVerifyBanner } from "./EmailVerifyBanner";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { GeminiChatbox } from "./GeminiChatbox";
 import { HelpButton, NotificationsButton } from "./HeaderActions";
@@ -546,6 +547,7 @@ export function Layout() {
 
         <main id="main-content" tabIndex={-1} className="flex-1 px-4 pb-28 pt-5 outline-none sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
           <div key={`${business.id}:${location.pathname}`} className="mx-auto max-w-6xl">
+            <EmailVerifyBanner />
             <ErrorBoundary compact resetKey={`${business.id}:${location.pathname}${location.search}`}>
               <Suspense fallback={<PageSkeleton />}>
                 <Outlet />

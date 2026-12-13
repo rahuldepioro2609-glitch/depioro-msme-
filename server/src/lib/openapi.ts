@@ -151,6 +151,14 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSRF token issued" } },
         },
       },
+      "/auth/resend-verification": {
+        post: {
+          tags: ["Auth"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send a fresh email verification link to the authenticated user's email address",
+          responses: { "200": { description: "Verification email dispatched" }, "400": { description: "No email configured" } },
+        },
+      },
       "/auth/refresh": {
         post: {
           tags: ["Auth"],

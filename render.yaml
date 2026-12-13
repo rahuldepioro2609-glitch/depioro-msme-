@@ -66,9 +66,13 @@ services:
       - key: WHATSAPP_TEMPLATE_NAME
         sync: false
       - key: EMAIL_PROVIDER
-        value: mock
+        value: auto
       - key: EMAIL_FROM
-        value: noreply@depioro.ai
+        value: DEPIORO AI <noreply@depioro.ai>
+      - key: EMAIL_REPLY_TO
+        value: support@depioro.ai
+      - key: RESEND_API_KEY
+        sync: false
       - key: UPSTASH_REDIS_REST_URL
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN

@@ -17,6 +17,7 @@ import { objectStorage } from "./lib/objectStorage.js";
 import { buildOpenApiSpec, rewriteApiVersionPath } from "./lib/openapi.js";
 import { createRateLimiter } from "./lib/rateLimit.js";
 import { requestIdMiddleware } from "./lib/requestId.js";
+import { email } from "./providers/email.js";
 import { adminRouter } from "./routes/admin.js";
 import { agentRouter } from "./routes/agent.js";
 import { aiRouter } from "./routes/ai.js";
@@ -149,6 +150,7 @@ export function createApp() {
         plansSeeded: planCount > 0,
         planCount,
         aiProvider: activeAiProvider(),
+        emailProvider: email.name,
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
