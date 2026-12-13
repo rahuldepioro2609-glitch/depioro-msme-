@@ -20,6 +20,10 @@ export interface User {
   id: string;
   phone: string | null;
   email?: string | null;
+  emailVerified?: boolean;
+  hasPassword?: boolean;
+  googleLinked?: boolean;
+  avatarUrl?: string | null;
   name: string | null;
   role?: string;
 }

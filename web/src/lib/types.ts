@@ -36,6 +36,8 @@ export interface User {
   email?: string | null;
   emailVerified?: boolean;
   hasPassword?: boolean;
+  googleLinked?: boolean;
+  avatarUrl?: string | null;
   name: string | null;
   role?: "OWNER" | "ADMIN" | "SUPER_ADMIN";
   isAdmin?: boolean;

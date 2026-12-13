@@ -5,6 +5,7 @@ import { post } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { Business, User } from "../lib/types";
 import { tr } from "../lib/i18n";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { LanguageSwitch } from "../components/LanguageSwitch";
 import { PasswordStrengthMeter } from "../components/PasswordStrengthMeter";
 import { Button, Field, Input, cx, errorText } from "../components/ui";
@@ -49,6 +50,19 @@ export function LoginPage() {
     const params = new URLSearchParams(window.location.search);
     const vt = params.get("verifyToken");
     const rt = params.get("resetToken");
+    const oauth = params.get("oauth");
+    const oauthError = params.get("oauthError");
+    const returnTo = params.get("returnTo");
+    if (oauth === "google") {
+      const safeTarget = returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/";
+      window.location.replace(safeTarget);
+      return;
+    }
+    if (oauthError) {
+      setError(oauthError);
+      window.history.replaceState({}, "", "/login");
+      return;
+    }
     if (vt) {
       setMethod("email");
       setEmailMode("signin");
@@ -308,6 +322,8 @@ export function LoginPage() {
               </div>
             </form>
           )}
+
+          <GoogleSignInButton />
         </div>
       </div>
     </div>

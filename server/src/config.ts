@@ -66,11 +66,16 @@ export const config = {
     maxCallsPerHour: Number(env("AI_MAX_CALLS_PER_HOUR", "60")),
   },
   googlePlacesKey: env("GOOGLE_PLACES_API_KEY", ""),
-  /** Google Business Profile OAuth app (Google Cloud → APIs & Services → Credentials → OAuth client, type "Web application"). */
+  /** Google OAuth app (Google Cloud → APIs & Services → Credentials → OAuth client). Shared for GBP & Sign-In. */
   google: {
     clientId: env("GOOGLE_CLIENT_ID", ""),
     clientSecret: env("GOOGLE_CLIENT_SECRET", ""),
     redirectUri: env("GOOGLE_OAUTH_REDIRECT", ""), // default: {PUBLIC_API_URL}/api/google/oauth/callback
+    authRedirectUri: env("GOOGLE_AUTH_REDIRECT", ""), // default: {PUBLIC_API_URL}/api/auth/google/callback
+    mobileClientIds: env("GOOGLE_MOBILE_CLIENT_IDS", "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
   },
   /** Key used to encrypt stored OAuth tokens (falls back to JWT_SECRET). */
   tokenKey: env("TOKEN_ENCRYPTION_KEY", "") || env("JWT_SECRET"),

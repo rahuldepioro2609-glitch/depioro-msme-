@@ -70,6 +70,9 @@ export async function api<T = unknown>(path: string, options: { method?: string;
 
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>(path, { method: "POST", body });
 export const put = <T = unknown>(path: string, body: unknown) => api<T>(path, { method: "PUT", body });
+export const getAuthProviders = () =>
+  api<{ google: { enabled: boolean; webRedirectEnabled: boolean; clientId: string | null } }>("/auth/providers");
+export const signInWithGoogleToken = <T = unknown>(idToken: string) => post<T>("/auth/google", { idToken });
 
 /** Tiny data-fetching hook: { data, loading, error, reload }. */
 export function useApi<T>(path: string | null, refreshKey?: unknown) {

@@ -205,6 +205,27 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Security audit events" } },
         },
       },
+      "/auth/providers": {
+        get: {
+          tags: ["Auth"],
+          summary: "List enabled third-party identity providers (Google OAuth) and public client configuration",
+          responses: { "200": { description: "Auth providers configuration" } },
+        },
+      },
+      "/auth/google/start": {
+        get: {
+          tags: ["Auth"],
+          summary: "Start Google OAuth 2.0 sign-in / sign-up redirect flow with HMAC-signed CSRF state",
+          responses: { "302": { description: "Redirect to Google OAuth consent screen" } },
+        },
+      },
+      "/auth/google": {
+        post: {
+          tags: ["Auth"],
+          summary: "Verify a Google ID token (Web GIS or Mobile) and sign in or link account by verified email",
+          responses: { "200": { description: "Authenticated with access JWT and rotating refresh session" }, "401": { description: "Invalid Google ID token" } },
+        },
+      },
       "/business": {
         get: {
           tags: ["Business"],

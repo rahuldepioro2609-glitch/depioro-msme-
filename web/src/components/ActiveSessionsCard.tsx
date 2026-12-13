@@ -30,6 +30,8 @@ const EVENT_LABELS: Record<string, { label: string; warn?: boolean }> = {
   AUTH_LOGIN_LOCKED: { label: "Account temporarily locked after failed attempts", warn: true },
   AUTH_TOKEN_REUSE_DETECTED: { label: "Suspicious session token reuse blocked", warn: true },
   AUTH_PASSWORD_RESET: { label: "Password reset completed" },
+  AUTH_GOOGLE_LOGIN: { label: "Signed in with Google" },
+  AUTH_GOOGLE_LINKED: { label: "Google account linked for sign-in" },
   AUTH_REVOKE_OTHER_SESSIONS: { label: "Signed out other devices" },
   AUTH_REVOKE_ALL_SESSIONS: { label: "Signed out all devices" },
 };

@@ -9,6 +9,7 @@ import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { cacheStore } from "./lib/cache.js";
 import { csrfProtectionMiddleware } from "./lib/cookies.js";
+import { isGoogleAuthConfigured } from "./lib/googleAuth.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
 import { errorHandler, HttpError } from "./lib/http.js";
 import { jobQueue } from "./lib/jobQueue.js";
@@ -151,6 +152,7 @@ export function createApp() {
         planCount,
         aiProvider: activeAiProvider(),
         emailProvider: email.name,
+        googleAuth: isGoogleAuthConfigured(),
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,

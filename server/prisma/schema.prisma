@@ -25,9 +25,11 @@ model User {
   id               String          @id @default(cuid())
   phone            String?         @unique // E.164, e.g. +919876543210
   email            String?         @unique
+  googleId         String?         @unique
   passwordHash     String?
   emailVerified    Boolean         @default(false)
   name             String?
+  avatarUrl        String?
   role             Role            @default(OWNER)
   suspended        Boolean         @default(false)
   activeBusinessId String?

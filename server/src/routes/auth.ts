@@ -15,6 +15,16 @@ import {
   setAuthCookies,
   setCsrfCookie,
 } from "../lib/cookies.js";
+import {
+  buildGoogleAuthUrl,
+  createGoogleAuthState,
+  exchangeGoogleAuthCode,
+  isGoogleAuthConfigured,
+  isGoogleWebRedirectConfigured,
+  verifyGoogleAuthState,
+  verifyGoogleIdToken,
+  type GoogleIdentity,
+} from "../lib/googleAuth.js";
 import { HttpError } from "../lib/http.js";
 import { loginLockout } from "../lib/lockout.js";
 import { normalizePhone } from "../lib/phone.js";
@@ -105,6 +115,8 @@ async function buildAuthResponse(userId: string, opts: { includeToken?: boolean;
       email: user.email,
       emailVerified: user.emailVerified,
       hasPassword: Boolean(user.passwordHash),
+      googleLinked: Boolean(user.googleId),
+      avatarUrl: user.avatarUrl,
       name: user.name,
       role: user.role,
       isAdmin,
@@ -414,6 +426,112 @@ authRouter.post("/reset-password", async (req, res) => {
     })
     .catch(() => {});
   res.json({ ok: true });
+});
+
+// ---------- Google OAuth Sign-In / Sign-Up (Web + Mobile) ----------
+
+async function resolveOrCreateGoogleUser(identity: GoogleIdentity, ip?: string | null) {
+  let user = await prisma.user.findUnique({ where: { googleId: identity.googleId } });
+  let action = "AUTH_GOOGLE_LOGIN";
+
+  if (!user) {
+    const byEmail = await prisma.user.findUnique({ where: { email: identity.email } });
+    if (byEmail) {
+      if (byEmail.suspended) throw new HttpError(403, "Account is suspended or unavailable");
+      user = await prisma.user.update({
+        where: { id: byEmail.id },
+        data: {
+          googleId: identity.googleId,
+          emailVerified: true,
+          name: byEmail.name ?? identity.name,
+          avatarUrl: byEmail.avatarUrl ?? identity.avatarUrl,
+        },
+      });
+      action = "AUTH_GOOGLE_LINKED";
+    } else {
+      user = await prisma.user.create({
+        data: {
+          googleId: identity.googleId,
+          email: identity.email,
+          emailVerified: true,
+          name: identity.name,
+          avatarUrl: identity.avatarUrl,
+        },
+      });
+      action = "AUTH_GOOGLE_LINKED";
+    }
+  } else if (user.suspended) {
+    throw new HttpError(403, "Account is suspended or unavailable");
+  } else if (!user.avatarUrl && identity.avatarUrl) {
+    user = await prisma.user.update({ where: { id: user.id }, data: { avatarUrl: identity.avatarUrl } });
+  }
+
+  await loginLockout.clearFailures(identity.email);
+  void prisma.auditLog
+    .create({
+      data: {
+        actorId: user.id,
+        action,
+        targetType: "User",
+        targetId: user.id,
+        ip: ip ?? null,
+        meta: JSON.stringify({ provider: "google" }),
+      },
+    })
+    .catch(() => {});
+
+  return user;
+}
+
+authRouter.get("/providers", (_req, res) => {
+  res.json({
+    google: {
+      enabled: isGoogleAuthConfigured(),
+      webRedirectEnabled: isGoogleWebRedirectConfigured(),
+      clientId: config.google.clientId || null,
+    },
+  });
+});
+
+authRouter.get("/google/start", (req, res) => {
+  const returnTo = typeof req.query.returnTo === "string" ? req.query.returnTo : "/";
+  const state = createGoogleAuthState({ returnTo });
+  res.redirect(302, buildGoogleAuthUrl(state));
+});
+
+authRouter.get("/google/callback", async (req, res) => {
+  const oauthError = typeof req.query.error === "string" ? req.query.error : "";
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  const stateParam = typeof req.query.state === "string" ? req.query.state : "";
+  const failRedirect = (msg: string) =>
+    res.redirect(302, `${config.webUrl}/login?oauthError=${encodeURIComponent(msg)}`);
+
+  if (oauthError) {
+    failRedirect(oauthError === "access_denied" ? "Google sign-in was cancelled." : `Google sign-in failed (${oauthError}).`);
+    return;
+  }
+  if (!code || !stateParam) {
+    failRedirect("Missing Google sign-in authorization code.");
+    return;
+  }
+  try {
+    const state = verifyGoogleAuthState(stateParam);
+    const identity = await exchangeGoogleAuthCode(code);
+    const user = await resolveOrCreateGoogleUser(identity, sessionMeta(req).ip);
+    await buildAuthResponse(user.id, { includeToken: true, req, res });
+    const target = state.returnTo && state.returnTo !== "/" ? `&returnTo=${encodeURIComponent(state.returnTo)}` : "";
+    res.redirect(302, `${config.webUrl}/login?oauth=google${target}`);
+  } catch (err) {
+    const msg = err instanceof HttpError ? err.message : "Google sign-in failed. Please try again.";
+    failRedirect(msg);
+  }
+});
+
+authRouter.post("/google", async (req, res) => {
+  const { idToken } = z.object({ idToken: z.string().min(20) }).parse(req.body);
+  const identity = await verifyGoogleIdToken(idToken);
+  const user = await resolveOrCreateGoogleUser(identity, sessionMeta(req).ip);
+  res.json(await buildAuthResponse(user.id, { includeToken: true, req, res }));
 });
 
 // ---------- Refresh Token Rotation, HttpOnly Cookies & Session Management ----------

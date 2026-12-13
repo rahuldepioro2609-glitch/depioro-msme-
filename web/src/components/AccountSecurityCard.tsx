@@ -101,6 +101,7 @@ export function AccountSecurityCard() {
               ) : (
                 <Badge color="slate">Phone-Only Login</Badge>
               )}
+              {user?.googleLinked && <Badge color="brand">Google Linked</Badge>}
             </div>
             <p className="mt-0.5 text-sm text-slate-500">
               Verified emails protect billing changes, password recovery, and security alerts.
