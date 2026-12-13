@@ -38,6 +38,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth, useBusiness } from "../lib/auth";
 import { BUSINESS_TOOLS, aiHref } from "../lib/features";
 import { tr } from "../lib/i18n";
+import { WORKSPACE_ROLE_META, resolveWorkspaceRole } from "../lib/rbac";
 import type { ThemeMode } from "../lib/theme";
 import { Kbd, cx } from "./ui";
 
@@ -46,6 +47,8 @@ interface CommandItem {
   group: "Quick Actions" | "Navigate" | "Workspaces";
   label: string;
   hint?: string;
+  badge?: string;
+  badgeClass?: string;
   keywords?: string;
   icon: React.ElementType;
   active?: boolean;
@@ -65,7 +68,7 @@ export function CommandPalette({
 }) {
   const navigate = useNavigate();
   const business = useBusiness();
-  const { user, businesses, switchBusiness } = useAuth();
+  const { user, businesses, workspaceRole, can, switchBusiness } = useAuth();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -104,16 +107,25 @@ export function CommandPalette({
       navigate(path);
     };
 
+    const canMarketingWrite = can("workspace.marketing.manage");
+    const canMarketing = canMarketingWrite || workspaceRole === "VIEWER";
+    const canOps = can("workspace.operations.write") || workspaceRole === "VIEWER";
+    const canBilling = can("workspace.billing");
+
     const quick: CommandItem[] = [
-      {
-        id: "act-post",
-        group: "Quick Actions",
-        label: tr("Create AI Post & Poster"),
-        hint: "Generate festival or offer creative",
-        keywords: "poster social instagram facebook design ai image",
-        icon: Wand2,
-        run: go(aiHref("posts")),
-      },
+      ...(canMarketingWrite
+        ? [
+            {
+              id: "act-post",
+              group: "Quick Actions" as const,
+              label: tr("Create AI Post & Poster"),
+              hint: "Generate festival or offer creative",
+              keywords: "poster social instagram facebook design ai image",
+              icon: Wand2,
+              run: go(aiHref("posts")),
+            },
+          ]
+        : []),
       {
         id: "act-gemini",
         group: "Quick Actions",
@@ -123,15 +135,19 @@ export function CommandPalette({
         icon: Bot,
         run: go(aiHref("assistant")),
       },
-      {
-        id: "act-wa",
-        group: "Quick Actions",
-        label: tr("New WhatsApp Campaign"),
-        hint: "Broadcast offers to customers",
-        keywords: "whatsapp broadcast message campaign",
-        icon: Megaphone,
-        run: go("/marketing"),
-      },
+      ...(canMarketingWrite
+        ? [
+            {
+              id: "act-wa",
+              group: "Quick Actions" as const,
+              label: tr("New WhatsApp Campaign"),
+              hint: "Broadcast offers to customers",
+              keywords: "whatsapp broadcast message campaign",
+              icon: Megaphone,
+              run: go("/marketing"),
+            },
+          ]
+        : []),
       {
         id: "act-website",
         group: "Quick Actions",
@@ -208,28 +224,42 @@ export function CommandPalette({
 
     const nav: CommandItem[] = [
       { id: "nav-home", group: "Navigate", label: tr("Home"), hint: "Overview & growth score", keywords: "dashboard overview home", icon: House, run: go(aiHref("overview")) },
-      { id: "nav-reviews", group: "Navigate", label: tr("Google Reviews"), hint: "Reply & boost rating", keywords: "reviews gbp rating reply stars", icon: MessageSquareReply, run: go(aiHref("reviews")) },
-      { id: "nav-gbp", group: "Navigate", label: tr("Google Profile"), hint: "GBP score & profile info", keywords: "google business profile maps local seo", icon: MapPin, run: go(aiHref("google")) },
-      { id: "nav-gposts", group: "Navigate", label: tr("Google Updates"), hint: "Schedule GBP updates", keywords: "google posts updates offers", icon: CalendarPlus, run: go(aiHref("gposts")) },
-      { id: "nav-gmedia", group: "Navigate", label: tr("Google Photos"), hint: "Manage GBP media", keywords: "photos gallery images media", icon: Images, run: go(aiHref("gmedia")) },
-      { id: "nav-competitors", group: "Navigate", label: tr("Competitors"), hint: "Local competitor radar", keywords: "competitors benchmark ranking seo", icon: Swords, run: go(aiHref("competitors")) },
-      { id: "nav-keywords", group: "Navigate", label: tr("Search Keywords"), hint: "Local search rankings", keywords: "keywords seo search rank", icon: Search, run: go(aiHref("keywords")) },
-      { id: "nav-msettings", group: "Navigate", label: tr("Marketing Settings"), hint: "AI tone & brand voice", keywords: "marketing tone brand voice settings", icon: SlidersHorizontal, run: go(aiHref("settings")) },
-      { id: "nav-customers", group: "Navigate", label: tr("Customers"), hint: "CRM & customer directory", keywords: "crm contacts leads customers", icon: Users, run: go("/customers") },
-      { id: "nav-store", group: "Navigate", label: tr("Online Store"), hint: "Storefront & catalog", keywords: "store shop ecommerce website", icon: Globe, run: go("/store") },
-      { id: "nav-products", group: "Navigate", label: tr("Products"), hint: "Inventory & pricing", keywords: "products catalog items inventory", icon: Package, run: go("/products") },
-      { id: "nav-orders", group: "Navigate", label: tr("Orders"), hint: "Incoming customer orders", keywords: "orders checkout delivery", icon: ShoppingBag, run: go("/orders") },
-      ...(BUSINESS_TOOLS
+      ...(canMarketing
+        ? [
+            { id: "nav-reviews", group: "Navigate" as const, label: tr("Google Reviews"), hint: "Reply & boost rating", keywords: "reviews gbp rating reply stars", icon: MessageSquareReply, run: go(aiHref("reviews")) },
+            { id: "nav-gbp", group: "Navigate" as const, label: tr("Google Profile"), hint: "GBP score & profile info", keywords: "google business profile maps local seo", icon: MapPin, run: go(aiHref("google")) },
+            { id: "nav-gposts", group: "Navigate" as const, label: tr("Google Updates"), hint: "Schedule GBP updates", keywords: "google posts updates offers", icon: CalendarPlus, run: go(aiHref("gposts")) },
+            { id: "nav-gmedia", group: "Navigate" as const, label: tr("Google Photos"), hint: "Manage GBP media", keywords: "photos gallery images media", icon: Images, run: go(aiHref("gmedia")) },
+            { id: "nav-competitors", group: "Navigate" as const, label: tr("Competitors"), hint: "Local competitor radar", keywords: "competitors benchmark ranking seo", icon: Swords, run: go(aiHref("competitors")) },
+            { id: "nav-keywords", group: "Navigate" as const, label: tr("Search Keywords"), hint: "Local search rankings", keywords: "keywords seo search rank", icon: Search, run: go(aiHref("keywords")) },
+            ...(canMarketingWrite
+              ? [{ id: "nav-msettings", group: "Navigate" as const, label: tr("Marketing Settings"), hint: "AI tone & brand voice", keywords: "marketing tone brand voice settings", icon: SlidersHorizontal, run: go(aiHref("settings")) }]
+              : []),
+            { id: "nav-store", group: "Navigate" as const, label: tr("Online Store"), hint: "Storefront & catalog", keywords: "store shop ecommerce website", icon: Globe, run: go("/store") },
+          ]
+        : []),
+      ...(canOps
+        ? [
+            { id: "nav-customers", group: "Navigate" as const, label: tr("Customers"), hint: "CRM & customer directory", keywords: "crm contacts leads customers", icon: Users, run: go("/customers") },
+            { id: "nav-products", group: "Navigate" as const, label: tr("Products"), hint: "Inventory & pricing", keywords: "products catalog items inventory", icon: Package, run: go("/products") },
+            { id: "nav-orders", group: "Navigate" as const, label: tr("Orders"), hint: "Incoming customer orders", keywords: "orders checkout delivery", icon: ShoppingBag, run: go("/orders") },
+          ]
+        : []),
+      ...(BUSINESS_TOOLS && canOps
         ? [
             { id: "nav-khata", group: "Navigate" as const, label: tr("Khata"), hint: "Udhaar & ledger", keywords: "khata ledger credit udhaar", icon: BookOpen, run: go("/khata") },
             { id: "nav-bills", group: "Navigate" as const, label: tr("GST Bills"), hint: "Invoices & billing", keywords: "gst invoice bill tax", icon: FileText, run: go("/bills") },
             { id: "nav-reports", group: "Navigate" as const, label: tr("GST Reports"), hint: "Sales & tax reports", keywords: "reports gst analytics summary", icon: BarChart3, run: go("/reports") },
-            { id: "nav-auto", group: "Navigate" as const, label: tr("Automation"), hint: "Reminders & workflows", keywords: "automation reminders triggers", icon: Zap, run: go("/automation") },
+            ...(can("workspace.operations.write")
+              ? [{ id: "nav-auto", group: "Navigate" as const, label: tr("Automation"), hint: "Reminders & workflows", keywords: "automation reminders triggers", icon: Zap, run: go("/automation") }]
+              : []),
           ]
         : []),
-      { id: "nav-billing", group: "Navigate", label: tr("Billing & Credits"), hint: `${business.aiCredits ?? 50} AI credits available`, keywords: "billing plan credits subscription payment", icon: CreditCard, run: go("/billing") },
+      ...(canBilling
+        ? [{ id: "nav-billing", group: "Navigate" as const, label: tr("Billing & Credits"), hint: `${business.aiCredits ?? 50} AI credits available`, keywords: "billing plan credits subscription payment", icon: CreditCard, run: go("/billing") }]
+        : []),
       { id: "nav-support", group: "Navigate", label: tr("Help & Support"), hint: "Tickets & guides", keywords: "support help ticket contact", icon: LifeBuoy, run: go("/support") },
-      { id: "nav-settings", group: "Navigate", label: tr("Business Settings"), hint: "Profile, GSTIN & integrations", keywords: "settings profile gstin account", icon: Settings, run: go("/settings") },
+      { id: "nav-settings", group: "Navigate", label: tr("Business Settings"), hint: "Profile, GSTIN, team & security", keywords: "settings profile gstin account team", icon: Settings, run: go("/settings") },
       ...(user?.isAdmin
         ? [{ id: "nav-admin", group: "Navigate" as const, label: tr("Super Admin"), hint: "Platform console", keywords: "admin super platform", icon: ShieldCheck, run: go("/admin") }]
         : []),
@@ -237,23 +267,29 @@ export function CommandPalette({
 
     const workspaceItems: CommandItem[] =
       businesses.length > 1
-        ? businesses.map((b) => ({
-            id: `ws-${b.id}`,
-            group: "Workspaces",
-            label: b.name,
-            hint: b.city || b.category || "Switch workspace",
-            keywords: `workspace switch business ${b.name} ${b.city ?? ""}`,
-            icon: Building2,
-            active: b.id === business.id,
-            run: async () => {
-              setOpen(false);
-              if (b.id !== business.id) await switchBusiness(b.id);
-            },
-          }))
+        ? businesses.map((b) => {
+            const bRole = resolveWorkspaceRole(b.workspaceRole);
+            const bMeta = WORKSPACE_ROLE_META[bRole];
+            return {
+              id: `ws-${b.id}`,
+              group: "Workspaces",
+              label: b.name,
+              hint: b.city || b.category || "Switch workspace",
+              badge: bMeta.shortLabel,
+              badgeClass: bMeta.badgeClass,
+              keywords: `workspace switch business ${b.name} ${b.city ?? ""} ${bMeta.label}`,
+              icon: Building2,
+              active: b.id === business.id,
+              run: async () => {
+                setOpen(false);
+                if (b.id !== business.id) await switchBusiness(b.id);
+              },
+            };
+          })
         : [];
 
     return [...quick, ...nav, ...workspaceItems];
-  }, [navigate, business.id, business.storeSlug, business.aiCredits, businesses, switchBusiness, user?.isAdmin, theme, onToggleTheme, onToggleSidebar, onAddBusiness]);
+  }, [navigate, business.id, business.storeSlug, business.aiCredits, businesses, workspaceRole, can, switchBusiness, user?.isAdmin, theme, onToggleTheme, onToggleSidebar, onAddBusiness]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -363,6 +399,11 @@ export function CommandPalette({
                         <p className="truncate font-semibold">{item.label}</p>
                         {item.hint && <p className="truncate text-xs text-slate-500">{item.hint}</p>}
                       </div>
+                      {item.badge && (
+                        <span className={cx("shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold leading-none", item.badgeClass)}>
+                          {item.badge}
+                        </span>
+                      )}
                       {item.active && <Check className="size-4 shrink-0 text-brand-600" />}
                       {selected && !item.active && <CornerDownLeft className="size-3.5 shrink-0 text-brand-500" />}
                     </button>

@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   CreditCard,
+  Eye,
   ExternalLink,
   FileText,
   Globe,
@@ -47,6 +48,7 @@ import { useAuth, useBusiness } from "../lib/auth";
 import { AI_TABS, BUSINESS_TOOLS, aiHref, type AiTab } from "../lib/features";
 import { initials } from "../lib/format";
 import { tr } from "../lib/i18n";
+import { WORKSPACE_ROLE_META, resolveWorkspaceRole, type WorkspacePermission } from "../lib/rbac";
 import { useTheme } from "../lib/theme";
 import type { Business } from "../lib/types";
 import { ActivityDrawer } from "./ActivityDrawer";
@@ -66,6 +68,8 @@ interface NavItem {
   tab?: AiTab;
   to?: string;
   badge?: "orders" | "reviews";
+  permission?: WorkspacePermission;
+  allowViewer?: boolean;
 }
 
 const SIDEBAR_STORAGE_KEY = "depioro.sidebar.collapsed";
@@ -76,36 +80,36 @@ const OVERVIEW: NavItem[] = [
 ];
 
 const MARKETING: NavItem[] = [
-  { label: tr("Create Post & Poster"), icon: Wand2, tab: "posts" },
-  { label: tr("WhatsApp Campaigns"), icon: Megaphone, to: "/marketing" },
-  { label: tr("Google Reviews"), icon: MessageSquareReply, tab: "reviews", badge: "reviews" },
-  { label: tr("Google Profile"), icon: MapPin, tab: "google" },
-  { label: tr("Google Updates"), icon: CalendarPlus, tab: "gposts" },
+  { label: tr("Create Post & Poster"), icon: Wand2, tab: "posts", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("WhatsApp Campaigns"), icon: Megaphone, to: "/marketing", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Google Reviews"), icon: MessageSquareReply, tab: "reviews", badge: "reviews", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Google Profile"), icon: MapPin, tab: "google", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Google Updates"), icon: CalendarPlus, tab: "gposts", permission: "workspace.marketing.manage", allowViewer: true },
 ];
 
 const ADVANCED_MARKETING: NavItem[] = [
-  { label: tr("Google Photos"), icon: Images, tab: "gmedia" },
-  { label: tr("Competitors"), icon: Swords, tab: "competitors" },
-  { label: tr("Search Keywords"), icon: Search, tab: "keywords" },
-  { label: tr("Marketing Settings"), icon: SlidersHorizontal, tab: "settings" },
+  { label: tr("Google Photos"), icon: Images, tab: "gmedia", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Competitors"), icon: Swords, tab: "competitors", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Search Keywords"), icon: Search, tab: "keywords", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Marketing Settings"), icon: SlidersHorizontal, tab: "settings", permission: "workspace.marketing.manage" },
 ];
 
 const STORE_CUSTOMERS: NavItem[] = [
-  { label: tr("Customers"), icon: Users, to: "/customers" },
-  { label: tr("Online Store"), icon: Globe, to: "/store" },
-  { label: tr("Products"), icon: Package, to: "/products" },
-  { label: tr("Orders"), icon: ShoppingBag, to: "/orders", badge: "orders" },
+  { label: tr("Customers"), icon: Users, to: "/customers", permission: "workspace.operations.write", allowViewer: true },
+  { label: tr("Online Store"), icon: Globe, to: "/store", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Products"), icon: Package, to: "/products", permission: "workspace.operations.write", allowViewer: true },
+  { label: tr("Orders"), icon: ShoppingBag, to: "/orders", badge: "orders", permission: "workspace.operations.write", allowViewer: true },
 ];
 
 const BUSINESS_NAV: NavItem[] = [
-  { label: tr("Khata"), icon: BookOpen, to: "/khata" },
-  { label: tr("GST Bills"), icon: FileText, to: "/bills" },
-  { label: tr("GST Reports"), icon: BarChart3, to: "/reports" },
-  { label: tr("Automation"), icon: Zap, to: "/automation" },
+  { label: tr("Khata"), icon: BookOpen, to: "/khata", permission: "workspace.operations.write", allowViewer: true },
+  { label: tr("GST Bills"), icon: FileText, to: "/bills", permission: "workspace.operations.write", allowViewer: true },
+  { label: tr("GST Reports"), icon: BarChart3, to: "/reports", permission: "workspace.operations.write", allowViewer: true },
+  { label: tr("Automation"), icon: Zap, to: "/automation", permission: "workspace.operations.write" },
 ];
 
 const ACCOUNT: NavItem[] = [
-  { label: tr("Billing & Credits"), icon: CreditCard, to: "/billing" },
+  { label: tr("Billing & Credits"), icon: CreditCard, to: "/billing", permission: "workspace.billing" },
   { label: tr("Help & Support"), icon: LifeBuoy, to: "/support" },
   { label: tr("Business Settings"), icon: Settings, to: "/settings" },
 ];
@@ -138,7 +142,23 @@ function readInitialCollapsed(): boolean {
 
 export function Layout() {
   const business = useBusiness();
-  const { user, businesses, switchBusiness, addBusiness, logout } = useAuth();
+  const { user, businesses, workspaceRole, can, switchBusiness, addBusiness, logout } = useAuth();
+  const roleMeta = WORKSPACE_ROLE_META[workspaceRole];
+  const canBilling = can("workspace.billing");
+  const canSeeNav = (n: NavItem) => {
+    if (!n.permission) return true;
+    if (can(n.permission)) return true;
+    if (n.allowViewer && workspaceRole === "VIEWER") return true;
+    return false;
+  };
+  const ownedWorkspaces = useMemo(
+    () => businesses.filter((b) => resolveWorkspaceRole(b.workspaceRole) === "OWNER"),
+    [businesses],
+  );
+  const sharedWorkspaces = useMemo(
+    () => businesses.filter((b) => resolveWorkspaceRole(b.workspaceRole) !== "OWNER"),
+    [businesses],
+  );
   const { theme, toggleTheme } = useTheme();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -268,12 +288,48 @@ export function Layout() {
     </Link>
   );
 
-  const group = (title: string, items: NavItem[], compact = false) => (
-    <div className="mt-4">
-      {!compact && <p className="mb-1 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{title}</p>}
-      <nav className="flex flex-col gap-0.5">{items.map((n) => item(n, compact))}</nav>
-    </div>
-  );
+  const group = (title: string, items: NavItem[], compact = false) => {
+    const visible = items.filter(canSeeNav);
+    if (visible.length === 0) return null;
+    return (
+      <div className="mt-4">
+        {!compact && <p className="mb-1 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{title}</p>}
+        <nav className="flex flex-col gap-0.5">{visible.map((n) => item(n, compact))}</nav>
+      </div>
+    );
+  };
+
+  const renderWorkspaceRow = (b: Business) => {
+    const bRole = resolveWorkspaceRole(b.workspaceRole);
+    const bRoleMeta = WORKSPACE_ROLE_META[bRole];
+    const active = b.id === business.id;
+    return (
+      <button
+        key={b.id}
+        type="button"
+        onClick={async () => {
+          if (!active) {
+            await switchBusiness(b.id);
+            toast(`Switched to ${b.name} (${bRoleMeta.label})`);
+          }
+          setSwitcherOpen(false);
+        }}
+        className={cx(
+          "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition",
+          active ? "bg-brand-50 text-brand-700" : "text-slate-700 hover:bg-slate-50",
+        )}
+      >
+        <Building2 className="size-3.5 shrink-0" />
+        <span className="flex-1 truncate">{b.name}</span>
+        <span className={cx("shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none", bRoleMeta.badgeClass)}>
+          {bRoleMeta.shortLabel}
+        </span>
+        {active && <Check className="size-3.5 shrink-0 text-brand-600" />}
+      </button>
+    );
+  };
+
+  const visibleAdvanced = ADVANCED_MARKETING.filter(canSeeNav);
 
   const renderSidebar = (compact = false) => (
     <div className="flex h-full flex-col">
@@ -300,7 +356,7 @@ export function Layout() {
               setCollapsed(false);
               setSwitcherOpen(true);
             }}
-            title={`${business.name} — Switch workspace`}
+            title={`${business.name} (${roleMeta.label}) — Switch workspace`}
             className="bg-night flex size-9 items-center justify-center rounded-xl text-xs font-bold text-white shadow-sm transition hover:opacity-90"
           >
             {initials(business.name)}
@@ -317,33 +373,37 @@ export function Layout() {
                 {initials(business.name)}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-bold text-slate-900">{business.name}</p>
+                <div className="flex items-center gap-1.5">
+                  <p className="truncate text-xs font-bold text-slate-900">{business.name}</p>
+                  {workspaceRole !== "OWNER" && (
+                    <span className={cx("shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-bold leading-none", roleMeta.badgeClass)}>
+                      {roleMeta.shortLabel}
+                    </span>
+                  )}
+                </div>
                 <p className="truncate text-[11px] text-slate-500">{business.city || business.category || "DEPIORO AI"}</p>
               </div>
               <ChevronsUpDown className="size-3.5 shrink-0 text-slate-400" />
             </button>
 
             {switcherOpen && (
-              <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-elevated">
-                <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Workspaces</p>
-                {businesses.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={async () => {
-                      if (b.id !== business.id) await switchBusiness(b.id);
-                      setSwitcherOpen(false);
-                    }}
-                    className={cx(
-                      "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium",
-                      b.id === business.id ? "bg-brand-50 text-brand-700" : "text-slate-700 hover:bg-slate-50",
-                    )}
-                  >
-                    <Building2 className="size-3.5 shrink-0" />
-                    <span className="flex-1 truncate">{b.name}</span>
-                    {b.id === business.id && <Check className="size-3.5 shrink-0" />}
-                  </button>
-                ))}
+              <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-elevated">
+                {ownedWorkspaces.length > 0 && (
+                  <>
+                    <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {sharedWorkspaces.length > 0 ? `Your Businesses (${ownedWorkspaces.length})` : `Workspaces (${businesses.length})`}
+                    </p>
+                    {ownedWorkspaces.map(renderWorkspaceRow)}
+                  </>
+                )}
+                {sharedWorkspaces.length > 0 && (
+                  <>
+                    <p className={cx("px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400", ownedWorkspaces.length > 0 && "mt-1 border-t border-slate-100 pt-2")}>
+                      Shared With You ({sharedWorkspaces.length})
+                    </p>
+                    {sharedWorkspaces.map(renderWorkspaceRow)}
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -363,7 +423,7 @@ export function Layout() {
       {group(tr("Overview"), OVERVIEW, compact)}
       {group(tr("Marketing"), MARKETING, compact)}
 
-      {!compact && (
+      {!compact && visibleAdvanced.length > 0 && (
         <div className="mt-1">
           <button
             type="button"
@@ -374,7 +434,7 @@ export function Layout() {
             <span>{tr("Advanced SEO tools")}</span>
             <ChevronDown className={cx("size-3.5 transition", (advancedOpen || onAdvancedTab) && "rotate-180")} />
           </button>
-          {(advancedOpen || onAdvancedTab) && <nav className="mt-0.5 flex flex-col gap-0.5 pl-1">{ADVANCED_MARKETING.map((n) => item(n, false))}</nav>}
+          {(advancedOpen || onAdvancedTab) && <nav className="mt-0.5 flex flex-col gap-0.5 pl-1">{visibleAdvanced.map((n) => item(n, false))}</nav>}
         </div>
       )}
 
@@ -384,18 +444,30 @@ export function Layout() {
 
       {!compact && (
         <div className="mt-auto space-y-3 pt-6">
-          <Link
-            to="/billing"
-            className="block rounded-2xl border border-brand-100 bg-gradient-to-br from-brand-50 to-white p-3.5 transition hover:border-brand-200 hover:shadow-sm"
-          >
-            <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 font-bold text-brand-700">
-                <Sparkles className="size-3.5" /> AI Credits
-              </span>
-              <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white">{business.aiCredits ?? 50}</span>
+          {canBilling ? (
+            <Link
+              to="/billing"
+              className="block rounded-2xl border border-brand-100 bg-gradient-to-br from-brand-50 to-white p-3.5 transition hover:border-brand-200 hover:shadow-sm"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-brand-700">
+                  <Sparkles className="size-3.5" /> AI Credits
+                </span>
+                <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white">{business.aiCredits ?? 50}</span>
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-600">Manage plan, invoices & usage →</p>
+            </Link>
+          ) : (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-slate-700">
+                  <Sparkles className="size-3.5 text-brand-600" /> AI Credits
+                </span>
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-white">{business.aiCredits ?? 50}</span>
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500">Workspace balance · {roleMeta.label} access</p>
             </div>
-            <p className="mt-1.5 text-[11px] text-slate-600">Manage plan, invoices & usage →</p>
-          </Link>
+          )}
 
           <a
             href={`/s/${business.storeSlug}`}
@@ -491,6 +563,16 @@ export function Layout() {
               <Link to="/" className="truncate font-semibold text-slate-500 hover:text-slate-900">
                 {business.name}
               </Link>
+              {workspaceRole !== "OWNER" && (
+                <Link
+                  to="/settings"
+                  title={roleMeta.summary}
+                  className={cx("inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold", roleMeta.badgeClass)}
+                >
+                  {workspaceRole === "VIEWER" && <Eye className="size-3" />}
+                  <span>{workspaceRole === "VIEWER" ? "Read-only · Viewer" : roleMeta.label}</span>
+                </Link>
+              )}
               <ChevronRight className="size-3.5 shrink-0 text-slate-400" />
               <span className="truncate text-slate-500">{breadcrumb.section}</span>
               <ChevronRight className="size-3.5 shrink-0 text-slate-400" />
@@ -510,14 +592,24 @@ export function Layout() {
                 <Kbd>⌘K</Kbd>
               </button>
 
-              <Link
-                to="/billing"
-                className="inline-flex items-center gap-1.5 rounded-full border border-brand-100 bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 transition hover:border-brand-200"
-                title="AI Credits balance"
-              >
-                <Sparkles className="size-3.5" />
-                <span>{business.aiCredits ?? 50}</span>
-              </Link>
+              {canBilling ? (
+                <Link
+                  to="/billing"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-brand-100 bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 transition hover:border-brand-200"
+                  title="AI Credits balance"
+                >
+                  <Sparkles className="size-3.5" />
+                  <span>{business.aiCredits ?? 50}</span>
+                </Link>
+              ) : (
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-600"
+                  title={`AI Credits balance (${roleMeta.label} access)`}
+                >
+                  <Sparkles className="size-3.5 text-brand-500" />
+                  <span>{business.aiCredits ?? 50}</span>
+                </span>
+              )}
 
               <button
                 type="button"

@@ -11,6 +11,7 @@ import {
   setUnauthorizedHandler,
   tokenStore,
 } from "./api";
+import { hasWorkspacePermission, resolveWorkspaceRole, type WorkspacePermission, type WorkspaceRole } from "./rbac";
 import type { Business, User } from "./types";
 
 // ---------- Auth ----------
@@ -20,6 +21,8 @@ interface AuthState {
   user: User | null;
   business: Business | null;
   businesses: Business[];
+  workspaceRole: WorkspaceRole;
+  can: (permission: WorkspacePermission) => boolean;
   login: (token: string, user: User, business: Business | null, businesses?: Business[], refreshToken?: string) => Promise<void>;
   logout: () => Promise<void>;
   setBusiness: (b: Business) => void;
@@ -76,12 +79,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
   }, [clearLocalSession, refreshAuth]);
 
+  const workspaceRole = resolveWorkspaceRole(business?.workspaceRole);
+  const can = useCallback(
+    (permission: WorkspacePermission) => hasWorkspacePermission(workspaceRole, permission),
+    [workspaceRole],
+  );
+
   const value = useMemo<AuthState>(
     () => ({
       ready,
       user,
       business,
       businesses,
+      workspaceRole,
+      can,
       async login(token, u, b, list, refreshToken) {
         setToken(token);
         await tokenStore.set(token);
@@ -104,7 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       refreshAuth,
     }),
-    [ready, user, business, businesses, logout, refreshAuth],
+    [ready, user, business, businesses, workspaceRole, can, logout, refreshAuth],
   );
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }

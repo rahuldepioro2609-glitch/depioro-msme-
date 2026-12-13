@@ -6,6 +6,7 @@ import { API_URL, api, post, put, useApi } from "../api";
 const BUSINESS_TOOLS = process.env.EXPO_PUBLIC_BUSINESS_TOOLS === "true";
 import { useAuth, useNav } from "../context";
 import { prettyPhone, rupees, timeAgo } from "../format";
+import { WORKSPACE_ROLE_META, resolveWorkspaceRole, type WorkspacePermission } from "../rbac";
 import type { AutomationRule, Order, Product } from "../types";
 import { Badge, Button, C, Card, EmptyState, ErrorBox, Input, Loading, Segmented, T, s, useToast } from "../ui";
 
@@ -21,8 +22,10 @@ async function shareStore(toast: (m: string, e?: boolean) => void) {
 export function MoreScreen() {
   const nav = useNav();
   const toast = useToast();
-  const { business, businesses, user, logout, switchBusiness } = useAuth();
+  const { business, businesses, user, workspaceRole, can, logout, switchBusiness } = useAuth();
   const [switching, setSwitching] = useState(false);
+  const roleMeta = WORKSPACE_ROLE_META[workspaceRole];
+  const canBilling = can("workspace.billing");
 
   async function onSwitch(id: string) {
     if (id === business?.id || switching) return;
@@ -30,7 +33,9 @@ export function MoreScreen() {
     try {
       await switchBusiness(id);
       nav.refresh();
-      toast("Business switched");
+      const target = businesses.find((x) => x.id === id);
+      const targetRole = WORKSPACE_ROLE_META[resolveWorkspaceRole(target?.workspaceRole)].label;
+      toast(target ? `Switched to ${target.name} (${targetRole})` : "Business switched");
     } catch (e) {
       toast((e as Error).message, true);
     } finally {
@@ -38,49 +43,59 @@ export function MoreScreen() {
     }
   }
 
-  const items: { icon: string; title: string; sub: string; onPress: () => void }[] = [
-    { icon: "📊", title: "Google Score Audit", sub: "Check your 0–100% Google Maps profile health", onPress: () => nav.push({ name: "googleAudit" }) },
-    { icon: "🗝️", title: "SEO Keywords & Rank", sub: "Track local Google search rankings with AI", onPress: () => nav.push({ name: "keywords" }) },
-    { icon: "🏆", title: "Competitor Analysis", sub: "Compare ratings, reviews & photos nearby", onPress: () => nav.push({ name: "competitors" }) },
-    { icon: "💳", title: "Billing & AI Credits", sub: `${business?.aiCredits ?? 0} credits available · plans & usage`, onPress: () => nav.push({ name: "billing" }) },
+  const allItems: { icon: string; title: string; sub: string; permission?: WorkspacePermission; allowViewer?: boolean; onPress: () => void }[] = [
+    { icon: "📊", title: "Google Score Audit", sub: "Check your 0–100% Google Maps profile health", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "googleAudit" }) },
+    { icon: "🗝️", title: "SEO Keywords & Rank", sub: "Track local Google search rankings with AI", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "keywords" }) },
+    { icon: "🏆", title: "Competitor Analysis", sub: "Compare ratings, reviews & photos nearby", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "competitors" }) },
+    { icon: "💳", title: "Billing & AI Credits", sub: `${business?.aiCredits ?? 0} credits available · plans & usage`, permission: "workspace.billing", onPress: () => nav.push({ name: "billing" }) },
     { icon: "🛡️", title: "Security & Active Devices", sub: "Manage signed-in devices & security activity", onPress: () => nav.push({ name: "security" }) },
     { icon: "🛟", title: "Help & Support", sub: "Raise a ticket or track existing issues", onPress: () => nav.push({ name: "support" }) },
-    { icon: "📣", title: "WhatsApp offer", sub: "Send offers & festival wishes to customers", onPress: () => nav.push({ name: "campaign" }) },
-    { icon: "👥", title: "Customers", sub: "Your contacts for offers and review requests", onPress: () => nav.push({ name: "customers" }) },
-    { icon: "🎨", title: "AI posts & festival calendar", sub: "Write festival / offer posts with AI", onPress: () => nav.push({ name: "aiPosts" }) },
-    { icon: "🌐", title: "Share my website", sub: `/s/${business?.storeSlug}`, onPress: () => shareStore(toast) },
-    { icon: "📦", title: "Products", sub: "Items and prices on your website", onPress: () => nav.push({ name: "products" }) },
-    { icon: "🛒", title: "Website orders", sub: "Orders from your website", onPress: () => nav.push({ name: "orders" }) },
-    { icon: "⚙️", title: "Marketing settings", sub: "AI agent, daily report, auto-replies", onPress: () => nav.push({ name: "automation" }) },
+    { icon: "📣", title: "WhatsApp offer", sub: "Send offers & festival wishes to customers", permission: "workspace.marketing.manage", onPress: () => nav.push({ name: "campaign" }) },
+    { icon: "👥", title: "Customers", sub: "Your contacts for offers and review requests", permission: "workspace.operations.write", allowViewer: true, onPress: () => nav.push({ name: "customers" }) },
+    { icon: "🎨", title: "AI posts & festival calendar", sub: "Write festival / offer posts with AI", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "aiPosts" }) },
+    { icon: "🌐", title: "Share my website", sub: `/s/${business?.storeSlug}`, permission: "workspace.marketing.manage", allowViewer: true, onPress: () => shareStore(toast) },
+    { icon: "📦", title: "Products", sub: "Items and prices on your website", permission: "workspace.operations.write", allowViewer: true, onPress: () => nav.push({ name: "products" }) },
+    { icon: "🛒", title: "Website orders", sub: "Orders from your website", permission: "workspace.operations.write", allowViewer: true, onPress: () => nav.push({ name: "orders" }) },
+    { icon: "⚙️", title: "Marketing settings", sub: "AI agent, daily report, auto-replies", permission: "workspace.marketing.manage", onPress: () => nav.push({ name: "automation" }) },
     ...(BUSINESS_TOOLS
       ? [
-          { icon: "📒", title: "Khata", sub: "Udhaar and payments", onPress: () => nav.push({ name: "khata" as const }) },
-          { icon: "🧾", title: "Bills (GST)", sub: "GST invoices", onPress: () => nav.push({ name: "bills" as const }) },
+          { icon: "📒", title: "Khata", sub: "Udhaar and payments", permission: "workspace.operations.write" as const, allowViewer: true, onPress: () => nav.push({ name: "khata" as const }) },
+          { icon: "🧾", title: "Bills (GST)", sub: "GST invoices", permission: "workspace.operations.write" as const, allowViewer: true, onPress: () => nav.push({ name: "bills" as const }) },
         ]
       : []),
   ];
+  const items = allItems.filter((it) => !it.permission || can(it.permission) || (it.allowViewer && workspaceRole === "VIEWER"));
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
       <Text style={[s.h1, { marginBottom: 14 }]}>More</Text>
       <Card style={{ marginBottom: 14, backgroundColor: C.ink, borderColor: C.ink }}>
         <View style={s.between}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 17 }}>{business?.name}</Text>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <Text style={{ color: "#fff", fontWeight: "800", fontSize: 17 }}>{business?.name}</Text>
+              <Badge text={roleMeta.label} color={roleMeta.color} bg={roleMeta.bg} />
+            </View>
             <Text style={{ color: "#ffffffaa", fontSize: 13, marginTop: 2 }}>{user?.phone ? prettyPhone(user.phone) : user?.email ?? ""}</Text>
             {business?.gstin && (
               <Text style={{ color: "#ffffff88", fontSize: 11, marginTop: 2 }}>GSTIN {business.gstin}</Text>
             )}
           </View>
-          <Pressable onPress={() => nav.push({ name: "billing" })} style={{ backgroundColor: C.brand, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
+          <Pressable
+            disabled={!canBilling}
+            onPress={() => canBilling && nav.push({ name: "billing" })}
+            style={{ backgroundColor: C.brand, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, opacity: canBilling ? 1 : 0.85 }}
+          >
             <Text style={{ color: "#fff", fontWeight: "800", fontSize: 12 }}>⚡ {business?.aiCredits ?? 0} credits</Text>
           </Pressable>
         </View>
         {businesses.length > 1 && (
           <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#ffffff1f", gap: 6 }}>
-            <Text style={{ color: C.teal, fontSize: 11, fontWeight: "800" }}>SWITCH BUSINESS</Text>
+            <Text style={{ color: C.teal, fontSize: 11, fontWeight: "800" }}>SWITCH BUSINESS ({businesses.length})</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
               {businesses.map((b) => {
                 const active = b.id === business?.id;
+                const bRole = resolveWorkspaceRole(b.workspaceRole);
+                const bRoleLabel = WORKSPACE_ROLE_META[bRole].label;
                 return (
                   <Pressable
                     key={b.id}
@@ -90,9 +105,13 @@ export function MoreScreen() {
                       paddingVertical: 6,
                       borderRadius: 999,
                       backgroundColor: active ? C.teal : "#ffffff1a",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
                     }}
                   >
                     <Text style={{ color: active ? C.ink : "#fff", fontWeight: "700", fontSize: 12 }}>{b.name}</Text>
+                    <Text style={{ color: active ? "#0f172a99" : "#ffffff99", fontWeight: "700", fontSize: 10 }}>· {bRoleLabel}</Text>
                   </Pressable>
                 );
               })}

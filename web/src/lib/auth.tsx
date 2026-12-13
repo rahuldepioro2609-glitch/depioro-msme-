@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, csrfStore, post, setUnauthorizedHandler, tokenStore, tryRotateToken } from "./api";
+import { hasWorkspacePermission, resolveWorkspaceRole, type WorkspacePermission, type WorkspaceRole } from "./rbac";
 import type { Business, User } from "./types";
 
 interface AuthState {
@@ -8,6 +9,8 @@ interface AuthState {
   user: User | null;
   business: Business | null;
   businesses: Business[];
+  workspaceRole: WorkspaceRole;
+  can: (permission: WorkspacePermission) => boolean;
   login: (token: string, user: User, business: Business | null, businesses?: Business[], refreshToken?: string) => void;
   logout: () => void;
   setBusiness: (b: Business) => void;
@@ -116,12 +119,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setBusinesses(d.businesses ?? (d.business ? [d.business] : []));
   }, []);
 
+  const workspaceRole = resolveWorkspaceRole(business?.workspaceRole);
+  const can = useCallback(
+    (permission: WorkspacePermission) => hasWorkspacePermission(workspaceRole, permission),
+    [workspaceRole],
+  );
+
   const value = useMemo<AuthState>(
     () => ({
       ready,
       user,
       business,
       businesses,
+      workspaceRole,
+      can,
       login: (token, u, b, list) => {
         tokenStore.set(token);
         setUser(u);
@@ -135,7 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       addBusiness,
       refresh,
     }),
-    [ready, user, business, businesses, logout, setBusiness, switchBusiness, addBusiness, refresh],
+    [ready, user, business, businesses, workspaceRole, can, logout, setBusiness, switchBusiness, addBusiness, refresh],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

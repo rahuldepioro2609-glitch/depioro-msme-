@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CreditCard, FileText, Printer, ShieldCheck, Sparkles, XCircle, Zap } from "lucide-react";
+import { Check, CreditCard, FileText, Lock, Printer, ShieldCheck, Sparkles, XCircle, Zap } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, ConfirmModal, EmptyState, Modal, PageHeader, Spinner, StatCard, cx, errorText, useToast } from "../components/ui";
 import { api, post } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { dateIN, rupees } from "../lib/format";
+import { WORKSPACE_ROLE_META } from "../lib/rbac";
 import type { AiCreditLedgerT, BillingCycle, PaymentT, PlanCode, PlanT, SubscriptionT } from "../lib/types";
 
 interface BillingOverview {
@@ -56,7 +57,9 @@ function loadRazorpayScript(): Promise<boolean> {
 
 export function BillingPage() {
   const business = useBusiness();
-  const { user, refresh } = useAuth();
+  const { user, refresh, workspaceRole, can } = useAuth();
+  const canManageBilling = can("workspace.billing");
+  const roleMeta = WORKSPACE_ROLE_META[workspaceRole];
   const qc = useQueryClient();
   const toast = useToast();
 
@@ -217,6 +220,15 @@ export function BillingPage() {
         }
       />
 
+      {!canManageBilling && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <Lock className="size-4 shrink-0 text-amber-600" />
+          <span>
+            Billing and subscription changes require <strong>Owner</strong> or <strong>Admin</strong> access. You are viewing this workspace as <strong>{roleMeta.label}</strong>.
+          </span>
+        </div>
+      )}
+
       {overviewQ.isLoading ? (
         <Spinner />
       ) : (
@@ -262,9 +274,11 @@ export function BillingPage() {
               <span className="text-slate-600">
                 Active <strong>{sub.plan.name}</strong> ({sub.billingCycle.toLowerCase()}) subscription renews on <strong>{dateIN(sub.currentPeriodEnd)}</strong>.
               </span>
-              <Button variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" onClick={() => setCancelOpen(true)}>
-                <XCircle className="size-4" /> Cancel subscription
-              </Button>
+              {canManageBilling && (
+                <Button variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" onClick={() => setCancelOpen(true)}>
+                  <XCircle className="size-4" /> Cancel subscription
+                </Button>
+              )}
             </div>
           )}
 
@@ -317,11 +331,11 @@ export function BillingPage() {
                     <Button
                       className="w-full"
                       variant={isCurrent ? "secondary" : isPopular ? "primary" : "secondary"}
-                      disabled={isCurrent || subscribing !== null}
+                      disabled={isCurrent || !canManageBilling || subscribing !== null}
                       loading={subscribing === p.code}
                       onClick={() => handleSelectPlan(p)}
                     >
-                      {isCurrent ? "Current Plan" : price === 0 ? "Switch to Free" : "Select Plan"}
+                      {isCurrent ? "Current Plan" : !canManageBilling ? "Owner / Admin only" : price === 0 ? "Switch to Free" : "Select Plan"}
                     </Button>
                   </div>
                 </Card>

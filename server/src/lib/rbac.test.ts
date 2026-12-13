@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Request, Response } from "express";
+import { WORKSPACE_ROLE_META, hasWorkspacePermission, type WorkspaceRole } from "@depioro/shared";
 import { computeInviteExpiry, evaluateInviteEligibility, maskInviteEmail } from "./invites.js";
 import { requireWorkspacePermission, requireWorkspaceRole, resolveRequestWorkspaceRole } from "./rbac.js";
 
@@ -77,4 +78,27 @@ test("evaluateInviteEligibility enforces status, expiry, and email matching", ()
   assert.equal(revoked.ok, false);
   const mismatch = evaluateInviteEligibility({ status: "PENDING", expiresAt: validUntil, inviteEmail: "a@shop.local", userEmail: "b@shop.local", now });
   assert.equal(mismatch.ok, false);
+});
+
+test("shared RBAC matrix aligns UI guard permissions across all 6 workspace roles", () => {
+  const allRoles: WorkspaceRole[] = ["OWNER", "ADMIN", "MANAGER", "MARKETER", "STAFF", "VIEWER"];
+  for (const role of allRoles) {
+    assert.ok(WORKSPACE_ROLE_META[role].label.length > 0);
+    assert.equal(hasWorkspacePermission(role, "workspace.view"), true);
+  }
+  // Billing & business settings edit are restricted to OWNER & ADMIN
+  assert.equal(hasWorkspacePermission("OWNER", "workspace.billing"), true);
+  assert.equal(hasWorkspacePermission("ADMIN", "workspace.billing"), true);
+  assert.equal(hasWorkspacePermission("MANAGER", "workspace.billing"), false);
+  assert.equal(hasWorkspacePermission("OWNER", "workspace.edit"), true);
+  assert.equal(hasWorkspacePermission("ADMIN", "workspace.edit"), true);
+  assert.equal(hasWorkspacePermission("MANAGER", "workspace.edit"), false);
+  // Role-specific domain separation for nav guards
+  assert.equal(hasWorkspacePermission("MARKETER", "workspace.marketing.manage"), true);
+  assert.equal(hasWorkspacePermission("MARKETER", "workspace.operations.write"), false);
+  assert.equal(hasWorkspacePermission("STAFF", "workspace.operations.write"), true);
+  assert.equal(hasWorkspacePermission("STAFF", "workspace.marketing.manage"), false);
+  // VIEWER is strictly read-only
+  assert.equal(hasWorkspacePermission("VIEWER", "workspace.marketing.manage"), false);
+  assert.equal(hasWorkspacePermission("VIEWER", "workspace.operations.write"), false);
 });

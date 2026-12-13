@@ -1,6 +1,6 @@
 # DEPIORO AI — Master Phase Tracker
 
-> Last updated: 2026-12-12
+> Last updated: 2026-12-13
 > Rule: Never mark a phase `Verified` or `Production-Ready` without direct command/test evidence.
 
 ## Stage 01: Product Audit & Architecture (P001–P010)
@@ -54,6 +54,7 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P031** | Workspace Membership & Granular RBAC (`OWNER`..`VIEWER`) | Yes | Yes | Yes | Yes | Added `WorkspaceRole` enum & `WorkspaceMember` Prisma model (synced to Postgres), shared RBAC permission matrix (`packages/shared/src/rbac.ts`), `requireWorkspaceRole`/`requireWorkspacePermission` middleware (`server/src/lib/rbac.ts`), upgraded `requireAuth` for multi-member workspaces, enforced `workspace.edit` & `workspace.billing` guards, added `/business/permissions` & `/business/members*` + OpenAPI, built `TeamMembersCard.tsx` in Settings; 54/54 tests passing. |
 | **P032** | Team Invitations (Email + Shareable Links & Acceptance) | Yes | Yes | Yes | Yes | Added `InviteStatus` enum & `WorkspaceInvite` Prisma model (synced to Postgres), built HMAC-hashed 7-day invite engine (`invites.ts`) + `workspaceInviteTemplate` email, added `/business/invites*`, `/business/invites/accept`, and `/public/invites/:token` + OpenAPI, upgraded `TeamMembersCard.tsx` with invite form/copy-link/revoke, built `/invite/:token` (`AcceptInvite.tsx`) with post-login `returnTo`; 55/55 tests passing. |
+| **P033** | Multi-Business Switcher, Role Badges & Role-Aware UI Guards | Yes | Yes | Yes | Yes | Added client RBAC helpers (`web/src/lib/rbac.ts`, `mobile/src/rbac.ts`), exposed `workspaceRole` & `can(permission)` on Web & Mobile `useAuth()`, upgraded Workspace Switcher (Owned vs Shared grouping + role badges + switch toast), added role-aware sidebar/CommandPalette (`⌘K`) nav filtering & topbar role pill, guarded Business Settings (`workspace.edit`) & Billing (`workspace.billing`) with read-only banners, and added Mobile `More.tsx` parity; 56/56 tests + full builds passing. |
 
 ## Stage Overview (Stages 02–20)
 
@@ -61,7 +62,7 @@
 | :--- | :--- | :--- | :--- |
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Complete (10/10) |
-| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | In Progress (2/10) |
+| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | In Progress (3/10) |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Not Started |

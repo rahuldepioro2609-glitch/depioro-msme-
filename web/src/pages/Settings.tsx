@@ -1,6 +1,6 @@
 import { tr } from "../lib/i18n";
 import { useMutation } from "@tanstack/react-query";
-import { LogOut } from "lucide-react";
+import { Lock, LogOut } from "lucide-react";
 import { useState } from "react";
 import { AccountSecurityCard } from "../components/AccountSecurityCard";
 import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
@@ -11,11 +11,14 @@ import { put } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { BUSINESS_TOOLS } from "../lib/features";
 import { useMeta } from "../lib/hooks";
+import { WORKSPACE_ROLE_META } from "../lib/rbac";
 import type { Business } from "../lib/types";
 
 export function SettingsPage() {
   const business = useBusiness();
-  const { setBusiness, logout, user } = useAuth();
+  const { setBusiness, logout, user, workspaceRole, can } = useAuth();
+  const canEditBusiness = can("workspace.edit");
+  const roleMeta = WORKSPACE_ROLE_META[workspaceRole];
   const { data: meta } = useMeta();
   const toast = useToast();
   const [f, setF] = useState({
@@ -57,73 +60,86 @@ export function SettingsPage() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (!canEditBusiness) return;
           save.mutate();
         }}
       >
-        <Card className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
-          <h2 className="font-semibold sm:col-span-2">{tr("Business")}</h2>
-          <Field label={tr("Business name")}>
-            <Input required value={f.name} onChange={set("name")} />
-          </Field>
-          <Field label={tr("Owner name")}>
-            <Input value={f.ownerName} onChange={set("ownerName")} />
-          </Field>
-          <Field label={tr("Business type")}>
-            <Input value={f.category} onChange={set("category")} />
-          </Field>
-          <Field label={tr("Business WhatsApp number")} hint={tr("Daily report and alerts come here; customers contact you on it")}>
-            <Input value={f.phone} onChange={set("phone")} />
-          </Field>
-          <Field label={tr("Email")}>
-            <Input type="email" value={f.email} onChange={set("email")} />
-          </Field>
-          {BUSINESS_TOOLS && (
-            <Field label="UPI ID" hint={tr("Used for pay links and QR codes")}>
-              <Input value={f.upiId} onChange={set("upiId")} placeholder="name@okaxis" />
+        <Card className="p-5 sm:p-6">
+          {!canEditBusiness && (
+            <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              <Lock className="size-4 shrink-0 text-amber-600" />
+              <span>
+                You have <strong>{roleMeta.label}</strong> access on this workspace. Only Owners and Admins can edit business settings.
+              </span>
+            </div>
+          )}
+          <fieldset disabled={!canEditBusiness} className="grid gap-4 disabled:opacity-75 sm:grid-cols-2">
+            <h2 className="font-semibold sm:col-span-2">{tr("Business")}</h2>
+            <Field label={tr("Business name")}>
+              <Input required value={f.name} onChange={set("name")} />
             </Field>
-          )}
-          <Field label={tr("Address")} className="sm:col-span-2">
-            <Input value={f.address} onChange={set("address")} />
-          </Field>
-          <Field label={tr("City")}>
-            <Input value={f.city} onChange={set("city")} />
-          </Field>
-          <Field label={tr("Pincode")}>
-            <Input inputMode="numeric" maxLength={6} value={f.pincode} onChange={set("pincode")} />
-          </Field>
+            <Field label={tr("Owner name")}>
+              <Input value={f.ownerName} onChange={set("ownerName")} />
+            </Field>
+            <Field label={tr("Business type")}>
+              <Input value={f.category} onChange={set("category")} />
+            </Field>
+            <Field label={tr("Business WhatsApp number")} hint={tr("Daily report and alerts come here; customers contact you on it")}>
+              <Input value={f.phone} onChange={set("phone")} />
+            </Field>
+            <Field label={tr("Email")}>
+              <Input type="email" value={f.email} onChange={set("email")} />
+            </Field>
+            {BUSINESS_TOOLS && (
+              <Field label="UPI ID" hint={tr("Used for pay links and QR codes")}>
+                <Input value={f.upiId} onChange={set("upiId")} placeholder="name@okaxis" />
+              </Field>
+            )}
+            <Field label={tr("Address")} className="sm:col-span-2">
+              <Input value={f.address} onChange={set("address")} />
+            </Field>
+            <Field label={tr("City")}>
+              <Input value={f.city} onChange={set("city")} />
+            </Field>
+            <Field label={tr("Pincode")}>
+              <Input inputMode="numeric" maxLength={6} value={f.pincode} onChange={set("pincode")} />
+            </Field>
 
-          {BUSINESS_TOOLS && (
-            <>
-              <h2 className="mt-4 font-semibold sm:col-span-2">{tr("GST & invoicing")}</h2>
-              <Field label="GSTIN" hint={tr("State is picked from GSTIN automatically")}>
-                <Input value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} placeholder="08ABCDE1234F1Z5" />
-              </Field>
-            </>
-          )}
-          <Field label={tr("State")}>
-            <Select value={f.stateCode} onChange={set("stateCode")} disabled={f.gstin.length === 15}>
-              {meta?.states.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.code} · {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {BUSINESS_TOOLS && (
-            <>
-              <Field label={tr("Invoice number prefix")} hint={`Next bill: ${f.invoicePrefix}-0001 style`}>
-                <Input value={f.invoicePrefix} maxLength={10} onChange={(e) => setF({ ...f, invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })} />
-              </Field>
-              <Field label={tr("Terms printed on bills")} className="sm:col-span-2">
-                <Textarea value={f.invoiceTerms} onChange={set("invoiceTerms")} className="min-h-16" />
-              </Field>
-            </>
-          )}
-          <div className="sm:col-span-2">
-            <Button type="submit" loading={save.isPending}>
-              {tr("Save settings")}
-            </Button>
-          </div>
+            {BUSINESS_TOOLS && (
+              <>
+                <h2 className="mt-4 font-semibold sm:col-span-2">{tr("GST & invoicing")}</h2>
+                <Field label="GSTIN" hint={tr("State is picked from GSTIN automatically")}>
+                  <Input value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} placeholder="08ABCDE1234F1Z5" />
+                </Field>
+              </>
+            )}
+            <Field label={tr("State")}>
+              <Select value={f.stateCode} onChange={set("stateCode")} disabled={!canEditBusiness || f.gstin.length === 15}>
+                {meta?.states.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.code} · {s.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {BUSINESS_TOOLS && (
+              <>
+                <Field label={tr("Invoice number prefix")} hint={`Next bill: ${f.invoicePrefix}-0001 style`}>
+                  <Input value={f.invoicePrefix} maxLength={10} onChange={(e) => setF({ ...f, invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })} />
+                </Field>
+                <Field label={tr("Terms printed on bills")} className="sm:col-span-2">
+                  <Textarea value={f.invoiceTerms} onChange={set("invoiceTerms")} className="min-h-16" />
+                </Field>
+              </>
+            )}
+            {canEditBusiness && (
+              <div className="sm:col-span-2">
+                <Button type="submit" loading={save.isPending}>
+                  {tr("Save settings")}
+                </Button>
+              </div>
+            )}
+          </fieldset>
         </Card>
       </form>
       <TeamMembersCard />
