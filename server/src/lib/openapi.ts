@@ -158,6 +158,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Business created" } },
         },
       },
+      "/business/activation": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Compute weighted 0-100 Launch Readiness activation score and next milestone",
+          responses: { "200": { description: "Activation snapshot" } },
+        },
+      },
+      "/business/activity": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Unified chronological workspace activity feed (orders, customers, posts, campaigns, reviews, credits)",
+          responses: { "200": { description: "Activity events list" } },
+        },
+      },
       "/billing/plans": {
         get: {
           tags: ["Billing"],

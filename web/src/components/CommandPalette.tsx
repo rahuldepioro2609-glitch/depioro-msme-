@@ -13,6 +13,7 @@ import {
   Globe,
   House,
   Images,
+  Keyboard,
   LifeBuoy,
   MapPin,
   Megaphone,
@@ -153,6 +154,18 @@ export function CommandPalette({
         run: () => {
           setOpen(false);
           window.dispatchEvent(new CustomEvent("depioro:open-activity-drawer"));
+        },
+      },
+      {
+        id: "act-shortcuts",
+        group: "Quick Actions",
+        label: "Keyboard Shortcuts (?)",
+        hint: "View all global hotkeys",
+        keywords: "keyboard shortcuts hotkeys help keys",
+        icon: Keyboard,
+        run: () => {
+          setOpen(false);
+          window.dispatchEvent(new CustomEvent("depioro:open-shortcuts"));
         },
       },
       {

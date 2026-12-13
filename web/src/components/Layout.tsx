@@ -56,6 +56,7 @@ import { GeminiChatbox } from "./GeminiChatbox";
 import { HelpButton, NotificationsButton } from "./HeaderActions";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { Logo } from "./Logo";
+import { ShortcutsModal } from "./ShortcutsModal";
 import { Button, Field, Input, Kbd, Modal, PageSkeleton, cx, errorText, useToast } from "./ui";
 
 interface NavItem {
@@ -422,6 +423,12 @@ export function Layout() {
 
   return (
     <div className="min-h-screen">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-full focus:bg-ink-900 focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <aside className={cx("no-print fixed inset-y-0 left-0 z-30 hidden overflow-y-auto border-r border-slate-200/80 bg-white p-4 transition-all lg:block", collapsed ? "w-20" : "w-64")}>
         {renderSidebar(collapsed)}
       </aside>
@@ -537,7 +544,7 @@ export function Layout() {
           </div>
         </header>
 
-        <main className="flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
+        <main id="main-content" tabIndex={-1} className="flex-1 px-4 pb-28 pt-5 outline-none sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
           <div key={`${business.id}:${location.pathname}`} className="mx-auto max-w-6xl">
             <ErrorBoundary compact resetKey={`${business.id}:${location.pathname}${location.search}`}>
               <Suspense fallback={<PageSkeleton />}>
@@ -594,6 +601,7 @@ export function Layout() {
         onAddBusiness={() => setAddOpen(true)}
       />
       <ActivityDrawer open={activityOpen} onClose={() => setActivityOpen(false)} />
+      <ShortcutsModal />
       <GeminiChatbox />
     </div>
   );
