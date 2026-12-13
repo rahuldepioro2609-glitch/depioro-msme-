@@ -164,3 +164,30 @@ export function securityAlertTemplate(params: {
     text: `${greeting}\n\nSecurity Alert: ${params.eventTitle}.\n${params.deviceLabel ? `Device: ${params.deviceLabel}\n` : ""}${params.ip ? `IP: ${params.ip}\n` : ""}Affected sessions were automatically revoked. Review devices: ${params.settingsUrl}\n`,
   };
 }
+
+export function workspaceInviteTemplate(params: {
+  businessName: string;
+  inviterName?: string | null;
+  role: string;
+  inviteUrl: string;
+  expiresDays?: number;
+}): RenderedEmail {
+  const inviter = params.inviterName?.trim() || "A workspace admin";
+  const days = params.expiresDays ?? 7;
+  const subject = `${inviter} invited you to join ${params.businessName} on DEPIORO AI`;
+  const bodyHtml = `<p style="margin:0 0 12px;">Hi there,</p>
+    <p style="margin:0 0 12px;"><strong>${escapeHtml(inviter)}</strong> invited you to collaborate on <strong>${escapeHtml(params.businessName)}</strong> as <strong>${escapeHtml(params.role)}</strong>.</p>
+    <p style="margin:0;">Click below to accept your invitation. This invite link expires in <strong>${days} days</strong>.</p>`;
+  return {
+    subject,
+    html: wrapBrandedLayout({
+      preheader: `Join ${params.businessName} on DEPIORO AI as ${params.role}.`,
+      title: `You're invited to ${params.businessName}`,
+      bodyHtml,
+      ctaLabel: "Accept Invitation",
+      ctaUrl: params.inviteUrl,
+      footerNote: "If you weren't expecting this invitation, you can safely ignore this email.",
+    }),
+    text: `${inviter} invited you to join ${params.businessName} on DEPIORO AI as ${params.role}.\nAccept within ${days} days:\n${params.inviteUrl}\n`,
+  };
+}

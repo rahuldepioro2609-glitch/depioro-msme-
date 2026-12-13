@@ -10,14 +10,24 @@ import { prisma } from "../db.js";
 import { computeBusinessActivation } from "../lib/activation.js";
 import { mergeActivityEvents, type ActivityCategory } from "../lib/activity.js";
 import { biz } from "../lib/auth.js";
+import { workspaceInviteTemplate } from "../lib/emailTemplates.js";
 import { GSTIN_REGEX, STATES } from "../lib/gst.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId, slugify } from "../lib/ids.js";
+import {
+  buildInviteUrl,
+  computeInviteExpiry,
+  evaluateInviteEligibility,
+  generateInviteToken,
+  hashInviteToken,
+  INVITE_TTL_DAYS,
+} from "../lib/invites.js";
 import { normalizePhone } from "../lib/phone.js";
 import { requireWorkspacePermission, resolveRequestWorkspaceRole } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { isGoogleReviewUrl } from "../lib/reviewLink.js";
 import { optional } from "../lib/validate.js";
+import { email as emailProvider } from "../providers/email.js";
 import { listRules } from "../services/automation.js";
 
 export const businessRouter = Router();
@@ -247,6 +257,208 @@ businessRouter.delete("/members/:memberId", requireWorkspacePermission("workspac
     },
   });
   res.json({ ok: true });
+});
+
+businessRouter.get("/invites", requireWorkspacePermission("workspace.team.view"), async (req, res) => {
+  const current = biz(req);
+  const now = Date.now();
+  const rows = await prisma.workspaceInvite.findMany({
+    where: { businessId: current.id },
+    include: { invitedBy: { select: { id: true, name: true, email: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 25,
+  });
+  res.json({
+    invites: rows.map((inv) => ({
+      id: inv.id,
+      email: inv.email,
+      role: inv.role,
+      status: inv.status === "PENDING" && inv.expiresAt.getTime() <= now ? "EXPIRED" : inv.status,
+      expiresAt: inv.expiresAt,
+      createdAt: inv.createdAt,
+      acceptedAt: inv.acceptedAt,
+      invitedBy: inv.invitedBy,
+    })),
+  });
+});
+
+businessRouter.post("/invites", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const actorRole = resolveRequestWorkspaceRole(req);
+  const { email: rawEmail, role } = z
+    .object({
+      email: z.string().trim().toLowerCase().email("Enter a valid email address").max(120),
+      role: z.enum(WORKSPACE_ROLES).default("STAFF"),
+    })
+    .parse(req.body);
+
+  if (!canAssignWorkspaceRole(actorRole, role as WorkspaceRole)) {
+    throw new HttpError(403, `Your role (${actorRole}) cannot invite someone as ${role}.`);
+  }
+
+  const existingUser = await prisma.user.findUnique({ where: { email: rawEmail }, select: { id: true } });
+  if (existingUser) {
+    if (existingUser.id === current.ownerId) {
+      throw new HttpError(409, "This person is already the workspace owner.");
+    }
+    const existingMember = await prisma.workspaceMember.findUnique({
+      where: { businessId_userId: { businessId: current.id, userId: existingUser.id } },
+    });
+    if (existingMember) {
+      throw new HttpError(409, "This person is already a member of this workspace.");
+    }
+  }
+
+  const now = new Date();
+  await prisma.workspaceInvite.updateMany({
+    where: { businessId: current.id, email: rawEmail, status: "PENDING" },
+    data: { status: "REVOKED", revokedAt: now },
+  });
+
+  const rawToken = generateInviteToken();
+  const tokenHash = hashInviteToken(rawToken);
+  const expiresAt = computeInviteExpiry(now.getTime());
+  const invite = await prisma.workspaceInvite.create({
+    data: {
+      businessId: current.id,
+      email: rawEmail,
+      role,
+      tokenHash,
+      invitedById: req.userId!,
+      expiresAt,
+    },
+  });
+
+  const inviteUrl = buildInviteUrl(rawToken);
+  const inviter = await prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } });
+  const tpl = workspaceInviteTemplate({
+    businessName: current.name,
+    inviterName: inviter?.name || inviter?.email || null,
+    role,
+    inviteUrl,
+    expiresDays: INVITE_TTL_DAYS,
+  });
+  void emailProvider.send({
+    to: rawEmail,
+    ...tpl,
+    tags: [{ name: "category", value: "workspace_invite" }],
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_INVITE_CREATED",
+      targetType: "WorkspaceInvite",
+      targetId: invite.id,
+      meta: { email: rawEmail, role, expiresAt: expiresAt.toISOString() },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({
+    invite: {
+      id: invite.id,
+      email: invite.email,
+      role: invite.role,
+      status: invite.status,
+      expiresAt: invite.expiresAt,
+      createdAt: invite.createdAt,
+    },
+    inviteUrl,
+  });
+});
+
+businessRouter.delete("/invites/:inviteId", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const invite = await prisma.workspaceInvite.findFirst({
+    where: { id: param(req, "inviteId"), businessId: current.id },
+  });
+  if (!invite) throw notFound("Invitation");
+  if (invite.status !== "PENDING") {
+    throw new HttpError(400, "Only pending invitations can be revoked.");
+  }
+  await prisma.workspaceInvite.update({
+    where: { id: invite.id },
+    data: { status: "REVOKED", revokedAt: new Date() },
+  });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_INVITE_REVOKED",
+      targetType: "WorkspaceInvite",
+      targetId: invite.id,
+      meta: { email: invite.email, role: invite.role },
+      ip: req.ip,
+    },
+  });
+  res.json({ ok: true });
+});
+
+businessRouter.post("/invites/accept", async (req, res) => {
+  const { token } = z.object({ token: z.string().trim().min(16) }).parse(req.body);
+  const invite = await prisma.workspaceInvite.findUnique({
+    where: { tokenHash: hashInviteToken(token) },
+    include: { business: true },
+  });
+  if (!invite) throw new HttpError(404, "Invitation link is invalid.");
+
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: req.userId! },
+    select: { id: true, email: true },
+  });
+  const eligibility = evaluateInviteEligibility({
+    status: invite.status,
+    expiresAt: invite.expiresAt,
+    inviteEmail: invite.email,
+    userEmail: user.email,
+  });
+  if (!eligibility.ok) {
+    if (eligibility.code === "EXPIRED" && invite.status === "PENDING") {
+      await prisma.workspaceInvite.update({ where: { id: invite.id }, data: { status: "EXPIRED" } });
+    }
+    throw new HttpError(eligibility.code === "EMAIL_MISMATCH" ? 403 : 400, eligibility.message);
+  }
+
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.workspaceMember.upsert({
+      where: { businessId_userId: { businessId: invite.businessId, userId: user.id } },
+      update: { role: invite.role },
+      create: {
+        businessId: invite.businessId,
+        userId: user.id,
+        role: invite.role,
+        invitedById: invite.invitedById,
+      },
+    }),
+    prisma.workspaceInvite.update({
+      where: { id: invite.id },
+      data: { status: "ACCEPTED", acceptedById: user.id, acceptedAt: now },
+    }),
+    prisma.user.update({
+      where: { id: user.id },
+      data: { activeBusinessId: invite.businessId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        businessId: invite.businessId,
+        action: "WORKSPACE_INVITE_ACCEPTED",
+        targetType: "WorkspaceInvite",
+        targetId: invite.id,
+        meta: { role: invite.role, invitedById: invite.invitedById },
+        ip: req.ip,
+      },
+    }),
+  ]);
+
+  res.json({
+    ok: true,
+    role: invite.role,
+    business: publicBusiness(invite.business, invite.role as WorkspaceRole),
+  });
 });
 
 businessRouter.get("/activation", async (req, res) => {

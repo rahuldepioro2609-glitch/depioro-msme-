@@ -25,6 +25,13 @@ enum WorkspaceRole {
   VIEWER
 }
 
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
 enum AuthTokenType {
   EMAIL_VERIFY
   PASSWORD_RESET
@@ -49,6 +56,7 @@ model User {
   updatedAt        DateTime        @updatedAt
   businesses       Business[]
   memberships      WorkspaceMember[]
+  invitesSent      WorkspaceInvite[] @relation("WorkspaceInvitesSent")
   authTokens       AuthToken[]
   refreshSessions  RefreshSession[]
   supportTickets   SupportTicket[]
@@ -69,6 +77,26 @@ model WorkspaceMember {
   @@unique([businessId, userId])
   @@index([userId])
   @@index([businessId, role])
+}
+
+model WorkspaceInvite {
+  id           String        @id @default(cuid())
+  businessId   String
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  email        String
+  role         WorkspaceRole @default(STAFF)
+  tokenHash    String        @unique
+  status       InviteStatus  @default(PENDING)
+  invitedById  String
+  invitedBy    User          @relation("WorkspaceInvitesSent", fields: [invitedById], references: [id], onDelete: Cascade)
+  acceptedById String?
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime      @default(now())
+
+  @@index([businessId, status])
+  @@index([email, status])
 }
 
 model RefreshSession {
@@ -184,6 +212,7 @@ model Business {
   notifications  Notification[]
   supportTickets SupportTicket[]
   members        WorkspaceMember[]
+  invites        WorkspaceInvite[]
 
   @@index([ownerId])
 }

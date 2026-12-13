@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { HttpError, notFound, param } from "../lib/http.js";
+import { evaluateInviteEligibility, hashInviteToken, maskInviteEmail } from "../lib/invites.js";
 import { normalizePhone } from "../lib/phone.js";
 import { onOrderPlaced } from "../services/automation.js";
 
@@ -120,4 +121,33 @@ publicRouter.get("/pay/:publicId", async (req, res) => {
   });
   if (!c) throw notFound("Page");
   res.json({ name: c.name, balance: Math.max(c.balance, 0), business: c.business });
+});
+
+publicRouter.get("/invites/:token", async (req, res) => {
+  const rawToken = param(req, "token");
+  const invite = await prisma.workspaceInvite.findUnique({
+    where: { tokenHash: hashInviteToken(rawToken) },
+    include: {
+      business: { select: { name: true, city: true, category: true } },
+      invitedBy: { select: { name: true } },
+    },
+  });
+  if (!invite) throw notFound("Invitation");
+  const check = evaluateInviteEligibility({
+    status: invite.status,
+    expiresAt: invite.expiresAt,
+    inviteEmail: invite.email,
+  });
+  res.json({
+    businessName: invite.business.name,
+    city: invite.business.city,
+    category: invite.business.category,
+    role: invite.role,
+    inviterName: invite.invitedBy.name || "Workspace Admin",
+    maskedEmail: maskInviteEmail(invite.email),
+    status: !check.ok && check.code === "EXPIRED" ? "EXPIRED" : invite.status,
+    expiresAt: invite.expiresAt,
+    valid: check.ok,
+    message: check.ok ? null : check.message,
+  });
 });

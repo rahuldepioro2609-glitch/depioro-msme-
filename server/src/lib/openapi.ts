@@ -317,6 +317,43 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Member removed" }, "403": { description: "Insufficient role" } },
         },
       },
+      "/business/invites": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "List pending and recent team invitations for the active workspace (requires workspace.team.view)",
+          responses: { "200": { description: "Invitations list" } },
+        },
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a 7-day email + shareable-link team invitation with RBAC anti-escalation checks (requires workspace.team.manage)",
+          responses: { "201": { description: "Invitation created and emailed" }, "403": { description: "Insufficient role" }, "409": { description: "Already a member" } },
+        },
+      },
+      "/business/invites/{inviteId}": {
+        delete: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Revoke a pending workspace invitation (requires workspace.team.manage)",
+          responses: { "200": { description: "Invitation revoked" }, "404": { description: "Invitation not found" } },
+        },
+      },
+      "/business/invites/accept": {
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Accept a workspace invitation token and join the workspace with the assigned RBAC role",
+          responses: { "200": { description: "Joined workspace" }, "400": { description: "Expired or already used" }, "403": { description: "Email mismatch" } },
+        },
+      },
+      "/public/invites/{token}": {
+        get: {
+          tags: ["Public"],
+          summary: "Preview workspace invitation metadata (business name, role, masked email, status) before sign-in",
+          responses: { "200": { description: "Invite preview" }, "404": { description: "Invalid invite token" } },
+        },
+      },
       "/billing/plans": {
         get: {
           tags: ["Billing"],

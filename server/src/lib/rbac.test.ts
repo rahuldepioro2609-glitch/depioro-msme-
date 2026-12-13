@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Request, Response } from "express";
+import { computeInviteExpiry, evaluateInviteEligibility, maskInviteEmail } from "./invites.js";
 import { requireWorkspacePermission, requireWorkspaceRole, resolveRequestWorkspaceRole } from "./rbac.js";
 
 function makeReq(overrides: Partial<Request> = {}): Request {
@@ -60,4 +61,20 @@ test("requireWorkspacePermission enforces granular workspace capabilities", () =
     () => opsGuard(makeReq({ workspaceRole: "VIEWER" }), {} as Response, () => undefined),
     (err: unknown) => Boolean(err && typeof err === "object" && "status" in err && (err as { status: number }).status === 403),
   );
+});
+
+test("evaluateInviteEligibility enforces status, expiry, and email matching", () => {
+  assert.equal(maskInviteEmail("manager@shop.local"), "ma***@shop.local");
+  const now = Date.now();
+  const validUntil = computeInviteExpiry(now);
+  assert.deepEqual(
+    evaluateInviteEligibility({ status: "PENDING", expiresAt: validUntil, inviteEmail: "staff@shop.local", userEmail: "STAFF@shop.local", now }),
+    { ok: true },
+  );
+  const expired = evaluateInviteEligibility({ status: "PENDING", expiresAt: new Date(now - 10), inviteEmail: "staff@shop.local", userEmail: "staff@shop.local", now });
+  assert.equal(expired.ok, false);
+  const revoked = evaluateInviteEligibility({ status: "REVOKED", expiresAt: validUntil, inviteEmail: "staff@shop.local", userEmail: "staff@shop.local", now });
+  assert.equal(revoked.ok, false);
+  const mismatch = evaluateInviteEligibility({ status: "PENDING", expiresAt: validUntil, inviteEmail: "a@shop.local", userEmail: "b@shop.local", now });
+  assert.equal(mismatch.ok, false);
 });

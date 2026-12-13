@@ -27,6 +27,7 @@ const ReportsPage = lazy(() => import("./pages/Reports").then((m) => ({ default:
 const SettingsPage = lazy(() => import("./pages/Settings").then((m) => ({ default: m.SettingsPage })));
 const StorePage = lazy(() => import("./pages/Store").then((m) => ({ default: m.StorePage })));
 const SupportPage = lazy(() => import("./pages/Support").then((m) => ({ default: m.SupportPage })));
+const AcceptInvitePage = lazy(() => import("./pages/AcceptInvite").then((m) => ({ default: m.AcceptInvitePage })));
 const PublicInvoicePage = lazy(() => import("./pages/public/PublicInvoice").then((m) => ({ default: m.PublicInvoicePage })));
 const PublicPayPage = lazy(() => import("./pages/public/PublicPay").then((m) => ({ default: m.PublicPayPage })));
 const PublicStorePage = lazy(() => import("./pages/public/PublicStore").then((m) => ({ default: m.PublicStorePage })));
@@ -47,12 +48,28 @@ export function App() {
       <OfflineBanner />
       <Suspense fallback={<Spinner className="min-h-screen" />}>
         <Routes>
-      {/* public pages for customers */}
+      {/* public pages for customers & team invites */}
       <Route path="/s/:slug" element={<PublicStorePage />} />
       <Route path="/i/:publicId" element={<PublicInvoicePage />} />
       <Route path="/p/:publicId" element={<PublicPayPage />} />
+      <Route path="/invite/:token" element={<AcceptInvitePage />} />
 
-      <Route path="/login" element={!ready ? <Spinner className="min-h-screen" /> : user ? <Navigate to={business ? "/" : "/onboarding"} replace /> : <LoginPage />} />
+      <Route
+        path="/login"
+        element={
+          !ready ? (
+            <Spinner className="min-h-screen" />
+          ) : user ? (
+            (() => {
+              const rt = new URLSearchParams(window.location.search).get("returnTo");
+              const safe = rt && rt.startsWith("/") && !rt.startsWith("//") ? rt : null;
+              return <Navigate to={safe ?? (business ? "/" : "/onboarding")} replace />;
+            })()
+          ) : (
+            <LoginPage />
+          )
+        }
+      />
       {/* Depioro team only; the server checks the number on every request */}
       <Route path="/admin" element={!ready ? <Spinner className="min-h-screen" /> : !user ? <Navigate to="/login" replace /> : user.isAdmin ? <AdminPage /> : <Navigate to="/" replace />} />
       <Route
