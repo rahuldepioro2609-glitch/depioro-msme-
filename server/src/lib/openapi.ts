@@ -363,6 +363,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Asset removed" }, "403": { description: "Insufficient role" } },
         },
       },
+      "/business/transfer-ownership": {
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Transfer workspace ownership to an existing team member (OWNER only, demotes previous owner to ADMIN)",
+          responses: { "200": { description: "Ownership transferred" }, "400": { description: "Confirmation mismatch" }, "403": { description: "Owner required" } },
+        },
+      },
+      "/business/leave": {
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Leave the active shared workspace (non-owner members only)",
+          responses: { "200": { description: "Left workspace" }, "400": { description: "Owner cannot leave directly" } },
+        },
+      },
+      "/business/archive": {
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Soft-delete / archive the active workspace with a 30-day recovery window (OWNER only)",
+          responses: { "200": { description: "Workspace archived" }, "400": { description: "Confirmation mismatch" }, "403": { description: "Owner required" } },
+        },
+      },
+      "/business/archived": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "List archived workspaces owned by the signed-in user along with 30-day recovery deadlines",
+          responses: { "200": { description: "Archived workspaces list" } },
+        },
+      },
+      "/business/{id}/restore": {
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Restore an archived workspace within its 30-day recovery window (OWNER only)",
+          responses: { "200": { description: "Workspace restored" }, "402": { description: "Plan workspace limit reached" }, "410": { description: "Recovery window expired" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],

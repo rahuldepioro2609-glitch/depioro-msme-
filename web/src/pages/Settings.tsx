@@ -7,6 +7,7 @@ import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
 import { BrandProfileCard } from "../components/BrandProfileCard";
 import { TeamMembersCard } from "../components/TeamMembersCard";
 import { TwoFactorCard } from "../components/TwoFactorCard";
+import { WorkspaceLifecycleCard } from "../components/WorkspaceLifecycleCard";
 import { Button, Card, Field, Input, PageHeader, Select, Textarea, errorText, useToast } from "../components/ui";
 import { put } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
@@ -148,6 +149,7 @@ export function SettingsPage() {
       <AccountSecurityCard />
       <TwoFactorCard />
       <ActiveSessionsCard />
+      <WorkspaceLifecycleCard />
     </>
   );
 }

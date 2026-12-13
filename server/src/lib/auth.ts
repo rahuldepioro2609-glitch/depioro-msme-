@@ -72,10 +72,12 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   const roleMap: Record<string, WorkspaceRole> = {};
   const byId = new Map<string, Business>();
   for (const b of user.businesses) {
+    if (b.archivedAt) continue;
     byId.set(b.id, b);
     roleMap[b.id] = "OWNER";
   }
   for (const m of user.memberships) {
+    if (m.business.archivedAt) continue;
     if (!byId.has(m.businessId)) {
       byId.set(m.businessId, m.business);
       roleMap[m.businessId] = m.role as WorkspaceRole;

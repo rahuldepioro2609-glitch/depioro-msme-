@@ -192,6 +192,9 @@ model Business {
   metaIgUserId      String? // Instagram business account id
   metaAccessToken   String? // Page access token (never returned by the API)
   aiLanguage        String    @default("hinglish") // hinglish | hindi | english
+  archivedAt        DateTime?
+  archivedById      String?
+  archiveReason     String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -222,6 +225,7 @@ model Business {
   invites        WorkspaceInvite[]
 
   @@index([ownerId])
+  @@index([ownerId, archivedAt])
 }
 
 model Customer {

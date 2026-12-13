@@ -37,8 +37,8 @@ const publicBusiness = {
 } as const;
 
 publicRouter.get("/store/:slug", async (req, res) => {
-  const b = await prisma.business.findUnique({ where: { storeSlug: param(req, "slug") }, select: { ...publicBusiness, storeEnabled: true } });
-  if (!b || !b.storeEnabled) throw notFound("Store");
+  const b = await prisma.business.findUnique({ where: { storeSlug: param(req, "slug") }, select: { ...publicBusiness, storeEnabled: true, archivedAt: true } });
+  if (!b || !b.storeEnabled || b.archivedAt) throw notFound("Store");
   // count a store view for the performance chart (fire and forget)
   const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   prisma.storeStat
@@ -77,7 +77,7 @@ const orderSchema = z.object({
 
 publicRouter.post("/store/:slug/orders", async (req, res) => {
   const b = await prisma.business.findUnique({ where: { storeSlug: param(req, "slug") } });
-  if (!b || !b.storeEnabled) throw notFound("Store");
+  if (!b || !b.storeEnabled || b.archivedAt) throw notFound("Store");
   const data = orderSchema.parse(req.body);
   const phone = normalizePhone(data.customerPhone);
 
@@ -140,11 +140,26 @@ publicRouter.get("/invites/:token", async (req, res) => {
   const invite = await prisma.workspaceInvite.findUnique({
     where: { tokenHash: hashInviteToken(rawToken) },
     include: {
-      business: { select: { name: true, city: true, category: true } },
+      business: { select: { name: true, city: true, category: true, archivedAt: true } },
       invitedBy: { select: { name: true } },
     },
   });
   if (!invite) throw notFound("Invitation");
+  if (invite.business.archivedAt) {
+    res.json({
+      businessName: invite.business.name,
+      city: invite.business.city,
+      category: invite.business.category,
+      role: invite.role,
+      inviterName: invite.invitedBy.name || "Workspace Admin",
+      maskedEmail: maskInviteEmail(invite.email),
+      status: "REVOKED",
+      expiresAt: invite.expiresAt,
+      valid: false,
+      message: "This workspace has been archived.",
+    });
+    return;
+  }
   const check = evaluateInviteEligibility({
     status: invite.status,
     expiresAt: invite.expiresAt,

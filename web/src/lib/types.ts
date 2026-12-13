@@ -35,6 +35,8 @@ export interface Business {
   metaConnected?: boolean;
   gbpConnected?: boolean;
   gbpLocationTitle?: string | null;
+  archivedAt?: string | null;
+  archiveReason?: string | null;
   workspaceRole?: "OWNER" | "ADMIN" | "MANAGER" | "MARKETER" | "STAFF" | "VIEWER";
 }
 

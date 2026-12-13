@@ -22,6 +22,8 @@ export interface Business {
   metaConnected?: boolean;
   metaPageId?: string | null;
   metaIgUserId?: string | null;
+  archivedAt?: string | null;
+  archiveReason?: string | null;
   workspaceRole?: "OWNER" | "ADMIN" | "MANAGER" | "MARKETER" | "STAFF" | "VIEWER";
 }
 export interface User {

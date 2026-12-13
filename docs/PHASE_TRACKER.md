@@ -56,6 +56,7 @@
 | **P032** | Team Invitations (Email + Shareable Links & Acceptance) | Yes | Yes | Yes | Yes | Added `InviteStatus` enum & `WorkspaceInvite` Prisma model (synced to Postgres), built HMAC-hashed 7-day invite engine (`invites.ts`) + `workspaceInviteTemplate` email, added `/business/invites*`, `/business/invites/accept`, and `/public/invites/:token` + OpenAPI, upgraded `TeamMembersCard.tsx` with invite form/copy-link/revoke, built `/invite/:token` (`AcceptInvite.tsx`) with post-login `returnTo`; 55/55 tests passing. |
 | **P033** | Multi-Business Switcher, Role Badges & Role-Aware UI Guards | Yes | Yes | Yes | Yes | Added client RBAC helpers (`web/src/lib/rbac.ts`, `mobile/src/rbac.ts`), exposed `workspaceRole` & `can(permission)` on Web & Mobile `useAuth()`, upgraded Workspace Switcher (Owned vs Shared grouping + role badges + switch toast), added role-aware sidebar/CommandPalette (`⌘K`) nav filtering & topbar role pill, guarded Business Settings (`workspace.edit`) & Billing (`workspace.billing`) with read-only banners, and added Mobile `More.tsx` parity; 56/56 tests + full builds passing. |
 | **P034** | Workspace Profile, Brand Kit, Hours & Multi-Branch Metadata | Yes | Yes | Yes | Yes | Added `description`, `websiteUrl`, `branchCode`, `branchLabel`, `timezone`, `businessHours`, and `socialLinks` to Prisma `Business` (synced to Postgres), built `businessProfile.ts` + 4 unit tests (hours normalization, live IST open/closed status, URL/social sanitization, 2 MB PNG/JPEG/WebP brand-asset validator), added `POST/DELETE /business/brand-asset` + OpenAPI, built `BrandProfileCard.tsx` in Settings, and upgraded `PublicStore.tsx` with logo, cover banner, branch label, live open status, and social links; 60/60 tests + full builds passing. |
+| **P035** | Workspace Ownership Transfer, Leave & Archive Guardrails | Yes | Yes | Yes | Yes | Added `archivedAt`, `archivedById`, and `archiveReason` (+ composite index) to Prisma `Business`, built `workspaceLifecycle.ts` + 4 unit tests (name confirmation, ownership transfer, leave guard, 30-day archive/restore window), filtered archived workspaces across `requireAuth`, `/auth/*`, `/public/store/*`, `/public/invites/*`, and plan quotas, added `/business/transfer-ownership`, `/business/leave`, `/business/archive`, `/business/archived`, and `/business/:id/restore` + OpenAPI, and built `WorkspaceLifecycleCard.tsx` in Settings; 64/64 tests + full builds passing. |
 
 ## Stage Overview (Stages 02–20)
 
@@ -63,7 +64,7 @@
 | :--- | :--- | :--- | :--- |
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Complete (10/10) |
-| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | In Progress (4/10) |
+| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | In Progress (5/10) |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Not Started |

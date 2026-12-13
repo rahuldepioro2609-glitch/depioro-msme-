@@ -33,6 +33,14 @@ import { requireWorkspacePermission, resolveRequestWorkspaceRole } from "../lib/
 import { publicBusiness } from "../lib/serialize.js";
 import { isGoogleReviewUrl } from "../lib/reviewLink.js";
 import { optional } from "../lib/validate.js";
+import {
+  computeRecoveryDaysRemaining,
+  computeRecoveryDeadline,
+  evaluateArchiveWorkspace,
+  evaluateLeaveWorkspace,
+  evaluateOwnershipTransfer,
+  evaluateRestoreWorkspace,
+} from "../lib/workspaceLifecycle.js";
 import { email as emailProvider } from "../providers/email.js";
 import { listRules } from "../services/automation.js";
 import { storeImage } from "../services/images.js";
@@ -95,9 +103,10 @@ businessRouter.post("/", async (req, res) => {
     where: { id: req.userId },
     include: { businesses: { include: { subscription: { include: { plan: true } } } } },
   });
-  const maxAllowed = Math.max(1, ...user.businesses.map((b) => b.subscription?.plan.maxBusinesses ?? 1));
-  if (user.businesses.length >= maxAllowed) {
-    throw new HttpError(402, `Your current plan allows up to ${maxAllowed} business profile(s). Upgrade in Billing & Plans to add more.`);
+  const activeOwned = user.businesses.filter((b) => !b.archivedAt);
+  const maxAllowed = Math.max(1, ...activeOwned.map((b) => b.subscription?.plan.maxBusinesses ?? 1));
+  if (activeOwned.length >= maxAllowed) {
+    throw new HttpError(402, `Your current plan allows up to ${maxAllowed} active business profile(s). Upgrade in Billing & Plans or archive an unused workspace.`);
   }
   const { ownerName, ...rest } = data;
   if (ownerName) await prisma.user.update({ where: { id: user.id }, data: { name: ownerName } });
@@ -424,6 +433,9 @@ businessRouter.post("/invites/accept", async (req, res) => {
     include: { business: true },
   });
   if (!invite) throw new HttpError(404, "Invitation link is invalid.");
+  if (invite.business.archivedAt) {
+    throw new HttpError(400, "This workspace has been archived and can no longer accept invitations.");
+  }
 
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: req.userId! },
@@ -665,4 +677,251 @@ businessRouter.delete("/brand-asset/:kind", requireWorkspacePermission("workspac
   });
 
   res.json(publicBusiness(updated, resolveRequestWorkspaceRole(req) ?? undefined));
+});
+
+// ---------- Workspace Lifecycle: Ownership Transfer, Leave, Archive & Restore ----------
+
+businessRouter.post("/transfer-ownership", requireWorkspacePermission("workspace.delete"), async (req, res) => {
+  const current = biz(req);
+  const { targetUserId, confirmName } = z
+    .object({
+      targetUserId: z.string().min(1),
+      confirmName: z.string().trim().min(1),
+    })
+    .parse(req.body);
+
+  const targetMember = await prisma.workspaceMember.findUnique({
+    where: { businessId_userId: { businessId: current.id, userId: targetUserId } },
+    include: { user: { select: { id: true, name: true, email: true } } },
+  });
+
+  const check = evaluateOwnershipTransfer({
+    currentOwnerId: current.ownerId,
+    actorUserId: req.userId!,
+    targetUserId,
+    targetMemberExists: Boolean(targetMember),
+    workspaceArchived: Boolean(current.archivedAt),
+    workspaceName: current.name,
+    confirmName,
+  });
+  if (!check.ok) throw new HttpError(check.status, check.message, undefined, { reasonCode: check.code });
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const nextBiz = await tx.business.update({
+      where: { id: current.id },
+      data: { ownerId: targetUserId },
+    });
+    await tx.workspaceMember.upsert({
+      where: { businessId_userId: { businessId: current.id, userId: targetUserId } },
+      update: { role: "OWNER" },
+      create: { businessId: current.id, userId: targetUserId, role: "OWNER" },
+    });
+    await tx.workspaceMember.upsert({
+      where: { businessId_userId: { businessId: current.id, userId: req.userId! } },
+      update: { role: "ADMIN" },
+      create: { businessId: current.id, userId: req.userId!, role: "ADMIN" },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: current.id,
+        action: "WORKSPACE_OWNERSHIP_TRANSFERRED",
+        targetType: "Business",
+        targetId: current.id,
+        meta: {
+          previousOwnerId: req.userId,
+          newOwnerId: targetUserId,
+          newOwnerEmail: targetMember?.user.email ?? null,
+        },
+        ip: req.ip,
+      },
+    });
+    return nextBiz;
+  });
+
+  res.json({
+    ok: true,
+    business: publicBusiness(updated, "ADMIN"),
+    newOwner: targetMember?.user ?? { id: targetUserId },
+  });
+});
+
+businessRouter.post("/leave", async (req, res) => {
+  const current = biz(req);
+  const check = evaluateLeaveWorkspace({
+    ownerId: current.ownerId,
+    actorUserId: req.userId!,
+  });
+  if (!check.ok) throw new HttpError(check.status, check.message, undefined, { reasonCode: check.code });
+
+  const membership = await prisma.workspaceMember.findUnique({
+    where: { businessId_userId: { businessId: current.id, userId: req.userId! } },
+  });
+  if (!membership) throw new HttpError(404, "You are not a member of this workspace.");
+
+  const nextWorkspace = (req.businesses ?? []).find((b) => b.id !== current.id) ?? null;
+  await prisma.$transaction([
+    prisma.workspaceMember.delete({ where: { id: membership.id } }),
+    prisma.user.update({
+      where: { id: req.userId! },
+      data: { activeBusinessId: nextWorkspace?.id ?? null },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: current.id,
+        action: "WORKSPACE_MEMBER_LEFT",
+        targetType: "WorkspaceMember",
+        targetId: membership.id,
+        meta: { previousRole: membership.role },
+        ip: req.ip,
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, leftBusinessId: current.id, nextBusinessId: nextWorkspace?.id ?? null });
+});
+
+businessRouter.post("/archive", requireWorkspacePermission("workspace.delete"), async (req, res) => {
+  const current = biz(req);
+  const { confirmName, reason } = z
+    .object({
+      confirmName: z.string().trim().min(1),
+      reason: optional(z.string().trim().max(240)),
+    })
+    .parse(req.body);
+
+  const check = evaluateArchiveWorkspace({
+    ownerId: current.ownerId,
+    actorUserId: req.userId!,
+    alreadyArchived: Boolean(current.archivedAt),
+    workspaceName: current.name,
+    confirmName,
+  });
+  if (!check.ok) throw new HttpError(check.status, check.message, undefined, { reasonCode: check.code });
+
+  const now = new Date();
+  const nextWorkspace = (req.businesses ?? []).find((b) => b.id !== current.id) ?? null;
+
+  await prisma.$transaction([
+    prisma.business.update({
+      where: { id: current.id },
+      data: {
+        archivedAt: now,
+        archivedById: req.userId!,
+        archiveReason: reason ?? null,
+        storeEnabled: false,
+      },
+    }),
+    prisma.workspaceInvite.updateMany({
+      where: { businessId: current.id, status: "PENDING" },
+      data: { status: "REVOKED", revokedAt: now },
+    }),
+    prisma.user.updateMany({
+      where: { activeBusinessId: current.id },
+      data: { activeBusinessId: null },
+    }),
+    ...(nextWorkspace
+      ? [prisma.user.update({ where: { id: req.userId! }, data: { activeBusinessId: nextWorkspace.id } })]
+      : []),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: current.id,
+        action: "WORKSPACE_ARCHIVED",
+        targetType: "Business",
+        targetId: current.id,
+        meta: { reason: reason ?? null, recoveryDeadline: computeRecoveryDeadline(now).toISOString() },
+        ip: req.ip,
+      },
+    }),
+  ]);
+
+  res.json({
+    ok: true,
+    archivedBusinessId: current.id,
+    archivedAt: now.toISOString(),
+    recoveryDeadline: computeRecoveryDeadline(now).toISOString(),
+    nextBusinessId: nextWorkspace?.id ?? null,
+  });
+});
+
+businessRouter.get("/archived", async (req, res) => {
+  const rows = await prisma.business.findMany({
+    where: { ownerId: req.userId!, archivedAt: { not: null } },
+    orderBy: { archivedAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      city: true,
+      category: true,
+      branchLabel: true,
+      archivedAt: true,
+      archiveReason: true,
+    },
+  });
+  const nowMs = Date.now();
+  res.json({
+    workspaces: rows.map((b) => {
+      const daysRemaining = b.archivedAt ? computeRecoveryDaysRemaining(b.archivedAt, nowMs) : 0;
+      return {
+        id: b.id,
+        name: b.name,
+        city: b.city,
+        category: b.category,
+        branchLabel: b.branchLabel,
+        archivedAt: b.archivedAt,
+        archiveReason: b.archiveReason,
+        recoveryDeadline: b.archivedAt ? computeRecoveryDeadline(b.archivedAt).toISOString() : null,
+        daysRemaining,
+        canRestore: daysRemaining > 0,
+      };
+    }),
+  });
+});
+
+businessRouter.post("/:id/restore", async (req, res) => {
+  const id = param(req, "id");
+  const target = await prisma.business.findUnique({ where: { id } });
+  if (!target) throw notFound("Workspace");
+
+  const check = evaluateRestoreWorkspace({
+    ownerId: target.ownerId,
+    actorUserId: req.userId!,
+    archivedAt: target.archivedAt,
+  });
+  if (!check.ok) throw new HttpError(check.status, check.message, undefined, { reasonCode: check.code });
+
+  const owned = await prisma.business.findMany({
+    where: { ownerId: req.userId!, archivedAt: null },
+    include: { subscription: { include: { plan: true } } },
+  });
+  const maxAllowed = Math.max(1, ...owned.map((b) => b.subscription?.plan.maxBusinesses ?? 1));
+  if (owned.length >= maxAllowed) {
+    throw new HttpError(402, `Your current plan allows up to ${maxAllowed} active business profile(s). Upgrade your plan or archive another workspace before restoring.`);
+  }
+
+  const restored = await prisma.$transaction(async (tx) => {
+    const nextBiz = await tx.business.update({
+      where: { id: target.id },
+      data: { archivedAt: null, archivedById: null, archiveReason: null },
+    });
+    await tx.user.update({
+      where: { id: req.userId! },
+      data: { activeBusinessId: target.id },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: target.id,
+        action: "WORKSPACE_RESTORED",
+        targetType: "Business",
+        targetId: target.id,
+        ip: req.ip,
+      },
+    });
+    return nextBiz;
+  });
+
+  res.json(publicBusiness(restored, "OWNER"));
 });
