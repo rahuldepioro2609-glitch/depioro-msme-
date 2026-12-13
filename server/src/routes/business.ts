@@ -49,6 +49,15 @@ import {
   type AuditCategory,
 } from "../lib/workspaceAudit.js";
 import {
+  deliverSingleWebhook,
+  generateWebhookSecret,
+  MAX_WEBHOOKS_PER_WORKSPACE,
+  normalizeWebhookEvents,
+  validateWebhookUrl,
+  WEBHOOK_EVENT_META,
+  WEBHOOK_EVENTS,
+} from "../lib/workspaceWebhooks.js";
+import {
   computeRecoveryDaysRemaining,
   computeRecoveryDeadline,
   evaluateArchiveWorkspace,
@@ -1228,6 +1237,216 @@ businessRouter.delete("/api-keys/:keyId", requireWorkspacePermission("workspace.
       targetType: "WorkspaceApiKey",
       targetId: existing.id,
       meta: { name: existing.name, keyPrefix: existing.keyPrefix },
+      ip: req.ip,
+    },
+  });
+  res.json({ ok: true });
+});
+
+// ---------- Workspace Outbound Webhooks, HMAC Signing & Delivery Logs ----------
+
+businessRouter.get("/webhooks", requireWorkspacePermission("workspace.team.view"), async (req, res) => {
+  const current = biz(req);
+  const rows = await prisma.workspaceWebhook.findMany({
+    where: { businessId: current.id },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      url: true,
+      events: true,
+      secretPrefix: true,
+      enabled: true,
+      failureCount: true,
+      lastTriggeredAt: true,
+      lastStatusCode: true,
+      createdAt: true,
+      _count: { select: { deliveries: true } },
+    },
+  });
+  res.json({
+    events: WEBHOOK_EVENTS.map((event) => ({ event, ...WEBHOOK_EVENT_META[event] })),
+    webhooks: rows,
+  });
+});
+
+businessRouter.post("/webhooks", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const body = z
+    .object({
+      name: z.string().trim().min(2, "Webhook name must be at least 2 characters").max(60),
+      url: z.string().trim().min(10).max(500),
+      events: z.array(z.string()).min(1, "Select at least one webhook event"),
+    })
+    .parse(req.body);
+
+  const safeUrl = validateWebhookUrl(body.url);
+  const { events, invalid } = normalizeWebhookEvents(body.events);
+  if (invalid.length > 0 || events.length === 0) {
+    throw new HttpError(400, `Invalid webhook event(s): ${invalid.join(", ") || "none selected"}`);
+  }
+
+  const existingCount = await prisma.workspaceWebhook.count({ where: { businessId: current.id } });
+  if (existingCount >= MAX_WEBHOOKS_PER_WORKSPACE) {
+    throw new HttpError(400, `Maximum of ${MAX_WEBHOOKS_PER_WORKSPACE} webhooks per workspace reached.`);
+  }
+
+  const { rawSecret, secretPrefix, secretEncrypted } = generateWebhookSecret();
+  const created = await prisma.workspaceWebhook.create({
+    data: {
+      businessId: current.id,
+      name: body.name,
+      url: safeUrl,
+      events,
+      secretEncrypted,
+      secretPrefix,
+      createdById: req.userId,
+    },
+    select: {
+      id: true,
+      name: true,
+      url: true,
+      events: true,
+      secretPrefix: true,
+      enabled: true,
+      failureCount: true,
+      createdAt: true,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_WEBHOOK_CREATED",
+      targetType: "WorkspaceWebhook",
+      targetId: created.id,
+      meta: { name: created.name, url: created.url, events },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({ webhook: created, signingSecret: rawSecret });
+});
+
+businessRouter.patch("/webhooks/:webhookId", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const existing = await prisma.workspaceWebhook.findFirst({
+    where: { id: param(req, "webhookId"), businessId: current.id },
+  });
+  if (!existing) throw notFound("Webhook");
+
+  const body = z
+    .object({
+      name: z.string().trim().min(2).max(60).optional(),
+      url: z.string().trim().min(10).max(500).optional(),
+      events: z.array(z.string()).min(1).optional(),
+      enabled: z.boolean().optional(),
+    })
+    .parse(req.body);
+
+  let nextUrl = existing.url;
+  if (body.url !== undefined) nextUrl = validateWebhookUrl(body.url);
+  let nextEvents = existing.events;
+  if (body.events !== undefined) {
+    const { events, invalid } = normalizeWebhookEvents(body.events);
+    if (invalid.length > 0 || events.length === 0) {
+      throw new HttpError(400, `Invalid webhook event(s): ${invalid.join(", ")}`);
+    }
+    nextEvents = events;
+  }
+
+  const updated = await prisma.workspaceWebhook.update({
+    where: { id: existing.id },
+    data: {
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      url: nextUrl,
+      events: nextEvents,
+      ...(body.enabled !== undefined ? { enabled: body.enabled, ...(body.enabled ? { failureCount: 0 } : {}) } : {}),
+    },
+    select: {
+      id: true,
+      name: true,
+      url: true,
+      events: true,
+      secretPrefix: true,
+      enabled: true,
+      failureCount: true,
+      lastTriggeredAt: true,
+      lastStatusCode: true,
+      createdAt: true,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_WEBHOOK_UPDATED",
+      targetType: "WorkspaceWebhook",
+      targetId: updated.id,
+      meta: { name: updated.name, enabled: updated.enabled },
+      ip: req.ip,
+    },
+  });
+
+  res.json({ webhook: updated });
+});
+
+businessRouter.post("/webhooks/:webhookId/test", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const hook = await prisma.workspaceWebhook.findFirst({
+    where: { id: param(req, "webhookId"), businessId: current.id },
+  });
+  if (!hook) throw notFound("Webhook");
+  const delivery = await deliverSingleWebhook(hook, "webhook.test", {
+    message: "Test event from DEPIORO AI",
+    businessName: current.name,
+    triggeredBy: req.userId,
+  });
+  res.json({ delivery });
+});
+
+businessRouter.get("/webhooks/:webhookId/deliveries", requireWorkspacePermission("workspace.team.view"), async (req, res) => {
+  const current = biz(req);
+  const hook = await prisma.workspaceWebhook.findFirst({
+    where: { id: param(req, "webhookId"), businessId: current.id },
+    select: { id: true },
+  });
+  if (!hook) throw notFound("Webhook");
+  const deliveries = await prisma.webhookDelivery.findMany({
+    where: { webhookId: hook.id, businessId: current.id },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+    select: {
+      id: true,
+      event: true,
+      statusCode: true,
+      ok: true,
+      durationMs: true,
+      error: true,
+      createdAt: true,
+    },
+  });
+  res.json({ deliveries });
+});
+
+businessRouter.delete("/webhooks/:webhookId", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const existing = await prisma.workspaceWebhook.findFirst({
+    where: { id: param(req, "webhookId"), businessId: current.id },
+    select: { id: true, name: true, url: true },
+  });
+  if (!existing) throw notFound("Webhook");
+  await prisma.workspaceWebhook.delete({ where: { id: existing.id } });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_WEBHOOK_DELETED",
+      targetType: "WorkspaceWebhook",
+      targetId: existing.id,
+      meta: { name: existing.name, url: existing.url },
       ip: req.ip,
     },
   });

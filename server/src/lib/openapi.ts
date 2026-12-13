@@ -449,6 +449,50 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "API key revoked" } },
         },
       },
+      "/business/webhooks": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "List configured outbound workspace webhooks and supported event types (requires workspace.team.view)",
+          responses: { "200": { description: "Webhooks list" } },
+        },
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create an SSRF-validated HTTPS outbound webhook with AES-256-GCM encrypted HMAC signing secret (requires workspace.team.manage)",
+          responses: { "201": { description: "Webhook created with one-time signing secret" }, "400": { description: "Invalid URL or events" } },
+        },
+      },
+      "/business/webhooks/{webhookId}": {
+        patch: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update webhook URL, subscribed events, or active/paused state (requires workspace.team.manage)",
+          responses: { "200": { description: "Webhook updated" } },
+        },
+        delete: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a workspace webhook and its delivery history (requires workspace.team.manage)",
+          responses: { "200": { description: "Webhook deleted" } },
+        },
+      },
+      "/business/webhooks/{webhookId}/test": {
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send a signed webhook.test event and record the delivery outcome (requires workspace.team.manage)",
+          responses: { "200": { description: "Delivery result" } },
+        },
+      },
+      "/business/webhooks/{webhookId}/deliveries": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "List the 20 most recent delivery attempts for a workspace webhook (requires workspace.team.view)",
+          responses: { "200": { description: "Webhook delivery logs" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],

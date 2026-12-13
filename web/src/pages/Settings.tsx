@@ -10,6 +10,7 @@ import { TwoFactorCard } from "../components/TwoFactorCard";
 import { WorkspaceApiKeysCard } from "../components/WorkspaceApiKeysCard";
 import { WorkspaceAuditCard } from "../components/WorkspaceAuditCard";
 import { WorkspaceLifecycleCard } from "../components/WorkspaceLifecycleCard";
+import { WorkspaceWebhooksCard } from "../components/WorkspaceWebhooksCard";
 import { Button, Card, Field, Input, PageHeader, Select, Textarea, errorText, useToast } from "../components/ui";
 import { put } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
@@ -149,6 +150,7 @@ export function SettingsPage() {
       <BrandProfileCard />
       <TeamMembersCard />
       <WorkspaceApiKeysCard />
+      <WorkspaceWebhooksCard />
       <WorkspaceAuditCard />
       <AccountSecurityCard />
       <TwoFactorCard />

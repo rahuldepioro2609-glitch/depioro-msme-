@@ -99,11 +99,12 @@ export function classifyAuditCategory(action: string): {
   if (
     upper.startsWith("AUTH_") ||
     upper === "WORKSPACE_AUDIT_EXPORTED" ||
-    upper.startsWith("WORKSPACE_API_KEY_")
+    upper.startsWith("WORKSPACE_API_KEY_") ||
+    upper.startsWith("WORKSPACE_WEBHOOK_")
   ) {
     return {
       category: "SECURITY",
-      severity: upper.includes("LOCKED") || upper.includes("REUSE") ? "critical" : upper.includes("REVOKED") || upper.includes("ROTATED") ? "warning" : "info",
+      severity: upper.includes("LOCKED") || upper.includes("REUSE") ? "critical" : upper.includes("REVOKED") || upper.includes("ROTATED") || upper.includes("DELETED") ? "warning" : "info",
     };
   }
   return { category: "OTHER", severity: "info" };
@@ -199,6 +200,18 @@ export function describeAuditEvent(row: RawAuditRow): FormattedAuditEvent {
     case "WORKSPACE_API_KEY_REVOKED":
       label = "API key revoked";
       summary = `${actorLabel} revoked API key "${String(meta?.name ?? "key")}" (${String(meta?.keyPrefix ?? "")}…)`;
+      break;
+    case "WORKSPACE_WEBHOOK_CREATED":
+      label = "Webhook created";
+      summary = `${actorLabel} created webhook "${String(meta?.name ?? "webhook")}"`;
+      break;
+    case "WORKSPACE_WEBHOOK_UPDATED":
+      label = "Webhook updated";
+      summary = `${actorLabel} updated webhook "${String(meta?.name ?? "webhook")}"`;
+      break;
+    case "WORKSPACE_WEBHOOK_DELETED":
+      label = "Webhook deleted";
+      summary = `${actorLabel} deleted webhook "${String(meta?.name ?? "webhook")}"`;
       break;
     default:
       break;
