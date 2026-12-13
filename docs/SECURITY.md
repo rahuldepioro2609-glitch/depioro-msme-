@@ -1,6 +1,6 @@
 # DEPIORO AI — Security Architecture & Audit Register
 
-> Last audited: 2026-12-13 (Stage 03 Complete — P030)
+> Last audited: 2026-12-13 (Stage 04 Complete — P040)
 
 ## 1. Verified Security Controls (Implemented & Tested)
 
@@ -26,6 +26,14 @@
 | HTTP security headers (`helmet`), CORS allowlist & log redaction | `server/src/app.ts`, `server/src/lib/logger.ts` | Stage 01 — Verified |
 | Tenant scoping middleware (`requireAuth`, `requireBusiness`, `requireAdmin`) | `server/src/lib/auth.ts` | Stage 01 — Verified |
 | Atomic AI credit deduction + failure refund | `server/src/services/credits.ts` | Stage 01 — Verified |
+| 6-Tier Workspace RBAC (`OWNER..VIEWER`) & Anti-Escalation Guards | `packages/shared/src/rbac.ts`, `server/src/lib/rbac.ts` | Stage 04 (P031–P033) — Verified |
+| HMAC-Hashed 7-Day Team Invitations & Email-Match Enforcement | `server/src/lib/invites.ts`, `server/src/routes/business.ts` | Stage 04 (P032) — Verified |
+| Archived Workspace Isolation & 30-Day Recovery Guardrails | `server/src/lib/workspaceLifecycle.ts`, `server/src/lib/auth.ts` | Stage 04 (P035) — Verified |
+| Tenant-Scoped Audit Trail & OWASP Formula-Safe CSV/JSON Export | `server/src/lib/workspaceAudit.ts`, `WorkspaceAuditCard.tsx` | Stage 04 (P036) — Verified |
+| Scoped `dp_live_*` Workspace API Keys (Non-Escalating `STAFF` + Rotation) | `server/src/lib/apiKeys.ts`, `server/src/lib/auth.ts` | Stage 04 (P037) — Verified |
+| Outbound Webhooks (HTTPS SSRF Guard, AES-256-GCM Secret, HMAC Replay Window) | `server/src/lib/workspaceWebhooks.ts` | Stage 04 (P038) — Verified |
+| Plan Entitlements, Feature Overrides & Live HTTP 402 Quota Enforcement | `packages/shared/src/entitlements.ts`, `server/src/lib/entitlements.ts` | Stage 04 (P039) — Verified |
+| Multi-Tenancy Isolation Suite & Runtime Posture Telemetry (`/api/ready`) | `server/src/lib/tenancyPosture.ts`, `tenancyPosture.test.ts` | Stage 04 (P040) — Verified |
 
 ## 2. Security Findings Register
 
@@ -36,7 +44,7 @@
 | **SEC-03** | **High** | Web client stored auth tokens in `localStorage`, increasing XSS token-theft impact. | **Resolved** in Phase 22 (`HttpOnly` cookie + CSRF) |
 | **SEC-04** | **High** | In-memory rate limiter reset on restart and lacked cross-replica enforcement. | **Resolved** in Phase 6 (`UpstashRestCacheStore`) |
 | **SEC-05** | **Medium** | Transactional email lacked real provider & verification/reset links. | **Resolved** in Phases 23–25 (Resend + templates + guardrails) |
-| **SEC-06** | **Medium** | Single-owner tenancy (`Business.ownerId`) lacks granular workspace RBAC (`OWNER`, `ADMIN`, `MANAGER`, `STAFF`, `VIEWER`) and cross-tenant automated tests. | Open — Next Up in **Stage 04 (Phases 31–40)** |
+| **SEC-06** | **Medium** | Single-owner tenancy (`Business.ownerId`) lacks granular workspace RBAC (`OWNER`, `ADMIN`, `MANAGER`, `STAFF`, `VIEWER`) and cross-tenant automated tests. | **Resolved** in Stage 04 (Phases 31–40; `verify:tenancy` suite + `tenancyPosture`) |
 | **SEC-07** | **Medium** | `billing.ts` `/verify` grants AI credits outside the Prisma `$transaction` that marks the payment paid. | Open — Target Stage 14 (Phase 131) |
 | **SEC-08** | **Low** | Helmet CSP permits `style-src 'unsafe-inline'` and uploads lack strict magic-byte MIME verification. | Open — Target Stage 19 (Phase 183) |
 

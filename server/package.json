@@ -16,7 +16,8 @@
     "start:prod": "prisma migrate deploy && node dist/index.js",
     "db:deploy": "prisma migrate deploy",
     "test": "node --import tsx/esm --test src/**/*.test.ts",
-    "verify:auth": "node --import tsx/esm --test src/lib/auth.test.ts src/lib/authPosture.test.ts src/lib/cookies.test.ts src/lib/sessions.test.ts src/lib/lockout.test.ts src/lib/googleAuth.test.ts src/lib/otpPolicy.test.ts src/lib/totp.test.ts src/providers/email.test.ts"
+    "verify:auth": "node --import tsx/esm --test src/lib/auth.test.ts src/lib/authPosture.test.ts src/lib/cookies.test.ts src/lib/sessions.test.ts src/lib/lockout.test.ts src/lib/googleAuth.test.ts src/lib/otpPolicy.test.ts src/lib/totp.test.ts src/providers/email.test.ts",
+    "verify:tenancy": "node --import tsx/esm --test src/lib/rbac.test.ts src/lib/invites.test.ts src/lib/businessProfile.test.ts src/lib/workspaceLifecycle.test.ts src/lib/workspaceAudit.test.ts src/lib/apiKeys.test.ts src/lib/workspaceWebhooks.test.ts src/lib/entitlements.test.ts src/lib/tenancyPosture.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

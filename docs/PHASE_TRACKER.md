@@ -61,6 +61,7 @@
 | **P037** | Workspace API Keys, Scoped Tokens & Rotation Controls | Yes | Yes | Yes | Yes | Added `WorkspaceApiKey` Prisma model (HMAC-SHA256 hashed `dp_live_*` keys, scopes, expiry, revocation), built `apiKeys.ts` + 4 unit tests, wired `X-API-Key`/`Bearer dp_live_*` authentication & `requireApiKeyScope` into `requireAuth` (non-escalating `STAFF` role, archived-workspace block, last-used tracking), added `/business/api-keys*` + atomic `/rotate` + OpenAPI 3.1 + audit logging, and built `WorkspaceApiKeysCard.tsx` in Settings; 72/72 tests + full builds passing. |
 | **P038** | Workspace Outbound Webhooks, HMAC Signing & Delivery Logs | Yes | Yes | Yes | Yes | Added `WorkspaceWebhook` & `WebhookDelivery` Prisma models, built `workspaceWebhooks.ts` + 4 unit tests (HTTPS-only SSRF URL guard, AES-256-GCM encrypted `whsec_*` secrets, `X-Depioro-Signature` HMAC-SHA256 signing with 300s replay window, 8s timeout, auto-pause after 10 consecutive failures), added `/business/webhooks*` (`/test`, `/deliveries`, pause/resume, delete) + OpenAPI 3.1 + `SECURITY` audit trail, and built `WorkspaceWebhooksCard.tsx` in Settings; 76/76 tests + full builds passing. |
 | **P039** | Workspace Feature Flags, Plan Entitlements & Quota Enforcement | Yes | Yes | Yes | Yes | Built canonical `PLAN_ENTITLEMENTS` matrix & helpers in `@depioro/shared` (`entitlements.ts` + shared test), added `Business.featureOverrides` JSON column in Prisma, built `server/src/lib/entitlements.ts` + 4 unit tests (`getWorkspaceEntitlementSnapshot`, `requireWorkspaceFeature`, `assertWorkspaceQuota` with HTTP 402 payloads), enforced live quotas on invites/API keys/webhooks and feature gate on audit export, added `GET /business/entitlements` & `PATCH /business/feature-overrides` (Admin) + OpenAPI 3.1 + `BILLING` audit log, and built `WorkspaceEntitlementsCard.tsx` in Billing; 81/81 tests + full builds passing. |
+| **P040** | Multi-Tenancy Verification Suite, Isolation Audit & Stage 04 Sign-Off | Yes | Yes | Yes | Yes | Built runtime `tenancyPosture.ts` exposed on `GET /api/ready`, added 5-test cross-tenant isolation & posture suite (`tenancyPosture.test.ts`), added `verify:tenancy` script (33/33 Stage 04 tests), updated `docs/SECURITY.md` closing SEC-06, verified 86/86 tests + full server/web/mobile builds. **Stage 04 Complete.** |
 
 ## Stage Overview (Stages 02–20)
 
@@ -68,7 +69,7 @@
 | :--- | :--- | :--- | :--- |
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Complete (10/10) |
-| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | In Progress (9/10) |
+| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Complete (10/10) |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Not Started |
