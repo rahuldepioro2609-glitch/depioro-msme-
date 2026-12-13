@@ -1,7 +1,9 @@
 import type { Business, Campaign, Customer, Invoice, Order, Product } from "@prisma/client";
 import { prisma } from "../db.js";
+import { DEFAULT_RANK_SCHEDULE, isRankScheduleDue, normalizeRankSchedule } from "../lib/rankAlerts.js";
 import { istDate, istHour, sendDailyReport } from "./dailyReport.js";
 import { send, sendWhatsApp } from "./notify.js";
+import { runKeywordRankCheck } from "./rankTracker.js";
 import {
   invoiceText,
   lowStockText,
@@ -22,7 +24,8 @@ export type RuleType =
   | "DAILY_REPORT"
   | "CONTENT_AGENT"
   | "GOOGLE_POSTS"
-  | "REVIEW_AUTO_REPLY";
+  | "REVIEW_AUTO_REPLY"
+  | "RANK_TRACKING";
 
 export interface ReminderConfig {
   minDue: number; // paise
@@ -79,6 +82,11 @@ export const RULES: Record<RuleType, { title: string; description: string; defau
     description: "AI writes keyword-rich updates for your Google Business Profile on a schedule, so Google sees your business as active.",
     defaults: { hour: 10, everyDays: 2 },
   },
+  RANK_TRACKING: {
+    title: "Automated keyword rank tracking",
+    description: "Checks your tracked local keywords on a daily or weekly schedule, records history snapshots, and alerts you on rank drops or Top-3 exits.",
+    defaults: { ...DEFAULT_RANK_SCHEDULE },
+  },
 };
 
 export const RULE_TYPES = Object.keys(RULES) as RuleType[];
@@ -92,7 +100,7 @@ export async function listRules(businessId: string) {
       data: missing.map((type) => ({
         businessId,
         type,
-        enabled: type !== "PAYMENT_REMINDER" && type !== "REVIEW_AUTO_REPLY", // reminders and auto-replies are opt-in
+        enabled: type !== "PAYMENT_REMINDER" && type !== "REVIEW_AUTO_REPLY" && type !== "RANK_TRACKING", // reminders, auto-replies, and rank tracking are opt-in
         config: RULES[type].defaults as object,
       })),
       skipDuplicates: true,
@@ -286,7 +294,22 @@ export async function runScheduledAutomations() {
     reports++;
   }
 
-  if (!isBusinessHoursIST()) return { campaigns: due.length, dailyReports: reports, reminders: "skipped (outside 9am–8pm IST)" };
+  // automated keyword rank tracking: runs on configured DAILY/WEEKLY IST cadence
+  const rankRules = await prisma.automationRule.findMany({ where: { type: "RANK_TRACKING", enabled: true }, include: { business: true } });
+  let rankChecks = 0;
+  for (const r of rankRules) {
+    const cfg = normalizeRankSchedule(r.config);
+    if (!isRankScheduleDue(cfg, r.lastRunAt)) continue;
+    try {
+      await runKeywordRankCheck(r.business, { dropThreshold: cfg.dropThreshold, notifyInApp: cfg.notifyInApp });
+      await prisma.automationRule.update({ where: { id: r.id }, data: { lastRunAt: new Date() } });
+      rankChecks++;
+    } catch (err) {
+      console.error("[automation:rank-tracking]", r.businessId, err);
+    }
+  }
+
+  if (!isBusinessHoursIST()) return { campaigns: due.length, dailyReports: reports, rankChecks, reminders: "skipped (outside 9am–8pm IST)" };
 
   const rules = await prisma.automationRule.findMany({
     where: { type: "PAYMENT_REMINDER", enabled: true },
@@ -294,5 +317,5 @@ export async function runScheduledAutomations() {
   });
   const results = [];
   for (const r of rules) results.push({ business: r.business.name, ...(await runPaymentReminders(r.business)) });
-  return { campaigns: due.length, dailyReports: reports, reminders: results };
+  return { campaigns: due.length, dailyReports: reports, rankChecks, reminders: results };
 }

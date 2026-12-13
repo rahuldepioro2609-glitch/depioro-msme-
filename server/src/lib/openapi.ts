@@ -796,6 +796,28 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/ai/keywords/schedule": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get automated local keyword rank-tracking schedule and drop-alert settings",
+          responses: { "200": { description: "Rank tracking schedule configuration" } },
+        },
+        put: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Configure Daily/Weekly automated rank tracking and rank-drop alert thresholds (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated rank tracking schedule" } },
+        },
+      },
+      "/ai/keywords/history": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "List historical keyword rank snapshots, movement summary, and recent rank-drop or Top-3 exit alerts",
+          responses: { "200": { description: "Rank history snapshots and alerts" } },
+        },
+      },
       "/ai/geogrid": {
         get: {
           tags: ["Local SEO & AI"],

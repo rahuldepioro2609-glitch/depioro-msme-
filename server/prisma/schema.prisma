@@ -268,9 +268,10 @@ model Business {
   posts          SocialPost[]
   audits         GoogleAudit[]
   aiChats        AiChatMessage[]
-  reviews        GoogleReview[]
-  keywords       KeywordRank[]
-  geoGridScans   GeoGridScan[]
+  reviews            GoogleReview[]
+  keywords           KeywordRank[]
+  keywordRankHistory KeywordRankHistory[]
+  geoGridScans       GeoGridScan[]
   competitors    CompetitorSnapshot[]
   storeStats     StoreStat[]
   gPosts         GooglePost[]
@@ -644,18 +645,37 @@ model GoogleReview {
 
 /// A search keyword and where the business ranks for it on Google Maps.
 model KeywordRank {
-  id         String    @id @default(cuid())
+  id         String               @id @default(cuid())
   businessId String
-  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business   Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
   keyword    String
-  popularity String    @default("MEDIUM") // AI estimate: HIGH | MEDIUM | LOW
+  popularity String               @default("MEDIUM") // AI estimate: HIGH | MEDIUM | LOW
   rank       Int? // 1-20, null = not in the top 20
   topResults Json? // top 3 businesses for this search
-  sample     Boolean   @default(false) // demo data (no Google key)
+  sample     Boolean              @default(false) // demo data (no Google key)
   checkedAt  DateTime?
-  createdAt  DateTime  @default(now())
+  createdAt  DateTime             @default(now())
+  history    KeywordRankHistory[]
 
   @@unique([businessId, keyword])
+}
+
+/// Historical rank snapshot recorded on each manual or scheduled keyword rank check.
+model KeywordRankHistory {
+  id           String       @id @default(cuid())
+  businessId   String
+  business     Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  keywordId    String?
+  keywordRef   KeywordRank? @relation(fields: [keywordId], references: [id], onDelete: SetNull)
+  keyword      String
+  rank         Int?
+  previousRank Int?
+  delta        Int? // positive = improved (e.g. 5 -> 2 = +3), negative = dropped (e.g. 2 -> 6 = -4)
+  sample       Boolean      @default(false)
+  checkedAt    DateTime     @default(now())
+
+  @@index([businessId, checkedAt])
+  @@index([businessId, keyword, checkedAt])
 }
 
 /// Multi-point Geo-Grid local rank matrix scan (3x3, 5x5, or 7x7 coordinate mesh around the shop).

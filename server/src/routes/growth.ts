@@ -19,15 +19,21 @@ import {
   formatKeywordClustersCsv,
 } from "../lib/keywordClusters.js";
 import { evaluateLocalSeoAudit, formatLocalSeoAuditMarkdown } from "../lib/localSeoAudit.js";
+import {
+  classifyRankMovement,
+  normalizeRankSchedule,
+  summarizeRankHistory,
+} from "../lib/rankAlerts.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } from "../providers/places.js";
 import { competitorInsights, keywordIdeas, reviewReplies, type Lang } from "../services/ai.js";
 import { withAiCredits } from "../services/credits.js";
 import { buildDailyReport, sendDailyReport } from "../services/dailyReport.js";
 import { scoreLabel } from "../services/googleScore.js";
+import { runKeywordRankCheck } from "../services/rankTracker.js";
 import { postReplyToGoogle, syncReviews } from "../services/reviews.js";
 import { gbpConnected } from "../providers/googleBusiness.js";
-import { sampleCompetitors, sampleRank } from "../services/sampleGoogle.js";
+import { sampleCompetitors } from "../services/sampleGoogle.js";
 
 /** Dhanda-style growth tools: overview, reviews inbox, competitors, keyword ranks, daily report. */
 export const growthRouter = Router();
@@ -295,19 +301,98 @@ growthRouter.delete("/keywords/:id", async (req, res) => {
   res.json({ ok: true });
 });
 
-/** Check where the shop ranks on Google Maps for each tracked keyword (each check is one Google search). */
+/** Check where the shop ranks on Google Maps for each tracked keyword, record history snapshots, and emit drop alerts. */
 growthRouter.post("/keywords/check", async (req, res) => {
   const b = biz(req);
   const sample = !placesEnabled();
   if (!sample && !b.googlePlaceId) throw new HttpError(400, "First find your business in the Google Score tab");
-  const keywords = await prisma.keywordRank.findMany({ where: { businessId: b.id }, take: 10, orderBy: { checkedAt: { sort: "asc", nulls: "first" } } });
-  if (!keywords.length) throw new HttpError(400, "Add keywords first");
-  const center = b.googleLat != null && b.googleLng != null ? { lat: b.googleLat, lng: b.googleLng } : null;
-  for (const k of keywords) {
-    const r = sample ? sampleRank(k.keyword) : await rankForKeyword(k.keyword, center, b.googlePlaceId!);
-    await prisma.keywordRank.update({ where: { id: k.id }, data: { rank: r.rank, topResults: r.top, sample, checkedAt: new Date() } });
-  }
-  res.json({ checked: keywords.length, sample });
+  const count = await prisma.keywordRank.count({ where: { businessId: b.id } });
+  if (!count) throw new HttpError(400, "Add keywords first");
+  const result = await runKeywordRankCheck(b);
+  res.json({
+    checked: result.checked,
+    sample: result.sample,
+    snapshotsCreated: result.snapshotsCreated,
+    alertsCount: result.alerts.length,
+    alerts: result.alerts,
+  });
+});
+
+growthRouter.get("/keywords/schedule", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: "RANK_TRACKING" } },
+  });
+  res.json({
+    enabled: rule?.enabled ?? false,
+    config: normalizeRankSchedule(rule?.config),
+    lastRunAt: rule?.lastRunAt ?? null,
+  });
+});
+
+growthRouter.put("/keywords/schedule", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      enabled: z.boolean(),
+      cadence: z.enum(["DAILY", "WEEKLY"]).default("WEEKLY"),
+      hour: z.number().int().min(0).max(23).default(8),
+      dropThreshold: z.number().int().min(1).max(10).default(3),
+      notifyInApp: z.boolean().default(true),
+    })
+    .parse(req.body ?? {});
+
+  const config = normalizeRankSchedule(body);
+  const rule = await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: "RANK_TRACKING" } },
+    update: { enabled: body.enabled, config: config as object },
+    create: { businessId: b.id, type: "RANK_TRACKING", enabled: body.enabled, config: config as object },
+  });
+  res.json({
+    enabled: rule.enabled,
+    config,
+    lastRunAt: rule.lastRunAt,
+  });
+});
+
+growthRouter.get("/keywords/history", async (req, res) => {
+  const b = biz(req);
+  const { keyword, limit } = z
+    .object({
+      keyword: z.string().trim().min(1).max(80).optional(),
+      limit: z.coerce.number().int().min(5).max(100).default(40),
+    })
+    .parse(req.query);
+
+  const [snapshots, rule] = await Promise.all([
+    prisma.keywordRankHistory.findMany({
+      where: {
+        businessId: b.id,
+        ...(keyword ? { keyword: keyword.toLowerCase() } : {}),
+      },
+      orderBy: { checkedAt: "desc" },
+      take: limit,
+    }),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: "RANK_TRACKING" } },
+    }),
+  ]);
+
+  const cfg = normalizeRankSchedule(rule?.config);
+  const summary = summarizeRankHistory(snapshots);
+  const alerts = snapshots
+    .map((s) =>
+      classifyRankMovement({
+        keyword: s.keyword,
+        previousRank: s.previousRank,
+        currentRank: s.rank,
+        dropThreshold: cfg.dropThreshold,
+      }),
+    )
+    .filter((a): a is NonNullable<typeof a> => a != null)
+    .slice(0, 12);
+
+  res.json({ snapshots, summary, alerts, dropThreshold: cfg.dropThreshold });
 });
 
 // ---------------------------------------------------------------- Geo-Grid multi-point rank matrix
