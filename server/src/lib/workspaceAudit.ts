@@ -231,6 +231,10 @@ export function describeAuditEvent(row: RawAuditRow): FormattedAuditEvent {
       label = "Google Business Profile disconnected";
       summary = `${actorLabel} disconnected Google Business Profile`;
       break;
+    case "GBP_PROFILE_IMPORTED":
+      label = "GBP profile imported";
+      summary = `${actorLabel} synced business profile fields from Google Business Profile`;
+      break;
     default:
       break;
   }

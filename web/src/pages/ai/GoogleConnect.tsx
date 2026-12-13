@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ExternalLink, Lock, LogOut, MapPin, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { GbpProfileSyncCard } from "../../components/GbpProfileSyncCard";
 import { Badge, Button, Card, Input, Modal, Select, Spinner, Toggle, cx, errorText, useToast } from "../../components/ui";
 import { api, post, put } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -91,6 +92,7 @@ export function GoogleConnectCard() {
   if (isLoading || !status) return <Spinner />;
 
   return (
+    <>
     <Card className="space-y-4 p-5 lg:col-span-2">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -218,6 +220,8 @@ export function GoogleConnectCard() {
         <LocationPicker currentLocation={status.location?.name ?? null} onClose={() => setPicking(false)} onSaved={refresh} />
       )}
     </Card>
+    <GbpProfileSyncCard />
+    </>
   );
 }
 

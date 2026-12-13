@@ -2,6 +2,7 @@ import type { Business } from "@prisma/client";
 import { config } from "../config.js";
 import { decrypt } from "../lib/crypto.js";
 import { classifyGbpError, type GbpErrorCode } from "../lib/gbpLifecycle.js";
+import type { GbpLocationProfile } from "../lib/gbpProfileSync.js";
 import { HttpError } from "../lib/http.js";
 
 /**
@@ -170,6 +171,47 @@ export async function listLocations(b: Pick<Business, "id" | "gbpRefreshToken">)
     } while (pageToken && out.length < 300);
   }
   return out;
+}
+
+export async function getLocationProfile(
+  b: Pick<Business, "id" | "gbpRefreshToken" | "gbpLocation">,
+): Promise<GbpLocationProfile> {
+  if (!b.gbpLocation) throw new HttpError(400, "Select a Google Business Profile location first.");
+  const q = new URLSearchParams({
+    readMask: "name,title,storefrontAddress,phoneNumbers,websiteUri,categories,profile,regularHours,metadata",
+  });
+  const data = await gfetch<{
+    name?: string;
+    title?: string;
+    storefrontAddress?: { addressLines?: string[]; locality?: string; postalCode?: string };
+    phoneNumbers?: { primaryPhone?: string };
+    websiteUri?: string;
+    categories?: { primaryCategory?: { displayName?: string }; additionalCategories?: { displayName?: string }[] };
+    profile?: { description?: string };
+    regularHours?: { periods?: { openDay?: string }[] };
+    metadata?: { placeId?: string; mapsUri?: string; newReviewUri?: string };
+  }>(b, `https://mybusinessbusinessinformation.googleapis.com/v1/${b.gbpLocation}?${q}`);
+
+  const addr = data.storefrontAddress;
+  const periods = data.regularHours?.periods ?? [];
+  const uniqueDays = new Set(periods.map((p) => p.openDay).filter(Boolean));
+  return {
+    location: data.name ?? b.gbpLocation,
+    title: data.title ?? "",
+    primaryCategory: data.categories?.primaryCategory?.displayName ?? null,
+    additionalCategories: (data.categories?.additionalCategories ?? []).map((c) => c.displayName ?? "").filter(Boolean),
+    phone: data.phoneNumbers?.primaryPhone ?? null,
+    websiteUri: data.websiteUri ?? null,
+    description: data.profile?.description ?? null,
+    address: addr?.addressLines?.filter(Boolean).join(", ") || null,
+    city: addr?.locality ?? null,
+    pincode: addr?.postalCode ?? null,
+    hasHours: uniqueDays.size > 0,
+    hoursDaysCount: uniqueDays.size,
+    placeId: data.metadata?.placeId ?? null,
+    mapsUri: data.metadata?.mapsUri ?? null,
+    newReviewUri: data.metadata?.newReviewUri ?? null,
+  };
 }
 
 // ---------------------------------------------------------------- reviews

@@ -11,14 +11,23 @@ import {
   filterGbpLocations,
   verifyGbpOAuthState,
 } from "../lib/gbpLifecycle.js";
+import {
+  buildLocalImportPatch,
+  computeGbpProfileDrift,
+  evaluateGbpCompleteness,
+  IMPORTABLE_GBP_FIELDS,
+  type ImportableGbpField,
+} from "../lib/gbpProfileSync.js";
 import { HttpError } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
+import { publicBusiness } from "../lib/serialize.js";
 import {
   authUrl,
   exchangeCode,
   forgetToken,
   gbpConfigured,
   gbpConnected,
+  getLocationProfile,
   listLocations,
   redirectUri,
   revoke,
@@ -207,4 +216,90 @@ googleRouter.post("/disconnect", requireWorkspacePermission("workspace.marketing
     },
   });
   res.json({ ok: true });
+});
+
+googleRouter.get("/profile-sync", async (req, res) => {
+  const b = biz(req);
+  const checkedAt = new Date().toISOString();
+  const localHoursConfigured = Boolean(b.businessHours && typeof b.businessHours === "object" && Object.keys(b.businessHours as Record<string, unknown>).length > 0);
+
+  if (!gbpConnected(b)) {
+    const completeness = evaluateGbpCompleteness({
+      title: b.name,
+      primaryCategory: b.category,
+      phone: b.phone,
+      address: [b.address, b.city, b.pincode].filter(Boolean).join(", "),
+      websiteUri: b.websiteUrl,
+      description: b.description,
+      hasHours: localHoursConfigured,
+    });
+    res.json({
+      connected: false,
+      source: "LOCAL_PREVIEW",
+      checkedAt,
+      googleProfile: null,
+      completeness,
+      drift: null,
+    });
+    return;
+  }
+
+  const googleProfile = await getLocationProfile(b);
+  const completeness = evaluateGbpCompleteness(googleProfile);
+  const drift = computeGbpProfileDrift(
+    {
+      name: b.name,
+      category: b.category,
+      phone: b.phone,
+      websiteUrl: b.websiteUrl,
+      description: b.description,
+      address: b.address,
+      city: b.city,
+      pincode: b.pincode,
+      businessHours: b.businessHours,
+    },
+    googleProfile,
+  );
+
+  res.json({
+    connected: true,
+    source: "GOOGLE_LIVE",
+    checkedAt,
+    googleProfile,
+    completeness,
+    drift,
+  });
+});
+
+googleRouter.post("/profile-sync/import", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  if (!gbpConnected(b)) throw new HttpError(400, "Connect a Google Business Profile location before importing.");
+  const { fields } = z
+    .object({
+      fields: z.array(z.enum(IMPORTABLE_GBP_FIELDS)).min(1, "Select at least one field to import"),
+    })
+    .parse(req.body);
+
+  const googleProfile = await getLocationProfile(b);
+  const patch = buildLocalImportPatch(googleProfile, fields as ImportableGbpField[]);
+  if (Object.keys(patch).length === 0) {
+    throw new HttpError(400, "None of the selected fields have values on your Google Business Profile.");
+  }
+
+  const updated = await prisma.business.update({
+    where: { id: b.id },
+    data: patch,
+  });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "GBP_PROFILE_IMPORTED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { importedFields: Object.keys(patch) },
+      ip: req.ip,
+    },
+  });
+  res.json({ ok: true, importedFields: Object.keys(patch), business: publicBusiness(updated) });
 });

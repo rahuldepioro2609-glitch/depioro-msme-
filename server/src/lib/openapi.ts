@@ -557,6 +557,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Disconnected" } },
         },
       },
+      "/google/profile-sync": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Audit GBP listing completeness (0-100) and detect NAP/SEO drift between Depioro and Google Maps",
+          responses: { "200": { description: "Completeness score and NAP drift report" } },
+        },
+      },
+      "/google/profile-sync/import": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Import selected whitelisted profile fields from Google Business Profile into Depioro (requires workspace.edit)",
+          responses: { "200": { description: "Imported fields and updated business" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],
