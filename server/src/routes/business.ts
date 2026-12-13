@@ -10,6 +10,14 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
 import { computeBusinessActivation } from "../lib/activation.js";
 import { mergeActivityEvents, type ActivityCategory } from "../lib/activity.js";
+import {
+  API_KEY_SCOPE_META,
+  API_KEY_SCOPES,
+  computeApiKeyExpiry,
+  generateApiKey,
+  MAX_ACTIVE_API_KEYS_PER_WORKSPACE,
+  normalizeApiKeyScopes,
+} from "../lib/apiKeys.js";
 import { biz } from "../lib/auth.js";
 import {
   normalizeBusinessHours,
@@ -1054,3 +1062,176 @@ businessRouter.get("/audit-logs/export", requireWorkspacePermission("workspace.t
   res.setHeader("Content-Disposition", `attachment; filename="depioro-audit-${safeSlug}-${dateStamp}.csv"`);
   res.send(formatAuditCsv(events));
 });
+
+// ---------- Workspace API Keys (Scoped Automation Tokens & Rotation) ----------
+
+businessRouter.get("/api-keys", requireWorkspacePermission("workspace.team.view"), async (req, res) => {
+  const current = biz(req);
+  const now = Date.now();
+  const rows = await prisma.workspaceApiKey.findMany({
+    where: { businessId: current.id },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      keyPrefix: true,
+      scopes: true,
+      lastUsedAt: true,
+      lastUsedIp: true,
+      expiresAt: true,
+      revokedAt: true,
+      createdAt: true,
+    },
+  });
+  res.json({
+    scopes: API_KEY_SCOPES.map((scope) => ({ scope, ...API_KEY_SCOPE_META[scope] })),
+    apiKeys: rows.map((k) => ({
+      ...k,
+      status: k.revokedAt ? "REVOKED" : k.expiresAt && k.expiresAt.getTime() <= now ? "EXPIRED" : "ACTIVE",
+    })),
+  });
+});
+
+businessRouter.post("/api-keys", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const body = z
+    .object({
+      name: z.string().trim().min(2, "Key name must be at least 2 characters").max(60),
+      scopes: z.array(z.string()).min(1, "Select at least one permission scope"),
+      expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+    })
+    .parse(req.body);
+
+  const { scopes, invalid } = normalizeApiKeyScopes(body.scopes);
+  if (invalid.length > 0 || scopes.length === 0) {
+    throw new HttpError(400, `Invalid API key scope(s): ${invalid.join(", ") || "none selected"}`);
+  }
+
+  const activeCount = await prisma.workspaceApiKey.count({
+    where: { businessId: current.id, revokedAt: null },
+  });
+  if (activeCount >= MAX_ACTIVE_API_KEYS_PER_WORKSPACE) {
+    throw new HttpError(400, `Maximum of ${MAX_ACTIVE_API_KEYS_PER_WORKSPACE} active API keys per workspace reached. Revoke an unused key first.`);
+  }
+
+  const { rawKey, keyPrefix, keyHash } = generateApiKey();
+  const expiresAt = computeApiKeyExpiry(body.expiresInDays ?? null);
+
+  const created = await prisma.workspaceApiKey.create({
+    data: {
+      businessId: current.id,
+      name: body.name,
+      keyPrefix,
+      keyHash,
+      scopes,
+      createdById: req.userId,
+      expiresAt,
+    },
+    select: {
+      id: true,
+      name: true,
+      keyPrefix: true,
+      scopes: true,
+      expiresAt: true,
+      createdAt: true,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_API_KEY_CREATED",
+      targetType: "WorkspaceApiKey",
+      targetId: created.id,
+      meta: { name: created.name, keyPrefix: created.keyPrefix, scopes },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({ apiKey: { ...created, status: "ACTIVE" }, rawKey });
+});
+
+businessRouter.post("/api-keys/:keyId/rotate", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const existing = await prisma.workspaceApiKey.findFirst({
+    where: { id: param(req, "keyId"), businessId: current.id },
+  });
+  if (!existing) throw notFound("API key");
+  if (existing.revokedAt) throw new HttpError(400, "Cannot rotate a revoked API key.");
+
+  const { rawKey, keyPrefix, keyHash } = generateApiKey();
+  const now = new Date();
+  const remainingMs = existing.expiresAt ? Math.max(existing.expiresAt.getTime() - now.getTime(), 30 * 86_400_000) : null;
+  const nextExpiresAt = remainingMs ? new Date(now.getTime() + remainingMs) : null;
+
+  const rotated = await prisma.$transaction(async (tx) => {
+    await tx.workspaceApiKey.update({
+      where: { id: existing.id },
+      data: { revokedAt: now },
+    });
+    const nextKey = await tx.workspaceApiKey.create({
+      data: {
+        businessId: current.id,
+        name: existing.name,
+        keyPrefix,
+        keyHash,
+        scopes: existing.scopes,
+        createdById: req.userId,
+        expiresAt: nextExpiresAt,
+      },
+      select: {
+        id: true,
+        name: true,
+        keyPrefix: true,
+        scopes: true,
+        expiresAt: true,
+        createdAt: true,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: current.id,
+        action: "WORKSPACE_API_KEY_ROTATED",
+        targetType: "WorkspaceApiKey",
+        targetId: nextKey.id,
+        meta: { name: existing.name, previousKeyPrefix: existing.keyPrefix, newKeyPrefix: nextKey.keyPrefix },
+        ip: req.ip,
+      },
+    });
+    return nextKey;
+  });
+
+  res.status(201).json({ apiKey: { ...rotated, status: "ACTIVE" }, rawKey });
+});
+
+businessRouter.delete("/api-keys/:keyId", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const existing = await prisma.workspaceApiKey.findFirst({
+    where: { id: param(req, "keyId"), businessId: current.id },
+  });
+  if (!existing) throw notFound("API key");
+  if (existing.revokedAt) {
+    res.json({ ok: true });
+    return;
+  }
+  await prisma.workspaceApiKey.update({
+    where: { id: existing.id },
+    data: { revokedAt: new Date() },
+  });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_API_KEY_REVOKED",
+      targetType: "WorkspaceApiKey",
+      targetId: existing.id,
+      meta: { name: existing.name, keyPrefix: existing.keyPrefix },
+      ip: req.ip,
+    },
+  });
+  res.json({ ok: true });
+});
+
+

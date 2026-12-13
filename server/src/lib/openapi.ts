@@ -419,6 +419,36 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV or JSON download" }, "403": { description: "Insufficient role" } },
         },
       },
+      "/business/api-keys": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "List scoped Workspace API keys and available permission scopes (requires workspace.team.view)",
+          responses: { "200": { description: "API keys list" } },
+        },
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a scoped dp_live_* Workspace API key with optional expiry and one-time secret reveal (requires workspace.team.manage)",
+          responses: { "201": { description: "API key created" }, "400": { description: "Invalid scopes or key limit reached" } },
+        },
+      },
+      "/business/api-keys/{keyId}/rotate": {
+        post: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Atomically revoke an existing API key and issue a replacement secret with identical scopes (requires workspace.team.manage)",
+          responses: { "201": { description: "API key rotated" } },
+        },
+      },
+      "/business/api-keys/{keyId}": {
+        delete: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Revoke a Workspace API key immediately (requires workspace.team.manage)",
+          responses: { "200": { description: "API key revoked" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],

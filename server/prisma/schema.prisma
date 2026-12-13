@@ -99,6 +99,24 @@ model WorkspaceInvite {
   @@index([email, status])
 }
 
+model WorkspaceApiKey {
+  id          String    @id @default(cuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String
+  keyPrefix   String
+  keyHash     String    @unique
+  scopes      String[]  @default([])
+  createdById String?
+  lastUsedAt  DateTime?
+  lastUsedIp  String?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([businessId, revokedAt])
+}
+
 model RefreshSession {
   id           String    @id @default(cuid())
   userId       String
@@ -223,6 +241,7 @@ model Business {
   supportTickets SupportTicket[]
   members        WorkspaceMember[]
   invites        WorkspaceInvite[]
+  apiKeys        WorkspaceApiKey[]
 
   @@index([ownerId])
   @@index([ownerId, archivedAt])

@@ -96,10 +96,14 @@ export function classifyAuditCategory(action: string): {
       severity: upper.includes("CANCEL") || upper.includes("FAIL") ? "warning" : "info",
     };
   }
-  if (upper.startsWith("AUTH_") || upper === "WORKSPACE_AUDIT_EXPORTED") {
+  if (
+    upper.startsWith("AUTH_") ||
+    upper === "WORKSPACE_AUDIT_EXPORTED" ||
+    upper.startsWith("WORKSPACE_API_KEY_")
+  ) {
     return {
       category: "SECURITY",
-      severity: upper.includes("LOCKED") || upper.includes("REUSE") ? "critical" : "info",
+      severity: upper.includes("LOCKED") || upper.includes("REUSE") ? "critical" : upper.includes("REVOKED") || upper.includes("ROTATED") ? "warning" : "info",
     };
   }
   return { category: "OTHER", severity: "info" };
@@ -183,6 +187,18 @@ export function describeAuditEvent(row: RawAuditRow): FormattedAuditEvent {
     case "WORKSPACE_AUDIT_EXPORTED":
       label = "Audit log exported";
       summary = `${actorLabel} exported ${String(meta?.count ?? 0)} audit event(s) as ${String(meta?.format ?? "CSV").toUpperCase()}`;
+      break;
+    case "WORKSPACE_API_KEY_CREATED":
+      label = "API key created";
+      summary = `${actorLabel} created API key "${String(meta?.name ?? "key")}" (${String(meta?.keyPrefix ?? "")}…)`;
+      break;
+    case "WORKSPACE_API_KEY_ROTATED":
+      label = "API key rotated";
+      summary = `${actorLabel} rotated API key "${String(meta?.name ?? "key")}" to ${String(meta?.newKeyPrefix ?? "")}…`;
+      break;
+    case "WORKSPACE_API_KEY_REVOKED":
+      label = "API key revoked";
+      summary = `${actorLabel} revoked API key "${String(meta?.name ?? "key")}" (${String(meta?.keyPrefix ?? "")}…)`;
       break;
     default:
       break;

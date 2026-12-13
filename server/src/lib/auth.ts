@@ -4,6 +4,12 @@ import type { Business } from "@prisma/client";
 import { ERROR_CODES, type WorkspaceRole } from "@depioro/shared";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
+import {
+  evaluateApiKeyState,
+  hashApiKey,
+  isDepioroApiKey,
+  type ApiKeyScope,
+} from "./apiKeys.js";
 import { HttpError } from "./http.js";
 import { ACCESS_TOKEN_TTL_SECONDS, isSessionActive } from "./sessions.js";
 
@@ -21,6 +27,8 @@ declare global {
       businesses?: Business[];
       workspaceRole?: WorkspaceRole;
       workspaceRoles?: Record<string, WorkspaceRole>;
+      apiKeyId?: string;
+      apiKeyScopes?: string[];
     }
   }
 }
@@ -48,10 +56,48 @@ export function verifyAccessToken(token: string): { sub: string; sid?: string } 
   }
 }
 
-/** Requires a valid Bearer token. Attaches req.userId, req.sessionId, req.userRole, req.businesses, and active req.business. */
+/** Requires a valid Bearer JWT or scoped Workspace API key (`dp_live_*`). */
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const apiKeyHeader = typeof req.headers["x-api-key"] === "string" ? req.headers["x-api-key"].trim() : "";
+  const bearerToken = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const rawApiKey = apiKeyHeader || (isDepioroApiKey(bearerToken) ? bearerToken : "");
+
+  if (rawApiKey) {
+    if (!isDepioroApiKey(rawApiKey)) throw new HttpError(401, "Invalid API key format.");
+    const record = await prisma.workspaceApiKey.findUnique({
+      where: { keyHash: hashApiKey(rawApiKey) },
+      include: { business: true },
+    });
+    if (!record) throw new HttpError(401, "Invalid API key.");
+    const state = evaluateApiKeyState({
+      revokedAt: record.revokedAt,
+      expiresAt: record.expiresAt,
+      scopes: record.scopes,
+    });
+    if (!state.ok) throw new HttpError(401, state.message);
+    if (record.business.archivedAt) {
+      throw new HttpError(403, "Workspace is archived.");
+    }
+    req.userId = record.business.ownerId;
+    req.userRole = "OWNER";
+    req.businesses = [record.business];
+    req.business = record.business;
+    req.workspaceRole = "STAFF";
+    req.workspaceRoles = { [record.business.id]: "STAFF" };
+    req.apiKeyId = record.id;
+    req.apiKeyScopes = record.scopes;
+    void prisma.workspaceApiKey
+      .update({
+        where: { id: record.id },
+        data: { lastUsedAt: new Date(), lastUsedIp: req.ip ?? null },
+      })
+      .catch(() => {});
+    next();
+    return;
+  }
+
+  const token = bearerToken;
   if (!token) throw new HttpError(401, "Please log in");
   const verified = verifyAccessToken(token);
   if (!verified) throw new HttpError(401, "Session expired, please log in again");
@@ -128,6 +174,16 @@ export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
 export function requireBusiness(req: Request, _res: Response, next: NextFunction) {
   if (!req.business) throw new HttpError(409, "Please set up your business first");
   next();
+}
+
+/** Enforces an API key scope when authenticated via API key; passes through for interactive JWT sessions. */
+export function requireApiKeyScope(scope: ApiKeyScope) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (req.apiKeyId && !(req.apiKeyScopes ?? []).includes(scope)) {
+      throw new HttpError(403, `API key is missing required scope: ${scope}.`, ERROR_CODES.FORBIDDEN);
+    }
+    next();
+  };
 }
 
 export function biz(req: Request): Business {
