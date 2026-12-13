@@ -866,6 +866,38 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "JSON-LD schema bundle and readiness audit" } },
         },
       },
+      "/ai/citations": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Canonical NAP, 10-directory Indian/global citation portfolio health score, and NAP consistency audit",
+          responses: { "200": { description: "Citations portfolio and NAP audit" } },
+        },
+      },
+      "/ai/citations/{directoryKey}": {
+        put: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Track or update a directory citation and compute live NAP consistency score against the workspace canonical NAP (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated citation and portfolio summary" } },
+        },
+      },
+      "/ai/citations/auto-audit": {
+        post: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Re-audit all tracked directory citations against the latest canonical business NAP and flag drifted listings (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Audit summary counts" } },
+        },
+      },
+      "/ai/citations/export": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export all tracked local citations and NAP mismatch diagnostics as formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/ai/competitors": {
         get: {
           tags: ["Local SEO & AI"],

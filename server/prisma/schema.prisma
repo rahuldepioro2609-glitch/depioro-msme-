@@ -272,7 +272,8 @@ model Business {
   keywords           KeywordRank[]
   keywordRankHistory KeywordRankHistory[]
   geoGridScans       GeoGridScan[]
-  competitors    CompetitorSnapshot[]
+  citations          LocalCitation[]
+  competitors        CompetitorSnapshot[]
   storeStats     StoreStat[]
   gPosts         GooglePost[]
   gMedia         GoogleMedia[]
@@ -701,6 +702,28 @@ model GeoGridScan {
 
   @@index([businessId, createdAt])
   @@index([businessId, keyword, createdAt])
+}
+
+/// Tracked local directory citation and NAP consistency audit record.
+model LocalCitation {
+  id            String    @id @default(cuid())
+  businessId    String
+  business      Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  directoryKey  String
+  directoryName String
+  listingUrl    String?
+  listedName    String?
+  listedPhone   String?
+  listedAddress String?
+  status        String    @default("NOT_LISTED") // NOT_LISTED | LISTED | NEEDS_FIX | VERIFIED
+  napScore      Int?
+  notes         String?
+  lastCheckedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([businessId, directoryKey])
+  @@index([businessId, status])
 }
 
 /// Nearby competitors on Google and the AI's comparison.

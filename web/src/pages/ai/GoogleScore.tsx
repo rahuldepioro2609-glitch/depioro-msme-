@@ -1,6 +1,7 @@
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, Copy, Download, ExternalLink, MapPin, MessageSquareReply, Printer, RefreshCw, Search, Star, XCircle } from "lucide-react";
+import { LocalCitationsCard } from "../../components/LocalCitationsCard";
 import { LocalSchemaCard } from "../../components/LocalSchemaCard";
 import { LocalSeoAuditCard } from "../../components/LocalSeoAuditCard";
 import { ScoreGauge } from "../../components/ScoreGauge";
@@ -44,6 +45,7 @@ export function GoogleTab({ status }: { status: AiStatus }) {
         <AuditSetup placesEnabled={data.placesEnabled} running={audit.isPending} onRun={(body) => audit.mutate(body)} onCancel={a ? () => setSetup(false) : undefined} />
         <LocalSeoAuditCard />
         <LocalSchemaCard />
+        <LocalCitationsCard />
       </div>
     );
   }
@@ -187,6 +189,8 @@ export function GoogleTab({ status }: { status: AiStatus }) {
       <LocalSeoAuditCard />
 
       <LocalSchemaCard />
+
+      <LocalCitationsCard />
 
       <ReplyHelper aiMode={status.mode} />
     </div>

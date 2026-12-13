@@ -4,6 +4,16 @@ import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
 import {
+  buildCanonicalNap,
+  CITATION_DIRECTORIES,
+  compareNapAgainstCanonical,
+  DIRECTORY_KEYS,
+  evaluateCitationPortfolio,
+  formatCitationsCsv,
+  type CitationStatus,
+  type StoredCitationInput,
+} from "../lib/citations.js";
+import {
   buildCompetitorRadar,
   formatCompetitorRadarCsv,
   type CompetitorEntityInput,
@@ -750,6 +760,204 @@ growthRouter.get("/local-seo/schema", async (req, res) => {
   });
 
   res.json({ storeUrl, storeEnabled: b.storeEnabled, bundle });
+});
+
+// ---------------------------------------------------------------- Local Citations & NAP Consistency Audit
+
+function buildBusinessCitationsPayload(
+  b: ReturnType<typeof biz>,
+  rows: {
+    directoryKey: string;
+    listingUrl: string | null;
+    listedName: string | null;
+    listedPhone: string | null;
+    listedAddress: string | null;
+    status: string;
+    notes: string | null;
+    lastCheckedAt: Date | null;
+  }[],
+) {
+  const canonicalNap = buildCanonicalNap({
+    name: b.name,
+    phone: b.phone,
+    address: b.address,
+    city: b.city,
+    pincode: b.pincode,
+  });
+
+  const merged: StoredCitationInput[] = rows.map((r) => ({
+    directoryKey: r.directoryKey,
+    listingUrl: r.listingUrl,
+    listedName: r.listedName,
+    listedPhone: r.listedPhone,
+    listedAddress: r.listedAddress,
+    status: (["NOT_LISTED", "LISTED", "NEEDS_FIX", "VERIFIED"].includes(r.status)
+      ? r.status
+      : "NOT_LISTED") as CitationStatus,
+    notes: r.notes,
+    lastCheckedAt: r.lastCheckedAt,
+  }));
+
+  const storedKeys = new Set(merged.map((m) => m.directoryKey));
+  const social = (b.socialLinks as { facebook?: string | null; instagram?: string | null } | null) ?? null;
+
+  if (!storedKeys.has("google_business") && (gbpConnected(b) || b.googlePlaceId || b.googleMapsUrl)) {
+    merged.push({
+      directoryKey: "google_business",
+      listingUrl: b.googleMapsUrl,
+      listedName: b.gbpLocationTitle ?? b.name,
+      listedPhone: b.phone,
+      listedAddress: canonicalNap.fullAddress || null,
+      status: gbpConnected(b) ? "VERIFIED" : "LISTED",
+    });
+  }
+  if (!storedKeys.has("facebook_page") && social?.facebook) {
+    merged.push({
+      directoryKey: "facebook_page",
+      listingUrl: social.facebook,
+      status: "LISTED",
+    });
+  }
+  if (!storedKeys.has("instagram_bio") && social?.instagram) {
+    merged.push({
+      directoryKey: "instagram_bio",
+      listingUrl: social.instagram,
+      status: "LISTED",
+    });
+  }
+
+  const { summary, directories } = evaluateCitationPortfolio(canonicalNap, merged);
+  return { canonicalNap, summary, directories };
+}
+
+growthRouter.get("/citations", async (req, res) => {
+  const b = biz(req);
+  const rows = await prisma.localCitation.findMany({ where: { businessId: b.id } });
+  res.json(buildBusinessCitationsPayload(b, rows));
+});
+
+growthRouter.put("/citations/:directoryKey", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const directoryKey = param(req, "directoryKey").trim().toLowerCase();
+  if (!DIRECTORY_KEYS.has(directoryKey)) {
+    throw new HttpError(400, "Unknown directory key");
+  }
+  const def = CITATION_DIRECTORIES.find((d) => d.key === directoryKey)!;
+
+  const body = z
+    .object({
+      status: z.enum(["NOT_LISTED", "LISTED", "NEEDS_FIX", "VERIFIED"]),
+      listingUrl: z
+        .string()
+        .trim()
+        .max(500)
+        .refine((v) => /^https?:\/\//i.test(v), "URL must start with http:// or https://")
+        .nullable()
+        .optional(),
+      listedName: z.string().trim().max(160).nullable().optional(),
+      listedPhone: z.string().trim().max(40).nullable().optional(),
+      listedAddress: z.string().trim().max(300).nullable().optional(),
+      notes: z.string().trim().max(500).nullable().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const canonicalNap = buildCanonicalNap({
+    name: b.name,
+    phone: b.phone,
+    address: b.address,
+    city: b.city,
+    pincode: b.pincode,
+  });
+
+  const hasNapInput = Boolean(body.listedName || body.listedPhone || body.listedAddress);
+  const comparison =
+    body.status === "NOT_LISTED"
+      ? { napScore: null, mismatches: [] as string[] }
+      : hasNapInput
+        ? compareNapAgainstCanonical(canonicalNap, {
+            name: body.listedName,
+            phone: body.listedPhone,
+            address: body.listedAddress,
+          })
+        : { napScore: 100, mismatches: [] as string[] };
+
+  const effectiveStatus =
+    body.status !== "NOT_LISTED" && comparison.mismatches.length > 0 ? "NEEDS_FIX" : body.status;
+
+  await prisma.localCitation.upsert({
+    where: { businessId_directoryKey: { businessId: b.id, directoryKey } },
+    update: {
+      directoryName: def.name,
+      status: effectiveStatus,
+      listingUrl: body.listingUrl ?? null,
+      listedName: body.listedName ?? null,
+      listedPhone: body.listedPhone ?? null,
+      listedAddress: body.listedAddress ?? null,
+      notes: body.notes ?? null,
+      napScore: comparison.napScore,
+      lastCheckedAt: new Date(),
+    },
+    create: {
+      businessId: b.id,
+      directoryKey,
+      directoryName: def.name,
+      status: effectiveStatus,
+      listingUrl: body.listingUrl ?? null,
+      listedName: body.listedName ?? null,
+      listedPhone: body.listedPhone ?? null,
+      listedAddress: body.listedAddress ?? null,
+      notes: body.notes ?? null,
+      napScore: comparison.napScore,
+      lastCheckedAt: new Date(),
+    },
+  });
+
+  const rows = await prisma.localCitation.findMany({ where: { businessId: b.id } });
+  res.json(buildBusinessCitationsPayload(b, rows));
+});
+
+growthRouter.post("/citations/auto-audit", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const rows = await prisma.localCitation.findMany({
+    where: { businessId: b.id, status: { not: "NOT_LISTED" } },
+  });
+  const canonicalNap = buildCanonicalNap({
+    name: b.name,
+    phone: b.phone,
+    address: b.address,
+    city: b.city,
+    pincode: b.pincode,
+  });
+
+  let needsFix = 0;
+  const now = new Date();
+  for (const r of rows) {
+    const hasNapInput = Boolean(r.listedName || r.listedPhone || r.listedAddress);
+    const cmp = hasNapInput
+      ? compareNapAgainstCanonical(canonicalNap, {
+          name: r.listedName,
+          phone: r.listedPhone,
+          address: r.listedAddress,
+        })
+      : { napScore: 100, mismatches: [] };
+    const nextStatus = cmp.mismatches.length > 0 ? "NEEDS_FIX" : r.status === "NEEDS_FIX" ? "VERIFIED" : r.status;
+    if (nextStatus === "NEEDS_FIX") needsFix++;
+    await prisma.localCitation.update({
+      where: { id: r.id },
+      data: { status: nextStatus, napScore: cmp.napScore, lastCheckedAt: now },
+    });
+  }
+
+  res.json({ audited: rows.length, needsFix });
+});
+
+growthRouter.get("/citations/export", async (req, res) => {
+  const b = biz(req);
+  const rows = await prisma.localCitation.findMany({ where: { businessId: b.id } });
+  const { directories } = buildBusinessCitationsPayload(b, rows);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-local-citations.csv"');
+  res.send(formatCitationsCsv(directories));
 });
 
 // ---------------------------------------------------------------- daily WhatsApp report
