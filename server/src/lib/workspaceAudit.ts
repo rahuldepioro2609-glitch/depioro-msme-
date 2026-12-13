@@ -239,6 +239,10 @@ export function describeAuditEvent(row: RawAuditRow): FormattedAuditEvent {
       label = "GBP hours updated";
       summary = `${actorLabel} updated business & holiday hours (${String(meta?.holidayCount ?? 0)} special date${Number(meta?.holidayCount ?? 0) === 1 ? "" : "s"}${meta?.syncedToGoogle ? ", synced to Google" : ""})`;
       break;
+    case "GBP_QA_ANSWERED":
+      label = "GBP Q&A answered";
+      summary = `${actorLabel} published an answer to a Google Business Profile question`;
+      break;
     default:
       break;
   }

@@ -274,6 +274,7 @@ model Business {
   storeStats     StoreStat[]
   gPosts         GooglePost[]
   gMedia         GoogleMedia[]
+  gQuestions     GoogleQuestion[]
   images         StoredImage[]
   subscription   Subscription?
   payments       Payment[]
@@ -738,6 +739,28 @@ model GoogleMedia {
 
   @@index([businessId, scheduledAt])
   @@index([status, nextRetryAt])
+}
+
+/// Customer question or owner-seeded FAQ for Google Business Profile Q&A.
+model GoogleQuestion {
+  id          String    @id @default(cuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  source      String    @default("MANUAL") // GOOGLE | MANUAL | FAQ_SEED
+  externalKey String
+  googleName  String?   // locations/{loc}/questions/{qId}
+  author      String    @default("Customer")
+  question    String
+  upvoteCount Int       @default(0)
+  answer      String?
+  status      String    @default("UNANSWERED") // UNANSWERED | DRAFTED | PUBLISHED
+  askedAt     DateTime?
+  answeredAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([businessId, externalKey])
+  @@index([businessId, status])
 }
 
 /// Posters and Google photos, kept in the database so they survive hosts that wipe their disk. Removed with their post.

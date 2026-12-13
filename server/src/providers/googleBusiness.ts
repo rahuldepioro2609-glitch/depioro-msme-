@@ -291,6 +291,61 @@ export async function replyToReview(b: Business, reviewName: string, comment: st
   return gfetch<{ comment: string }>(b, `${V4}/${reviewName}/reply`, { method: "PUT", body: JSON.stringify({ comment: comment.slice(0, 4000) }) });
 }
 
+// ---------------------------------------------------------------- Q&A
+
+const QANDA_V1 = ["https:", "//mybusinessqanda.googleapis.com", "/v1"].join("");
+
+export interface GbpQuestionItem {
+  name: string;
+  author: string;
+  text: string;
+  upvoteCount: number;
+  createTime: string | null;
+  topAnswer: string | null;
+  topAnswerTime: string | null;
+}
+
+export async function listLocationQuestions(b: Business): Promise<GbpQuestionItem[]> {
+  if (!gbpConnected(b)) return [];
+  const q = new URLSearchParams({ pageSize: "50", answersPerQuestion: "1", orderBy: "updateTime desc" });
+  const data = await gfetch<{
+    questions?: Array<{
+      name: string;
+      author?: { displayName?: string };
+      text?: string;
+      upvoteCount?: number;
+      createTime?: string;
+      topAnswers?: Array<{ text?: string; updateTime?: string }>;
+    }>;
+  }>(b, `${QANDA_V1}/${b.gbpLocation}/questions?${q}`);
+
+  return (data.questions ?? []).map((item) => ({
+    name: item.name,
+    author: item.author?.displayName ?? "Google user",
+    text: (item.text ?? "").trim(),
+    upvoteCount: item.upvoteCount ?? 0,
+    createTime: item.createTime ?? null,
+    topAnswer: item.topAnswers?.[0]?.text?.trim() ?? null,
+    topAnswerTime: item.topAnswers?.[0]?.updateTime ?? null,
+  }));
+}
+
+export async function upsertQuestionAnswer(b: Business, questionName: string | null, text: string): Promise<GbpResult> {
+  if (!gbpConnected(b) || !questionName) {
+    console.log(`[google:mock] Q&A answer for ${b.name}: ${text.slice(0, 120)}`);
+    return { ok: true, provider: "mock" };
+  }
+  try {
+    await gfetch(b, `${QANDA_V1}/${questionName}/answers:upsert`, {
+      method: "POST",
+      body: JSON.stringify({ answer: { text: text.slice(0, 4096) } }),
+    });
+    return { ok: true, provider: "google" };
+  } catch (e) {
+    return { ok: false, provider: "google", error: (e as Error).message };
+  }
+}
+
 // ---------------------------------------------------------------- posts & photos
 
 export interface GbpResult {

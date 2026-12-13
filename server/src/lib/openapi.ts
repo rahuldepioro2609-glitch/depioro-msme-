@@ -589,6 +589,44 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Hours saved and sync status returned" } },
         },
       },
+      "/google/questions": {
+        get: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "List GBP customer questions, Q&A answer rate health, and business-grounded starter FAQs",
+          responses: { "200": { description: "GBP Q&A library and starter FAQs" } },
+        },
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Add a customer question or owner-seeded FAQ to the GBP Q&A library (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Question saved" } },
+        },
+      },
+      "/google/questions/sync": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Pull live customer questions and answers from Google Business Profile Q&A API (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Synced question count" } },
+        },
+      },
+      "/google/questions/{id}/draft": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Auto-draft a profile-grounded answer for a GBP question (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Drafted question" } },
+        },
+      },
+      "/google/questions/{id}/answer": {
+        post: {
+          tags: ["Google Business Profile"],
+          security: [{ bearerAuth: [] }],
+          summary: "Publish an answer to a GBP question locally and on Google Maps (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Published answer and sync result" } },
+        },
+      },
       "/ai/google-posts": {
         get: {
           tags: ["Google Business Profile"],

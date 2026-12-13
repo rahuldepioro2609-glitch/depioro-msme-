@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { GbpOptimizationCard } from "../../components/GbpOptimizationCard";
 import { GbpProfileSyncCard } from "../../components/GbpProfileSyncCard";
+import { GbpQaCard } from "../../components/GbpQaCard";
 import { Badge, Button, Card, Input, Modal, Select, Spinner, Toggle, cx, errorText, useToast } from "../../components/ui";
 import { api, post, put } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -223,6 +224,7 @@ export function GoogleConnectCard() {
     </Card>
     <GbpProfileSyncCard />
     <GbpOptimizationCard />
+    <GbpQaCard />
     </>
   );
 }

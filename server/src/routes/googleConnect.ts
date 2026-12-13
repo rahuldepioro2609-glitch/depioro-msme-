@@ -26,7 +26,9 @@ import {
   IMPORTABLE_GBP_FIELDS,
   type ImportableGbpField,
 } from "../lib/gbpProfileSync.js";
-import { HttpError } from "../lib/http.js";
+import { buildStarterFaqs, draftQaAnswer, summarizeQaHealth } from "../lib/gbpQa.js";
+import { HttpError, notFound, param } from "../lib/http.js";
+import { publicId } from "../lib/ids.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import {
@@ -36,10 +38,12 @@ import {
   gbpConfigured,
   gbpConnected,
   getLocationProfile,
+  listLocationQuestions,
   listLocations,
   redirectUri,
   revoke,
   updateLocationHours,
+  upsertQuestionAnswer,
   verifyGbpTokenHealth,
 } from "../providers/googleBusiness.js";
 
@@ -376,4 +380,150 @@ googleRouter.put("/hours", requireWorkspacePermission("workspace.edit"), async (
     googleSync,
     business: publicBusiness(updated),
   });
+});
+
+// ---------------------------------------------------------------- GBP Q&A Manager
+
+googleRouter.get("/questions", async (req, res) => {
+  const b = biz(req);
+  const questions = await prisma.googleQuestion.findMany({
+    where: { businessId: b.id },
+    orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
+    take: 100,
+  });
+  res.json({
+    connected: gbpConnected(b),
+    questions,
+    health: summarizeQaHealth(questions),
+    starterFaqs: buildStarterFaqs(b),
+  });
+});
+
+googleRouter.post("/questions/sync", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  if (!gbpConnected(b)) {
+    throw new HttpError(400, "Connect a Google Business Profile location before syncing live Q&A.");
+  }
+  const live = await listLocationQuestions(b);
+  let synced = 0;
+  for (const item of live) {
+    if (!item.text) continue;
+    const answered = Boolean(item.topAnswer);
+    await prisma.googleQuestion.upsert({
+      where: { businessId_externalKey: { businessId: b.id, externalKey: item.name } },
+      create: {
+        businessId: b.id,
+        source: "GOOGLE",
+        externalKey: item.name,
+        googleName: item.name,
+        author: item.author,
+        question: item.text,
+        upvoteCount: item.upvoteCount,
+        answer: item.topAnswer,
+        status: answered ? "PUBLISHED" : "UNANSWERED",
+        askedAt: item.createTime ? new Date(item.createTime) : null,
+        answeredAt: item.topAnswerTime ? new Date(item.topAnswerTime) : null,
+      },
+      update: {
+        author: item.author,
+        question: item.text,
+        upvoteCount: item.upvoteCount,
+        ...(answered
+          ? {
+              answer: item.topAnswer,
+              status: "PUBLISHED",
+              answeredAt: item.topAnswerTime ? new Date(item.topAnswerTime) : new Date(),
+            }
+          : {}),
+      },
+    });
+    synced++;
+  }
+  res.json({ ok: true, synced });
+});
+
+googleRouter.post("/questions", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      question: z.string().trim().min(5).max(500),
+      answer: z.string().trim().max(4096).optional(),
+      author: z.string().trim().max(80).optional(),
+      source: z.enum(["MANUAL", "FAQ_SEED"]).optional().default("MANUAL"),
+      externalKey: z.string().trim().max(120).optional(),
+    })
+    .parse(req.body);
+
+  const hasAnswer = Boolean(body.answer?.trim());
+  const key = body.externalKey || `local-${publicId(8)}`;
+  const created = await prisma.googleQuestion.upsert({
+    where: { businessId_externalKey: { businessId: b.id, externalKey: key } },
+    create: {
+      businessId: b.id,
+      source: body.source,
+      externalKey: key,
+      author: body.author || (body.source === "FAQ_SEED" ? "Owner FAQ" : "Customer"),
+      question: body.question,
+      answer: hasAnswer ? body.answer!.trim() : null,
+      status: hasAnswer ? "PUBLISHED" : "UNANSWERED",
+      askedAt: new Date(),
+      answeredAt: hasAnswer ? new Date() : null,
+    },
+    update: {
+      question: body.question,
+      answer: hasAnswer ? body.answer!.trim() : null,
+      status: hasAnswer ? "PUBLISHED" : "UNANSWERED",
+      answeredAt: hasAnswer ? new Date() : null,
+    },
+  });
+  res.status(201).json(created);
+});
+
+googleRouter.post("/questions/:id/draft", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const q = await prisma.googleQuestion.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!q) throw notFound("Question");
+  const draft = draftQaAnswer(q.question, b);
+  const updated = await prisma.googleQuestion.update({
+    where: { id: q.id },
+    data: { answer: draft, status: q.status === "PUBLISHED" ? "PUBLISHED" : "DRAFTED" },
+  });
+  res.json(updated);
+});
+
+googleRouter.post("/questions/:id/answer", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const { answer } = z.object({ answer: z.string().trim().min(5).max(4096) }).parse(req.body);
+  const q = await prisma.googleQuestion.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!q) throw notFound("Question");
+
+  const googleSync = await upsertQuestionAnswer(b, q.googleName, answer);
+  if (!googleSync.ok) {
+    throw new HttpError(502, googleSync.error ?? "Failed to publish answer to Google Business Profile.");
+  }
+
+  const updated = await prisma.googleQuestion.update({
+    where: { id: q.id },
+    data: { answer, status: "PUBLISHED", answeredAt: new Date() },
+  });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "GBP_QA_ANSWERED",
+      targetType: "GoogleQuestion",
+      targetId: q.id,
+      meta: { provider: googleSync.provider, question: q.question.slice(0, 120) },
+      ip: req.ip,
+    },
+  });
+  res.json({ question: updated, googleSync });
+});
+
+googleRouter.delete("/questions/:id", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const q = await prisma.googleQuestion.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!q) throw notFound("Question");
+  await prisma.googleQuestion.delete({ where: { id: q.id } });
+  res.json({ ok: true });
 });
