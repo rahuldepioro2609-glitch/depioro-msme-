@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
-import { ERROR_CODES, evaluatePasswordStrength } from "@depioro/shared";
+import { ERROR_CODES, evaluatePasswordStrength, type WorkspaceRole } from "@depioro/shared";
 import { Router, type Request, type Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
@@ -106,9 +106,27 @@ async function buildAuthResponse(userId: string, opts: { includeToken?: boolean;
   const includeToken = opts.includeToken ?? true;
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
-    include: { businesses: { orderBy: { createdAt: "asc" } } },
+    include: {
+      businesses: { orderBy: { createdAt: "asc" } },
+      memberships: { include: { business: true }, orderBy: { joinedAt: "asc" } },
+    },
   });
-  const activeBiz = user.businesses.find((b) => b.id === user.activeBusinessId) ?? user.businesses[0] ?? null;
+  const roleMap: Record<string, WorkspaceRole> = {};
+  const byId = new Map<string, (typeof user.businesses)[number]>();
+  for (const b of user.businesses) {
+    byId.set(b.id, b);
+    roleMap[b.id] = "OWNER";
+  }
+  for (const m of user.memberships) {
+    if (!byId.has(m.businessId)) {
+      byId.set(m.businessId, m.business);
+      roleMap[m.businessId] = m.role as WorkspaceRole;
+    } else if (m.business.ownerId !== user.id) {
+      roleMap[m.businessId] = m.role as WorkspaceRole;
+    }
+  }
+  const allBusinesses = Array.from(byId.values()).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const activeBiz = allBusinesses.find((b) => b.id === user.activeBusinessId) ?? allBusinesses[0] ?? null;
   const isAdmin = user.role === "ADMIN" || user.role === "SUPER_ADMIN" || isAdminPhone(user.phone);
 
   let tokenPayload: { token?: string; refreshToken?: string; sessionId?: string; expiresIn?: number; csrfToken?: string } = {};
@@ -141,8 +159,8 @@ async function buildAuthResponse(userId: string, opts: { includeToken?: boolean;
       isAdmin,
       activeBusinessId: activeBiz?.id ?? null,
     },
-    business: activeBiz ? publicBusiness(activeBiz) : null,
-    businesses: user.businesses.map(publicBusiness),
+    business: activeBiz ? publicBusiness(activeBiz, roleMap[activeBiz.id]) : null,
+    businesses: allBusinesses.map((b) => publicBusiness(b, roleMap[b.id])),
   };
 }
 

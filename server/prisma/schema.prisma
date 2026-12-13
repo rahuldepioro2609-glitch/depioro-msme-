@@ -16,6 +16,15 @@ enum Role {
   SUPER_ADMIN
 }
 
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MANAGER
+  MARKETER
+  STAFF
+  VIEWER
+}
+
 enum AuthTokenType {
   EMAIL_VERIFY
   PASSWORD_RESET
@@ -39,10 +48,27 @@ model User {
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   businesses       Business[]
+  memberships      WorkspaceMember[]
   authTokens       AuthToken[]
   refreshSessions  RefreshSession[]
   supportTickets   SupportTicket[]
   auditLogs        AuditLog[]
+}
+
+model WorkspaceMember {
+  id          String        @id @default(cuid())
+  businessId  String
+  business    Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        WorkspaceRole @default(STAFF)
+  invitedById String?
+  joinedAt    DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([businessId, userId])
+  @@index([userId])
+  @@index([businessId, role])
 }
 
 model RefreshSession {
@@ -157,6 +183,7 @@ model Business {
   creditLedger   AiCreditLedger[]
   notifications  Notification[]
   supportTickets SupportTicket[]
+  members        WorkspaceMember[]
 
   @@index([ownerId])
 }

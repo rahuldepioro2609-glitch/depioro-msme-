@@ -15,6 +15,7 @@ export interface Business {
   metaConnected?: boolean;
   metaPageId?: string | null;
   metaIgUserId?: string | null;
+  workspaceRole?: "OWNER" | "ADMIN" | "MANAGER" | "MARKETER" | "STAFF" | "VIEWER";
 }
 export interface User {
   id: string;

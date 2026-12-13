@@ -1,13 +1,20 @@
 import { Router } from "express";
 import { z } from "zod";
+import {
+  WORKSPACE_ROLES,
+  canAssignWorkspaceRole,
+  getWorkspacePermissions,
+  type WorkspaceRole,
+} from "@depioro/shared";
 import { prisma } from "../db.js";
 import { computeBusinessActivation } from "../lib/activation.js";
 import { mergeActivityEvents, type ActivityCategory } from "../lib/activity.js";
 import { biz } from "../lib/auth.js";
 import { GSTIN_REGEX, STATES } from "../lib/gst.js";
-import { HttpError } from "../lib/http.js";
+import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId, slugify } from "../lib/ids.js";
 import { normalizePhone } from "../lib/phone.js";
+import { requireWorkspacePermission, resolveRequestWorkspaceRole } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { isGoogleReviewUrl } from "../lib/reviewLink.js";
 import { optional } from "../lib/validate.js";
@@ -104,13 +111,19 @@ businessRouter.post("/", async (req, res) => {
       data: { businessId: business.id, delta: initialCredits, balanceAfter: initialCredits, reason: "PLAN_GRANT", meta: { planCode: "FREE" } },
     });
   }
+  await prisma.workspaceMember.upsert({
+    where: { businessId_userId: { businessId: business.id, userId: user.id } },
+    update: { role: "OWNER" },
+    create: { businessId: business.id, userId: user.id, role: "OWNER" },
+  });
   await prisma.user.update({ where: { id: user.id }, data: { activeBusinessId: business.id } });
   await listRules(business.id); // create default automation rules
-  res.status(201).json(publicBusiness(business));
+  res.status(201).json(publicBusiness(business, "OWNER"));
 });
 
 businessRouter.get("/list", (req, res) => {
-  res.json((req.businesses ?? []).map(publicBusiness));
+  const roles = req.workspaceRoles ?? {};
+  res.json((req.businesses ?? []).map((b) => publicBusiness(b, roles[b.id] ?? (b.ownerId === req.userId ? "OWNER" : undefined))));
 });
 
 businessRouter.post("/switch", async (req, res) => {
@@ -118,11 +131,122 @@ businessRouter.post("/switch", async (req, res) => {
   const target = (req.businesses ?? []).find((b) => b.id === businessId);
   if (!target) throw new HttpError(404, "Business not found");
   await prisma.user.update({ where: { id: req.userId }, data: { activeBusinessId: target.id } });
-  res.json(publicBusiness(target));
+  const role = req.workspaceRoles?.[target.id] ?? (target.ownerId === req.userId ? "OWNER" : undefined);
+  res.json(publicBusiness(target, role));
 });
 
 businessRouter.get("/", (req, res) => {
-  res.json(publicBusiness(biz(req)));
+  const current = biz(req);
+  res.json(publicBusiness(current, resolveRequestWorkspaceRole(req) ?? undefined));
+});
+
+businessRouter.get("/permissions", (req, res) => {
+  const current = biz(req);
+  const role = resolveRequestWorkspaceRole(req) ?? "VIEWER";
+  res.json({
+    businessId: current.id,
+    role,
+    permissions: getWorkspacePermissions(role),
+  });
+});
+
+businessRouter.get("/members", requireWorkspacePermission("workspace.team.view"), async (req, res) => {
+  const current = biz(req);
+  const myRole = resolveRequestWorkspaceRole(req) ?? "VIEWER";
+  await prisma.workspaceMember.upsert({
+    where: { businessId_userId: { businessId: current.id, userId: current.ownerId } },
+    update: { role: "OWNER" },
+    create: { businessId: current.id, userId: current.ownerId, role: "OWNER" },
+  });
+  const rows = await prisma.workspaceMember.findMany({
+    where: { businessId: current.id },
+    include: {
+      user: {
+        select: { id: true, name: true, email: true, phone: true, avatarUrl: true, twoFactorEnabled: true },
+      },
+    },
+    orderBy: { joinedAt: "asc" },
+  });
+  res.json({
+    myRole,
+    permissions: getWorkspacePermissions(myRole),
+    members: rows.map((m) => ({
+      id: m.id,
+      userId: m.userId,
+      role: m.role,
+      isOwner: m.userId === current.ownerId,
+      isCurrentUser: m.userId === req.userId,
+      joinedAt: m.joinedAt,
+      user: m.user,
+    })),
+  });
+});
+
+businessRouter.patch("/members/:memberId", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const actorRole = resolveRequestWorkspaceRole(req);
+  const { role } = z.object({ role: z.enum(WORKSPACE_ROLES) }).parse(req.body);
+  const member = await prisma.workspaceMember.findFirst({
+    where: { id: param(req, "memberId"), businessId: current.id },
+  });
+  if (!member) throw notFound("Workspace member");
+  if (member.userId === current.ownerId) {
+    throw new HttpError(400, "The workspace owner's role cannot be changed here.");
+  }
+  if (!canAssignWorkspaceRole(actorRole, role as WorkspaceRole)) {
+    throw new HttpError(403, `Your role (${actorRole}) cannot assign the ${role} role.`);
+  }
+  if (actorRole === "ADMIN" && member.role === "ADMIN") {
+    throw new HttpError(403, "Only the workspace owner can modify another Admin.");
+  }
+  const updated = await prisma.workspaceMember.update({
+    where: { id: member.id },
+    data: { role },
+  });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_MEMBER_ROLE_UPDATED",
+      targetType: "WorkspaceMember",
+      targetId: member.id,
+      meta: { targetUserId: member.userId, fromRole: member.role, toRole: role },
+      ip: req.ip,
+    },
+  });
+  res.json({ id: updated.id, userId: updated.userId, role: updated.role });
+});
+
+businessRouter.delete("/members/:memberId", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+  const current = biz(req);
+  const actorRole = resolveRequestWorkspaceRole(req);
+  const member = await prisma.workspaceMember.findFirst({
+    where: { id: param(req, "memberId"), businessId: current.id },
+  });
+  if (!member) throw notFound("Workspace member");
+  if (member.userId === current.ownerId) {
+    throw new HttpError(400, "The workspace owner cannot be removed.");
+  }
+  if (actorRole === "ADMIN" && member.role === "ADMIN") {
+    throw new HttpError(403, "Only the workspace owner can remove another Admin.");
+  }
+  await prisma.workspaceMember.delete({ where: { id: member.id } });
+  await prisma.user.updateMany({
+    where: { id: member.userId, activeBusinessId: current.id },
+    data: { activeBusinessId: null },
+  });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_MEMBER_REMOVED",
+      targetType: "WorkspaceMember",
+      targetId: member.id,
+      meta: { targetUserId: member.userId, removedRole: member.role },
+      ip: req.ip,
+    },
+  });
+  res.json({ ok: true });
 });
 
 businessRouter.get("/activation", async (req, res) => {
@@ -197,7 +321,7 @@ businessRouter.get("/activity", async (req, res) => {
   res.json({ events });
 });
 
-businessRouter.put("/", async (req, res) => {
+businessRouter.put("/", requireWorkspacePermission("workspace.edit"), async (req, res) => {
   const current = biz(req);
   const { ownerName, ...data } = businessSchema.partial().parse(req.body);
   if (ownerName) await prisma.user.update({ where: { id: req.userId }, data: { name: ownerName } });
@@ -213,5 +337,5 @@ businessRouter.put("/", async (req, res) => {
       ...(data.phone ? { phone: normalizePhone(data.phone) } : {}),
     },
   });
-  res.json(publicBusiness(updated));
+  res.json(publicBusiness(updated, resolveRequestWorkspaceRole(req) ?? undefined));
 });

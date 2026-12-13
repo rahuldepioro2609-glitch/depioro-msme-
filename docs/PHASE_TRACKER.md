@@ -48,13 +48,19 @@
 | **P029** | Optional TOTP Two-Factor Authentication (2FA) & Recovery | Yes | Yes | Yes | Yes | Added `twoFactorEnabled`, `twoFactorSecret`, `twoFactorRecoveryHashes` to Prisma `User` (pushed to Postgres), built zero-dependency RFC 6238 `totp.ts` (AES-256-GCM secret encryption, single-use recovery codes, challenge JWT, brute-force lockout) + 2 unit tests, added `/auth/2fa/setup`, `/enable`, `/disable`, `/verify` + OpenAPI, built `TwoFactorCard.tsx` in Web Settings, wired 2FA challenge step in Web Login, and added 2FA status/events in Mobile Security; 49/49 tests passing. |
 | **P030** | Auth Verification Suite, Posture Audit & Stage 03 Sign-off | Yes | Yes | Yes | Yes | Built `authPosture.ts` runtime security posture scoring exposed on `GET /api/ready`, added `authPosture.test.ts` (token-isolation + TOTP/recovery lifecycle + posture checks), added `verify:auth` suite script, updated `docs/SECURITY.md` closing SEC-02/03/04/05, verified 51/51 tests + full server/web/mobile builds. **Stage 03 Complete.** |
 
+## Stage 04: Business Management & Multi-Tenancy (P031–P040)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P031** | Workspace Membership & Granular RBAC (`OWNER`..`VIEWER`) | Yes | Yes | Yes | Yes | Added `WorkspaceRole` enum & `WorkspaceMember` Prisma model (synced to Postgres), shared RBAC permission matrix (`packages/shared/src/rbac.ts`), `requireWorkspaceRole`/`requireWorkspacePermission` middleware (`server/src/lib/rbac.ts`), upgraded `requireAuth` for multi-member workspaces, enforced `workspace.edit` & `workspace.billing` guards, added `/business/permissions` & `/business/members*` + OpenAPI, built `TeamMembersCard.tsx` in Settings; 54/54 tests passing. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
 | Stage 02 | P011–P020 | UI/UX & Design System | Complete (10/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Complete (10/10) |
-| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
+| Stage 04 | P031–P040 | Business Management & Multi-Tenancy | In Progress (1/10) |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Not Started |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Not Started |

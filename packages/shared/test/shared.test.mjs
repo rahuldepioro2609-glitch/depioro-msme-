@@ -6,7 +6,10 @@ import {
   DEPIORO_RADII,
   ERROR_CODES,
   PLAN_CODES,
+  canAssignWorkspaceRole,
   evaluatePasswordStrength,
+  hasMinimumWorkspaceRole,
+  hasWorkspacePermission,
   isValidEmail,
   isValidGstin,
   normalizeIndianPhone,
@@ -52,4 +55,21 @@ test("evaluatePasswordStrength rejects weak/common passwords and scores strong o
   assert.equal(strong.valid, true);
   assert.equal(strong.level, "strong");
   assert.equal(strong.score, 4);
+});
+
+test("workspace RBAC enforces role hierarchy, permissions, and prevents privilege escalation", () => {
+  assert.equal(hasMinimumWorkspaceRole("OWNER", "ADMIN"), true);
+  assert.equal(hasMinimumWorkspaceRole("STAFF", "MANAGER"), false);
+  assert.equal(hasWorkspacePermission("OWNER", "workspace.delete"), true);
+  assert.equal(hasWorkspacePermission("ADMIN", "workspace.delete"), false);
+  assert.equal(hasWorkspacePermission("ADMIN", "workspace.billing"), true);
+  assert.equal(hasWorkspacePermission("MARKETER", "workspace.marketing.manage"), true);
+  assert.equal(hasWorkspacePermission("MARKETER", "workspace.operations.write"), false);
+  assert.equal(hasWorkspacePermission("STAFF", "workspace.operations.write"), true);
+  assert.equal(hasWorkspacePermission("VIEWER", "workspace.operations.write"), false);
+  assert.equal(canAssignWorkspaceRole("OWNER", "ADMIN"), true);
+  assert.equal(canAssignWorkspaceRole("OWNER", "OWNER"), false);
+  assert.equal(canAssignWorkspaceRole("ADMIN", "ADMIN"), false);
+  assert.equal(canAssignWorkspaceRole("ADMIN", "MANAGER"), true);
+  assert.equal(canAssignWorkspaceRole("MANAGER", "STAFF"), false);
 });

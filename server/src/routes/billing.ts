@@ -5,6 +5,7 @@ import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz, requireVerifiedEmail } from "../lib/auth.js";
 import { HttpError, notFound, param } from "../lib/http.js";
+import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicId } from "../lib/ids.js";
 import { adjustCredits, getCreditCosts } from "../services/credits.js";
 
@@ -73,7 +74,7 @@ billingRouter.get("/overview", async (req, res) => {
   });
 });
 
-billingRouter.post("/subscribe", requireVerifiedEmail, async (req, res) => {
+billingRouter.post("/subscribe", requireWorkspacePermission("workspace.billing"), requireVerifiedEmail, async (req, res) => {
   const b = biz(req);
   const { planCode, billingCycle } = z
     .object({
@@ -137,7 +138,7 @@ billingRouter.post("/subscribe", requireVerifiedEmail, async (req, res) => {
   });
 });
 
-billingRouter.post("/verify", async (req, res) => {
+billingRouter.post("/verify", requireWorkspacePermission("workspace.billing"), async (req, res) => {
   const b = biz(req);
   const body = z
     .object({
@@ -217,7 +218,7 @@ billingRouter.post("/verify", async (req, res) => {
   res.json({ ok: true, subscription: result.sub, payment: result.payment });
 });
 
-billingRouter.post("/cancel", requireVerifiedEmail, async (req, res) => {
+billingRouter.post("/cancel", requireWorkspacePermission("workspace.billing"), requireVerifiedEmail, async (req, res) => {
   const b = biz(req);
   const sub = await prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } });
   if (!sub) throw notFound("Subscription");

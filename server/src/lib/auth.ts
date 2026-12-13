@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import type { Business } from "@prisma/client";
-import { ERROR_CODES } from "@depioro/shared";
+import { ERROR_CODES, type WorkspaceRole } from "@depioro/shared";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { HttpError } from "./http.js";
@@ -19,6 +19,8 @@ declare global {
       userRole?: "OWNER" | "ADMIN" | "SUPER_ADMIN";
       business?: Business;
       businesses?: Business[];
+      workspaceRole?: WorkspaceRole;
+      workspaceRoles?: Record<string, WorkspaceRole>;
     }
   }
 }
@@ -60,21 +62,41 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   }
   const user = await prisma.user.findUnique({
     where: { id: sub },
-    include: { businesses: { orderBy: { createdAt: "asc" } } },
+    include: {
+      businesses: { orderBy: { createdAt: "asc" } },
+      memberships: { include: { business: true }, orderBy: { joinedAt: "asc" } },
+    },
   });
   if (!user) throw new HttpError(401, "Account not found");
   if (user.suspended) throw new HttpError(403, "Account is suspended. Please contact support.");
+  const roleMap: Record<string, WorkspaceRole> = {};
+  const byId = new Map<string, Business>();
+  for (const b of user.businesses) {
+    byId.set(b.id, b);
+    roleMap[b.id] = "OWNER";
+  }
+  for (const m of user.memberships) {
+    if (!byId.has(m.businessId)) {
+      byId.set(m.businessId, m.business);
+      roleMap[m.businessId] = m.role as WorkspaceRole;
+    } else if (m.business.ownerId !== user.id) {
+      roleMap[m.businessId] = m.role as WorkspaceRole;
+    }
+  }
+  const allBusinesses = Array.from(byId.values()).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   req.userId = user.id;
   req.sessionId = sid;
   req.userPhone = user.phone ?? undefined;
   req.userEmail = user.email ?? undefined;
   req.userEmailVerified = user.emailVerified;
   req.userRole = user.role;
-  req.businesses = user.businesses;
+  req.businesses = allBusinesses;
+  req.workspaceRoles = roleMap;
   req.business =
-    user.businesses.find((b) => b.id === user.activeBusinessId) ??
-    user.businesses[0] ??
+    allBusinesses.find((b) => b.id === user.activeBusinessId) ??
+    allBusinesses[0] ??
     undefined;
+  req.workspaceRole = req.business ? (roleMap[req.business.id] ?? (req.business.ownerId === user.id ? "OWNER" : undefined)) : undefined;
   next();
 }
 

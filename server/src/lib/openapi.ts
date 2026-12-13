@@ -287,6 +287,36 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Activity events list" } },
         },
       },
+      "/business/permissions": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get the authenticated user's effective workspace role and granular RBAC permissions",
+          responses: { "200": { description: "Role and permissions list" } },
+        },
+      },
+      "/business/members": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "List workspace team members and their RBAC roles (requires workspace.team.view)",
+          responses: { "200": { description: "Workspace members list" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/business/members/{memberId}": {
+        patch: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update a workspace member's role with privilege-escalation protection (requires workspace.team.manage)",
+          responses: { "200": { description: "Role updated" }, "403": { description: "Insufficient role" } },
+        },
+        delete: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Remove a workspace member (requires workspace.team.manage)",
+          responses: { "200": { description: "Member removed" }, "403": { description: "Insufficient role" } },
+        },
+      },
       "/billing/plans": {
         get: {
           tags: ["Billing"],
