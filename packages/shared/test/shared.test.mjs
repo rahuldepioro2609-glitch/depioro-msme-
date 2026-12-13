@@ -8,12 +8,15 @@ import {
   PLAN_CODES,
   canAssignWorkspaceRole,
   evaluatePasswordStrength,
+  evaluateQuota,
   hasMinimumWorkspaceRole,
   hasWorkspacePermission,
   isValidEmail,
   isValidGstin,
+  isWorkspaceFeatureEnabled,
   normalizeIndianPhone,
   paiseToRupees,
+  resolveWorkspaceEntitlements,
   rupeesToPaise,
 } from "../dist/index.js";
 
@@ -72,4 +75,23 @@ test("workspace RBAC enforces role hierarchy, permissions, and prevents privileg
   assert.equal(canAssignWorkspaceRole("ADMIN", "ADMIN"), false);
   assert.equal(canAssignWorkspaceRole("ADMIN", "MANAGER"), true);
   assert.equal(canAssignWorkspaceRole("MANAGER", "STAFF"), false);
+});
+
+test("workspace entitlements resolve plan defaults, per-workspace overrides, and quota bounds", () => {
+  const free = resolveWorkspaceEntitlements("FREE");
+  assert.equal(free.quotas.maxMembers, 2);
+  assert.equal(free.features["workspace.audit_export"], false);
+  assert.equal(isWorkspaceFeatureEnabled("FREE", "workspace.audit_export", { "workspace.audit_export": true }), true);
+  assert.equal(isWorkspaceFeatureEnabled("BUSINESS", "workspace.priority_support"), true);
+  assert.equal(isWorkspaceFeatureEnabled("BUSINESS", "workspace.priority_support", { "workspace.priority_support": false }), false);
+
+  const q1 = evaluateQuota(2, 5);
+  assert.equal(q1.remaining, 3);
+  assert.equal(q1.percentUsed, 40);
+  assert.equal(q1.exceeded, false);
+
+  const q2 = evaluateQuota(5, 5);
+  assert.equal(q2.remaining, 0);
+  assert.equal(q2.percentUsed, 100);
+  assert.equal(q2.exceeded, true);
 });

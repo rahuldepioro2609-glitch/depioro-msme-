@@ -249,6 +249,7 @@ model Business {
   metaIgUserId      String? // Instagram business account id
   metaAccessToken   String? // Page access token (never returned by the API)
   aiLanguage        String    @default("hinglish") // hinglish | hindi | english
+  featureOverrides  Json?
   archivedAt        DateTime?
   archivedById      String?
   archiveReason     String?

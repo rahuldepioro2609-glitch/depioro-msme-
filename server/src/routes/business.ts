@@ -4,6 +4,7 @@ import {
   WORKSPACE_ROLES,
   canAssignWorkspaceRole,
   getWorkspacePermissions,
+  sanitizeFeatureOverrides,
   type WorkspaceRole,
 } from "@depioro/shared";
 import { Prisma } from "@prisma/client";
@@ -18,7 +19,12 @@ import {
   MAX_ACTIVE_API_KEYS_PER_WORKSPACE,
   normalizeApiKeyScopes,
 } from "../lib/apiKeys.js";
-import { biz } from "../lib/auth.js";
+import { biz, requireAdmin } from "../lib/auth.js";
+import {
+  assertWorkspaceQuota,
+  getWorkspaceEntitlementSnapshot,
+  requireWorkspaceFeature,
+} from "../lib/entitlements.js";
 import {
   normalizeBusinessHours,
   normalizeSocialLinks,
@@ -349,6 +355,7 @@ businessRouter.post("/invites", requireWorkspacePermission("workspace.team.manag
   if (!canAssignWorkspaceRole(actorRole, role as WorkspaceRole)) {
     throw new HttpError(403, `Your role (${actorRole}) cannot invite someone as ${role}.`);
   }
+  await assertWorkspaceQuota(current.id, "members");
 
   const existingUser = await prisma.user.findUnique({ where: { email: rawEmail }, select: { id: true } });
   if (existingUser) {
@@ -1019,7 +1026,7 @@ businessRouter.get("/audit-logs", requireWorkspacePermission("workspace.team.vie
   });
 });
 
-businessRouter.get("/audit-logs/export", requireWorkspacePermission("workspace.team.manage"), async (req, res) => {
+businessRouter.get("/audit-logs/export", requireWorkspacePermission("workspace.team.manage"), requireWorkspaceFeature("workspace.audit_export"), async (req, res) => {
   const current = biz(req);
   const format = req.query.format === "json" ? "json" : "csv";
   const rawCategory = typeof req.query.category === "string" ? req.query.category.toUpperCase() : "ALL";
@@ -1116,6 +1123,7 @@ businessRouter.post("/api-keys", requireWorkspacePermission("workspace.team.mana
     throw new HttpError(400, `Invalid API key scope(s): ${invalid.join(", ") || "none selected"}`);
   }
 
+  await assertWorkspaceQuota(current.id, "apiKeys");
   const activeCount = await prisma.workspaceApiKey.count({
     where: { businessId: current.id, revokedAt: null },
   });
@@ -1286,6 +1294,7 @@ businessRouter.post("/webhooks", requireWorkspacePermission("workspace.team.mana
     throw new HttpError(400, `Invalid webhook event(s): ${invalid.join(", ") || "none selected"}`);
   }
 
+  await assertWorkspaceQuota(current.id, "webhooks");
   const existingCount = await prisma.workspaceWebhook.count({ where: { businessId: current.id } });
   if (existingCount >= MAX_WEBHOOKS_PER_WORKSPACE) {
     throw new HttpError(400, `Maximum of ${MAX_WEBHOOKS_PER_WORKSPACE} webhooks per workspace reached.`);
@@ -1451,6 +1460,46 @@ businessRouter.delete("/webhooks/:webhookId", requireWorkspacePermission("worksp
     },
   });
   res.json({ ok: true });
+});
+
+// ---------- Workspace Feature Flags, Plan Entitlements & Quotas ----------
+
+businessRouter.get("/entitlements", async (req, res) => {
+  const current = biz(req);
+  const snapshot = await getWorkspaceEntitlementSnapshot(current.id);
+  res.json(snapshot);
+});
+
+businessRouter.patch("/feature-overrides", requireAdmin, async (req, res) => {
+  const current = biz(req);
+  const body = z
+    .object({
+      overrides: z.record(z.string(), z.boolean()).nullable(),
+    })
+    .parse(req.body);
+
+  const clean = body.overrides ? sanitizeFeatureOverrides(body.overrides) : {};
+  await prisma.business.update({
+    where: { id: current.id },
+    data: {
+      featureOverrides: Object.keys(clean).length > 0 ? (clean as Prisma.InputJsonValue) : Prisma.JsonNull,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: current.id,
+      action: "WORKSPACE_FEATURE_FLAGS_UPDATED",
+      targetType: "Business",
+      targetId: current.id,
+      meta: { overrides: clean },
+      ip: req.ip,
+    },
+  });
+
+  const snapshot = await getWorkspaceEntitlementSnapshot(current.id);
+  res.json(snapshot);
 });
 
 

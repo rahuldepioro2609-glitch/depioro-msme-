@@ -493,6 +493,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Webhook delivery logs" } },
         },
       },
+      "/business/entitlements": {
+        get: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get the active workspace's effective plan entitlements, feature flags, and live quota usage",
+          responses: { "200": { description: "Workspace entitlements and quota snapshot" } },
+        },
+      },
+      "/business/feature-overrides": {
+        patch: {
+          tags: ["Business"],
+          security: [{ bearerAuth: [] }],
+          summary: "Set or clear per-workspace feature flag overrides (platform Admin / Super Admin only)",
+          responses: { "200": { description: "Updated entitlements snapshot" }, "403": { description: "Admin access required" } },
+        },
+      },
       "/public/invites/{token}": {
         get: {
           tags: ["Public"],

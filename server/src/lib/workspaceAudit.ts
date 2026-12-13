@@ -89,11 +89,12 @@ export function classifyAuditCategory(action: string): {
     upper.startsWith("BILLING_") ||
     upper.startsWith("SUBSCRIPTION_") ||
     upper.startsWith("PAYMENT_") ||
-    upper.startsWith("PLAN_")
+    upper.startsWith("PLAN_") ||
+    upper === "WORKSPACE_FEATURE_FLAGS_UPDATED"
   ) {
     return {
       category: "BILLING",
-      severity: upper.includes("CANCEL") || upper.includes("FAIL") ? "warning" : "info",
+      severity: upper.includes("CANCEL") || upper.includes("FAIL") || upper === "WORKSPACE_FEATURE_FLAGS_UPDATED" ? "warning" : "info",
     };
   }
   if (
@@ -212,6 +213,10 @@ export function describeAuditEvent(row: RawAuditRow): FormattedAuditEvent {
     case "WORKSPACE_WEBHOOK_DELETED":
       label = "Webhook deleted";
       summary = `${actorLabel} deleted webhook "${String(meta?.name ?? "webhook")}"`;
+      break;
+    case "WORKSPACE_FEATURE_FLAGS_UPDATED":
+      label = "Feature overrides updated";
+      summary = `${actorLabel} updated workspace feature flag overrides`;
       break;
     default:
       break;
