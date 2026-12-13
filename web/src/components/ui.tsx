@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -14,9 +14,10 @@ import {
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "success" | "whatsapp";
+type Variant = "primary" | "brand" | "secondary" | "ghost" | "danger" | "success" | "whatsapp";
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-ink-900 text-white hover:bg-black shadow-sm",
+  brand: "bg-gradient-to-r from-brand-500 to-brand-600 text-white hover:from-brand-600 hover:to-brand-700 shadow-sm",
   secondary: "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 shadow-sm",
   ghost: "text-slate-600 hover:bg-slate-100",
   danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm",
@@ -286,3 +287,232 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 export const useToast = () => useContext(ToastContext);
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
+
+// ---------- Enterprise Primitives (P012) ----------
+
+export function Drawer({
+  open,
+  onClose,
+  title,
+  subtitle,
+  side = "right",
+  wide,
+  children,
+  footer,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  side?: "left" | "right";
+  wide?: boolean;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className={cx(
+        "fixed inset-0 z-50 flex bg-slate-900/40 backdrop-blur-[2px]",
+        side === "right" ? "justify-end" : "justify-start",
+      )}
+      onMouseDown={onClose}
+    >
+      <div
+        onMouseDown={(e) => e.stopPropagation()}
+        className={cx(
+          "flex h-full w-full flex-col bg-white shadow-2xl",
+          wide ? "max-w-2xl" : "max-w-md",
+        )}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-semibold text-slate-900">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            aria-label="Close drawer"
+          >
+            <X className="size-5" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        {footer && <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden="true" className={cx("skeleton-shimmer rounded-xl", className)} />;
+}
+
+export function SkeletonCard({ lines = 3, className }: { lines?: number; className?: string }) {
+  return (
+    <Card className={cx("p-4 sm:p-5", className)}>
+      <Skeleton className="h-4 w-28" />
+      <Skeleton className="mt-3 h-7 w-36" />
+      {Array.from({ length: Math.max(0, lines - 2) }).map((_, i) => (
+        <Skeleton key={i} className={cx("mt-2.5 h-3.5", i % 2 === 0 ? "w-full" : "w-3/4")} />
+      ))}
+    </Card>
+  );
+}
+
+export interface TabItem<T extends string = string> {
+  id: T;
+  label: string;
+  icon?: ReactNode;
+  count?: number;
+}
+
+export function Tabs<T extends string>({
+  items,
+  value,
+  onChange,
+  variant = "pills",
+  className,
+}: {
+  items: TabItem<T>[];
+  value: T;
+  onChange: (id: T) => void;
+  variant?: "pills" | "underline";
+  className?: string;
+}) {
+  return (
+    <div
+      role="tablist"
+      className={cx(
+        "flex items-center gap-1 overflow-x-auto",
+        variant === "pills" ? "rounded-2xl bg-slate-100/90 p-1" : "border-b border-slate-200 gap-4",
+        className,
+      )}
+    >
+      {items.map((item) => {
+        const active = item.id === value;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.id)}
+            className={cx(
+              "inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold transition cursor-pointer",
+              variant === "pills"
+                ? cx(
+                    "rounded-xl px-3.5 py-2",
+                    active ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900",
+                  )
+                : cx(
+                    "border-b-2 px-1 pb-2.5 pt-1",
+                    active
+                      ? "border-brand-600 text-brand-700"
+                      : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800",
+                  ),
+            )}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+            {typeof item.count === "number" && (
+              <span
+                className={cx(
+                  "rounded-full px-1.5 py-0.5 text-[11px] font-semibold",
+                  active ? "bg-brand-50 text-brand-700" : "bg-slate-200/80 text-slate-600",
+                )}
+              >
+                {item.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+type AlertTone = "info" | "success" | "warning" | "danger";
+const ALERT_TONES: Record<AlertTone, { box: string; icon: ReactNode }> = {
+  info: {
+    box: "border-blue-200 bg-blue-50/70 text-blue-900",
+    icon: <Info className="size-4 shrink-0 text-blue-600" />,
+  },
+  success: {
+    box: "border-emerald-200 bg-emerald-50/70 text-emerald-900",
+    icon: <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />,
+  },
+  warning: {
+    box: "border-amber-200 bg-amber-50/80 text-amber-900",
+    icon: <AlertTriangle className="size-4 shrink-0 text-amber-600" />,
+  },
+  danger: {
+    box: "border-red-200 bg-red-50/80 text-red-900",
+    icon: <AlertCircle className="size-4 shrink-0 text-red-600" />,
+  },
+};
+
+export function Alert({
+  tone = "info",
+  title,
+  children,
+  action,
+  onDismiss,
+  className,
+}: {
+  tone?: AlertTone;
+  title?: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  onDismiss?: () => void;
+  className?: string;
+}) {
+  const style = ALERT_TONES[tone];
+  return (
+    <div
+      role={tone === "danger" ? "alert" : "status"}
+      className={cx("flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm", style.box, className)}
+    >
+      <div className="mt-0.5">{style.icon}</div>
+      <div className="min-w-0 flex-1">
+        {title && <p className="font-semibold">{title}</p>}
+        {children && <div className={cx("text-xs opacity-90", title && "mt-0.5")}>{children}</div>}
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="rounded-md p-0.5 opacity-60 hover:opacity-100"
+          aria-label="Dismiss alert"
+        >
+          <X className="size-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <kbd
+      className={cx(
+        "inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-600 shadow-[0_1px_0_rgba(15,23,42,0.08)]",
+        className,
+      )}
+    >
+      {children}
+    </kbd>
+  );
+}

@@ -23,12 +23,13 @@
 | Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P011** | Unified DEPIORO AI Design Tokens | Yes | Yes | Yes | Yes | Synced `DEPIORO_BRAND`, `DEPIORO_DARK_COLORS`, `DEPIORO_RADII`, `DEPIORO_SPACING` across `@depioro/shared`, `web/src/index.css` (Tailwind v4 + dark vars), and `mobile/src/ui.tsx`. |
+| **P012** | Core UI Primitives Library | Yes | Yes | Yes | Yes | Added `Drawer`, `Skeleton`, `SkeletonCard`, `Tabs`, `Alert`, `Kbd`, and `brand` gradient `Button` variant in `web/src/components/ui.tsx`; verified with Vite production build. |
 
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
 | :--- | :--- | :--- | :--- |
-| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (1/10) |
+| Stage 02 | P011–P020 | UI/UX & Design System | In Progress (2/10) |
 | Stage 03 | P021–P030 | Authentication & Identity | Not Started |
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Not Started |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Not Started |
