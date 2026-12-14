@@ -1530,6 +1530,38 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/meta-social/calendar": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get unified IST monthly visual publishing calendar across Facebook, Instagram, and GBP posts with collision/gap detection and unscheduled drafts",
+          responses: { "200": { description: "Monthly calendar grid, collisions, KPIs, and drafts" } },
+        },
+      },
+      "/meta-social/calendar/{postId}/reschedule": {
+        patch: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Reschedule a SocialPost to a new IST timestamp with pre-flight channel validation (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Rescheduled SocialPost" }, "400": { description: "Pre-flight validation failed" } },
+        },
+      },
+      "/meta-social/calendar/bulk-schedule": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Bulk auto-schedule up to 20 draft or failed SocialPosts into conflict-free IST slots (Daily, Alternate Days, Weekdays Only; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Scheduled slots and skipped items" } },
+        },
+      },
+      "/meta-social/calendar/export": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export the monthly social publishing calendar as RFC 5545 iCalendar (.ics) or OWASP formula-safe CSV",
+          responses: { "200": { description: "ICS or CSV calendar file download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

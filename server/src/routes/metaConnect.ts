@@ -15,6 +15,15 @@ import {
   verifyMetaOAuthState,
 } from "../lib/metaLifecycle.js";
 import {
+  buildSocialCalendarView,
+  formatCalendarCsv,
+  formatCalendarIcs,
+  getMonthUtcBounds,
+  normalizeMonthKey,
+  planBulkScheduleSlots,
+  toIstDateAndTime,
+} from "../lib/socialCalendar.js";
+import {
   formatPublishQueueCsv,
   summarizeSocialPublishQueue,
   validateSocialPostPreflight,
@@ -417,4 +426,276 @@ metaRouter.get("/queue/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-social-publish-queue.csv"');
   return res.send(formatPublishQueueCsv(summary));
+});
+
+// ---------------------------------------------------------------- visual social calendar & bulk IST scheduler (Phase 83)
+
+async function loadMonthlyCalendarData(businessId: string, rawMonth?: string) {
+  const month = normalizeMonthKey(rawMonth);
+  const { startUtc, endUtc } = getMonthUtcBounds(month);
+
+  const [socialPosts, googlePosts, unscheduledDrafts] = await Promise.all([
+    prisma.socialPost.findMany({
+      where: {
+        businessId,
+        OR: [
+          { scheduledAt: { gte: startUtc, lte: endUtc } },
+          { publishedAt: { gte: startUtc, lte: endUtc } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 250,
+      select: {
+        id: true,
+        headline: true,
+        caption: true,
+        channels: true,
+        status: true,
+        imagePath: true,
+        scheduledAt: true,
+        publishedAt: true,
+        forDate: true,
+      },
+    }),
+    prisma.googlePost.findMany({
+      where: {
+        businessId,
+        OR: [
+          { scheduledAt: { gte: startUtc, lte: endUtc } },
+          { postedAt: { gte: startUtc, lte: endUtc } },
+        ],
+      },
+      orderBy: { scheduledAt: "asc" },
+      take: 200,
+      select: {
+        id: true,
+        summary: true,
+        topicType: true,
+        status: true,
+        scheduledAt: true,
+        postedAt: true,
+      },
+    }),
+    prisma.socialPost.findMany({
+      where: { businessId, status: "DRAFT" },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      select: {
+        id: true,
+        headline: true,
+        caption: true,
+        channels: true,
+        imagePath: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const view = buildSocialCalendarView({ month, socialPosts, googlePosts });
+  return { view, unscheduledDrafts };
+}
+
+metaRouter.get("/calendar", async (req, res) => {
+  const b = biz(req);
+  const rawMonth = typeof req.query.month === "string" ? req.query.month : undefined;
+  const { view, unscheduledDrafts } = await loadMonthlyCalendarData(b.id, rawMonth);
+  res.json({
+    calendar: view,
+    unscheduledDrafts: unscheduledDrafts.map((d) => ({
+      id: d.id,
+      headline: d.headline,
+      captionPreview: d.caption.slice(0, 100),
+      channels: d.channels,
+      hasImage: Boolean(d.imagePath),
+      createdAt: d.createdAt.toISOString(),
+    })),
+  });
+});
+
+metaRouter.patch("/calendar/:postId/reschedule", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const postId = param(req, "postId");
+  const body = z
+    .object({
+      scheduledAt: z.string().min(10).max(40),
+      channels: z.array(z.enum(["FACEBOOK", "INSTAGRAM"])).min(1).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const existing = await prisma.socialPost.findFirst({ where: { id: postId, businessId: b.id } });
+  if (!existing) throw notFound("Post");
+  if (existing.status === "PUBLISHED") {
+    throw new HttpError(400, "Published posts cannot be rescheduled.");
+  }
+
+  const nextDate = new Date(body.scheduledAt);
+  if (Number.isNaN(nextDate.getTime())) {
+    throw new HttpError(400, "Invalid scheduledAt timestamp.");
+  }
+
+  const targetChannels = (body.channels ?? existing.channels.filter((c) => c === "FACEBOOK" || c === "INSTAGRAM")) as (
+    | "FACEBOOK"
+    | "INSTAGRAM"
+  )[];
+  const resolvedChannels: ("FACEBOOK" | "INSTAGRAM")[] = targetChannels.length ? targetChannels : ["FACEBOOK"];
+
+  const preflight = validateSocialPostPreflight({
+    channels: resolvedChannels,
+    caption: existing.caption,
+    hashtags: existing.hashtags,
+    hasImage: Boolean(existing.imagePath),
+    provider: config.social.provider,
+    hasMetaToken: Boolean(b.metaAccessToken),
+    hasPageId: Boolean(b.metaPageId),
+    hasIgUserId: Boolean(b.metaIgUserId),
+  });
+  if (!preflight.ok) {
+    throw new HttpError(400, preflight.errors[0] ?? "Post failed pre-flight validation");
+  }
+
+  const { dateIst } = toIstDateAndTime(nextDate);
+  const updated = await prisma.socialPost.update({
+    where: { id: existing.id },
+    data: {
+      channels: resolvedChannels,
+      status: "SCHEDULED",
+      scheduledAt: nextDate,
+      forDate: dateIst,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_POST_RESCHEDULED",
+      targetType: "SocialPost",
+      targetId: existing.id,
+      meta: { scheduledAt: nextDate.toISOString(), dateIst, channels: resolvedChannels },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, post: updated });
+});
+
+metaRouter.post("/calendar/bulk-schedule", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      postIds: z.array(z.string().min(1)).min(1).max(20),
+      startDateIst: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD start date"),
+      hourIst: z.number().int().min(7).max(21).default(11),
+      cadence: z.enum(["DAILY", "ALTERNATE_DAYS", "WEEKDAYS_ONLY"]).default("ALTERNATE_DAYS"),
+      channels: z.array(z.enum(["FACEBOOK", "INSTAGRAM"])).min(1).default(["FACEBOOK"]),
+      skipOccupiedDays: z.boolean().default(true),
+    })
+    .parse(req.body ?? {});
+
+  const drafts = await prisma.socialPost.findMany({
+    where: { businessId: b.id, id: { in: body.postIds }, status: { in: ["DRAFT", "FAILED"] } },
+  });
+  if (!drafts.length) {
+    throw new HttpError(400, "No eligible draft or failed posts found to schedule.");
+  }
+
+  const existingScheduled = await prisma.socialPost.findMany({
+    where: { businessId: b.id, status: "SCHEDULED", scheduledAt: { gte: new Date() } },
+    select: { scheduledAt: true },
+  });
+  const occupiedDates = new Set(
+    existingScheduled
+      .map((p) => (p.scheduledAt ? toIstDateAndTime(p.scheduledAt).dateIst : ""))
+      .filter(Boolean),
+  );
+
+  const eligibleIds: string[] = [];
+  const skipped: { postId: string; reason: string }[] = [];
+  const draftMap = new Map(drafts.map((d) => [d.id, d]));
+
+  for (const id of body.postIds) {
+    const d = draftMap.get(id);
+    if (!d) continue;
+    const preflight = validateSocialPostPreflight({
+      channels: body.channels,
+      caption: d.caption,
+      hashtags: d.hashtags,
+      hasImage: Boolean(d.imagePath),
+      provider: config.social.provider,
+      hasMetaToken: Boolean(b.metaAccessToken),
+      hasPageId: Boolean(b.metaPageId),
+      hasIgUserId: Boolean(b.metaIgUserId),
+    });
+    if (!preflight.ok) {
+      skipped.push({ postId: d.id, reason: preflight.errors[0] ?? "Pre-flight check failed" });
+    } else {
+      eligibleIds.push(d.id);
+    }
+  }
+
+  const slots = planBulkScheduleSlots({
+    postIds: eligibleIds,
+    startDateIst: body.startDateIst,
+    hourIst: body.hourIst,
+    cadence: body.cadence,
+    occupiedDatesIst: occupiedDates,
+    skipOccupiedDays: body.skipOccupiedDays,
+  });
+
+  if (slots.length) {
+    await prisma.$transaction(
+      slots.map((s) =>
+        prisma.socialPost.update({
+          where: { id: s.postId },
+          data: {
+            channels: body.channels,
+            status: "SCHEDULED",
+            scheduledAt: s.scheduledAt,
+            forDate: s.dateIst,
+          },
+        }),
+      ),
+    );
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_CALENDAR_BULK_SCHEDULED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        scheduledCount: slots.length,
+        skippedCount: skipped.length,
+        cadence: body.cadence,
+        channels: body.channels,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({
+    ok: true,
+    scheduledCount: slots.length,
+    skippedCount: skipped.length,
+    slots: slots.map((s) => ({ postId: s.postId, dateIst: s.dateIst, isoIst: s.isoIst })),
+    skipped,
+  });
+});
+
+metaRouter.get("/calendar/export", async (req, res) => {
+  const b = biz(req);
+  const rawMonth = typeof req.query.month === "string" ? req.query.month : undefined;
+  const format = req.query.format === "csv" ? "csv" : "ics";
+  const { view } = await loadMonthlyCalendarData(b.id, rawMonth);
+
+  if (format === "csv") {
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="depioro-social-calendar-${view.month}.csv"`);
+    return res.send(formatCalendarCsv(view));
+  }
+  res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-social-calendar-${view.month}.ics"`);
+  return res.send(formatCalendarIcs(b.name, view));
 });
