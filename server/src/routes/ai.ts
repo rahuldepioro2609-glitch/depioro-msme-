@@ -51,6 +51,16 @@ import {
   STORYBOARD_FORMATS,
   type ReelDurationSec,
 } from "../lib/storyboardStudio.js";
+import {
+  auditReachReadiness,
+  CHANNEL_HASHTAG_POLICIES,
+  computeBestPostingSlots,
+  formatOptimizerCsv,
+  generateHashtagMix,
+  normalizeHashtagSets,
+  normalizeTag,
+  OPTIMIZER_CHANNELS,
+} from "../lib/hashtagTimingOptimizer.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
@@ -879,6 +889,154 @@ aiRouter.post("/storyboard/save-draft", requireWorkspacePermission("workspace.ma
   });
 
   res.status(201).json({ ok: true, postId: created.id, destinationLabel: "Post Library (Draft)" });
+});
+
+// ---------------------------------------------------------------- hashtag, keyword & IST timing optimizer (Phase 76)
+
+const HASHTAG_SETS_RULE_TYPE = "CONTENT_HASHTAG_SETS";
+
+async function loadWorkspaceHashtagSets(businessId: string) {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: HASHTAG_SETS_RULE_TYPE } },
+  });
+  const raw = rule?.config && typeof rule.config === "object" ? (rule.config as Record<string, unknown>).sets : [];
+  return normalizeHashtagSets(raw);
+}
+
+aiRouter.get("/reach-optimizer/sets", async (req, res) => {
+  const b = biz(req);
+  const sets = await loadWorkspaceHashtagSets(b.id);
+  res.json({
+    sets,
+    policies: OPTIMIZER_CHANNELS.map((ch) => CHANNEL_HASHTAG_POLICIES[ch]),
+  });
+});
+
+aiRouter.post("/reach-optimizer/sets", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      name: z.string().trim().min(2).max(60),
+      channel: z.enum(OPTIMIZER_CHANNELS).default("INSTAGRAM"),
+      tags: z.array(z.string().max(40)).min(1).max(20),
+    })
+    .parse(req.body ?? {});
+
+  const cleanTags = Array.from(new Set(body.tags.map(normalizeTag).filter(Boolean))).slice(0, 20);
+  if (!cleanTags.length) throw new HttpError(400, "Provide at least one valid hashtag");
+
+  const existing = await loadWorkspaceHashtagSets(b.id);
+  const nextSet = {
+    id: publicId(8),
+    name: body.name,
+    channel: body.channel,
+    tags: cleanTags,
+    updatedAt: new Date().toISOString(),
+  };
+  const merged = normalizeHashtagSets([nextSet, ...existing]);
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: HASHTAG_SETS_RULE_TYPE } },
+    create: { businessId: b.id, type: HASHTAG_SETS_RULE_TYPE, enabled: true, config: { sets: merged } as unknown as object },
+    update: { enabled: true, config: { sets: merged } as unknown as object },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "HASHTAG_SET_SAVED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { name: nextSet.name, channel: nextSet.channel, count: cleanTags.length },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({ set: nextSet, sets: merged });
+});
+
+aiRouter.delete("/reach-optimizer/sets/:setId", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const setId = param(req, "setId");
+  const existing = await loadWorkspaceHashtagSets(b.id);
+  const filtered = existing.filter((s) => s.id !== setId);
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: HASHTAG_SETS_RULE_TYPE } },
+    create: { businessId: b.id, type: HASHTAG_SETS_RULE_TYPE, enabled: true, config: { sets: filtered } as unknown as object },
+    update: { enabled: true, config: { sets: filtered } as unknown as object },
+  });
+  res.json({ ok: true, sets: filtered });
+});
+
+aiRouter.post("/reach-optimizer/analyze", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      channel: z.enum(OPTIMIZER_CHANNELS).default("INSTAGRAM"),
+      topic: optional(z.string().max(300)),
+      occasion: optional(z.string().max(80)),
+      caption: optional(z.string().max(2200)),
+      hashtags: z.array(z.string().max(40)).max(25).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const since30d = new Date(Date.now() - 30 * 86_400_000);
+  const [brandState, keywords, recentSocial, recentGbp] = await Promise.all([
+    loadWorkspaceBrandDna(b),
+    prisma.keywordRank.findMany({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { keyword: true },
+    }),
+    prisma.socialPost.findMany({
+      where: { businessId: b.id, status: "PUBLISHED", publishedAt: { gte: since30d } },
+      select: { publishedAt: true },
+    }),
+    prisma.googlePost.findMany({
+      where: { businessId: b.id, status: "POSTED", postedAt: { gte: since30d } },
+      select: { postedAt: true },
+    }),
+  ]);
+
+  const mix = generateHashtagMix({
+    business: { name: b.name, city: b.city, category: b.category },
+    brandDna: brandState.dna,
+    channel: body.channel,
+    topic: body.topic,
+    occasion: body.occasion,
+    trackedKeywords: keywords.map((k) => k.keyword),
+  });
+
+  const audit = body.caption
+    ? auditReachReadiness({
+        caption: body.caption,
+        hashtags: body.hashtags ?? mix.recommendedTags,
+        channel: body.channel,
+        businessCity: b.city,
+        brandDna: brandState.dna,
+      })
+    : null;
+
+  const recentDates: Date[] = [
+    ...recentSocial.map((p) => p.publishedAt).filter((d): d is Date => Boolean(d)),
+    ...recentGbp.map((p) => p.postedAt).filter((d): d is Date => Boolean(d)),
+  ];
+
+  const timing = computeBestPostingSlots({
+    channel: body.channel,
+    category: b.category,
+    topic: body.topic,
+    recentPublishedDates: recentDates,
+  });
+
+  res.json({
+    mix,
+    audit,
+    timing,
+    csv: formatOptimizerCsv(mix, timing),
+  });
 });
 
 // ---------------------------------------------------------------- posts

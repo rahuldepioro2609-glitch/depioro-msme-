@@ -1340,6 +1340,36 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Draft saved to Post Library" }, "403": { description: "Insufficient role" } },
         },
       },
+      "/ai/reach-optimizer/sets": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "List workspace saved reusable hashtag sets and channel hashtag policies (Instagram, Facebook, GBP, WhatsApp)",
+          responses: { "200": { description: "Saved hashtag sets and channel policies" } },
+        },
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save a named reusable hashtag set to the workspace library (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Hashtag set saved" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/ai/reach-optimizer/sets/{setId}": {
+        delete: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a saved reusable hashtag set (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Hashtag set removed" } },
+        },
+      },
+      "/ai/reach-optimizer/analyze": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate a 4-tier local hashtag pyramid, local SEO keyword phrases, Reach Readiness audit, and next 5 IST peak posting slots with CSV export",
+          responses: { "200": { description: "Hashtag mix, reach audit, IST timing slots, and CSV export" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],
