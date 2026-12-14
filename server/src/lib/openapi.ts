@@ -1178,6 +1178,28 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/ai/reviews/executive-report": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Synthesize all Stage 07 Reputation Engines into a weighted 5-pillar Executive Reputation Report with optional white-label branding",
+          responses: { "200": { description: "Executive reputation report JSON payload" } },
+        },
+      },
+      "/ai/reviews/executive-report/export": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download the white-label Executive Reputation Report as print/PDF-ready HTML or Markdown",
+          responses: { "200": { description: "HTML or Markdown report download" } },
+        },
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render and export a customized white-label Executive Reputation Report (print/PDF-ready HTML with strict CSP or Markdown)",
+          responses: { "200": { description: "HTML or Markdown report download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

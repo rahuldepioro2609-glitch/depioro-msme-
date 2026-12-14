@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Badge, Button, Card, ConfirmModal, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { ColumnChart } from "../../components/ColumnChart";
 import { MultiPlatformReviewsCard } from "../../components/MultiPlatformReviewsCard";
+import { ReputationExecutiveReportCard } from "../../components/ReputationExecutiveReportCard";
 import { ReputationHealthCard } from "../../components/ReputationHealthCard";
 import { ReviewAutomationSlaCard } from "../../components/ReviewAutomationSlaCard";
 import { ReviewBenchmarkVelocityCard } from "../../components/ReviewBenchmarkVelocityCard";
@@ -65,9 +66,14 @@ export function ReviewsTab() {
     queryFn: () => api<ReviewsData>(`/ai/reviews${qs ? `?${qs}` : ""}`),
   });
   const refresh = () =>
-    ["ai-reviews", "ai-reviews-platforms", "ai-reviews-benchmark", "ai-reviews-intelligence", "ai-overview"].forEach((k) =>
-      qc.invalidateQueries({ queryKey: [k] }),
-    );
+    [
+      "ai-reviews",
+      "ai-reviews-platforms",
+      "ai-reviews-benchmark",
+      "ai-reviews-executive-report",
+      "ai-reviews-intelligence",
+      "ai-overview",
+    ].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
 
   const sync = useMutation({
     mutationFn: () => post<{ added: number; updated: number }>("/ai/reviews/sync"),
@@ -101,6 +107,7 @@ export function ReviewsTab() {
 
   return (
     <div className="space-y-4">
+      <ReputationExecutiveReportCard />
       <MultiPlatformReviewsCard activePlatform={platformFilter} onSelectPlatform={setPlatformFilter} />
       <ReviewBenchmarkVelocityCard />
       <ReputationHealthCard />

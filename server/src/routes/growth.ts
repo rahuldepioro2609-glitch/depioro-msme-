@@ -85,6 +85,12 @@ import {
   normalizeVelocityGoal,
 } from "../lib/reviewVelocity.js";
 import {
+  buildReputationExecutiveReport,
+  formatReputationReportMarkdown,
+  renderReputationReportHtml,
+  type ReputationWhiteLabelInput,
+} from "../lib/reputationReport.js";
+import {
   buildReviewWidgetPayload,
   generateWidgetEmbedSnippets,
   normalizeReviewWidgetConfig,
@@ -1224,6 +1230,238 @@ growthRouter.get("/reviews/benchmark/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${slug}-review-benchmark.csv"`);
   res.send(formatReviewBenchmarkCsv(data.benchmark));
+});
+
+// ---------------------------------------------------------------- executive reputation report & white-label export
+
+const reputationBrandingSchema = z.object({
+  agencyName: z.string().trim().max(80).nullable().optional(),
+  agencyTagline: z.string().trim().max(140).nullable().optional(),
+  agencyWebsite: z.string().trim().max(300).nullable().optional(),
+  accentColor: z.string().trim().max(20).nullable().optional(),
+  preparedFor: z.string().trim().max(80).nullable().optional(),
+  executiveNote: z.string().trim().max(500).nullable().optional(),
+  hideDepioroBranding: z.union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")]).optional(),
+});
+
+async function computeBusinessReputationExecutiveReport(
+  b: ReturnType<typeof biz>,
+  branding?: ReputationWhiteLabelInput,
+) {
+  const [
+    reviews,
+    slaRule,
+    campaigns,
+    unresolvedFeedback,
+    platformRollup,
+    benchmarkData,
+    templatesCount,
+    voiceRule,
+    widgetRule,
+  ] = await Promise.all([
+    prisma.googleReview.findMany({
+      where: { businessId: b.id },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 500,
+    }),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: "REVIEW_AUTO_REPLY" } },
+    }),
+    prisma.reviewCampaign.findMany({
+      where: { businessId: b.id },
+      select: {
+        status: true,
+        sentCount: true,
+        clicksCount: true,
+        positiveCount: true,
+        privateFeedbackCount: true,
+      },
+      take: 100,
+    }),
+    prisma.reviewFunnelResponse.count({
+      where: { businessId: b.id, routeTaken: "PRIVATE_FEEDBACK", resolved: false },
+    }),
+    resolveBusinessPlatformRollup(b),
+    resolveBusinessReviewBenchmark(b),
+    prisma.reviewReplyTemplate.count({ where: { businessId: b.id } }),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: "REVIEW_BRAND_VOICE" } },
+    }),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: "REVIEW_WIDGET_CONFIG" } },
+    }),
+  ]);
+
+  const health = evaluateReputationHealth(reviews);
+  const policy = normalizeReviewPolicy(slaRule?.config, slaRule?.enabled ?? false);
+  const sla = evaluateEscalationSla(reviews, policy);
+  const widgetConfig = normalizeReviewWidgetConfig(
+    widgetRule ? { ...(widgetRule.config as object), enabled: widgetRule.enabled } : null,
+    b.brandColor,
+  );
+
+  return buildReputationExecutiveReport({
+    business: {
+      name: b.name,
+      category: b.googleCategory ?? b.category,
+      city: b.city,
+      googleMapsUrl: b.googleMapsUrl,
+    },
+    generatedAt: new Date().toISOString(),
+    health: {
+      healthScore: health.healthScore,
+      grade: health.grade,
+      label: health.label,
+      totalReviews: health.totalReviews,
+      avgRating: health.avgRating,
+      replyRatePct: health.replyRatePct,
+      positivePct: health.sentiment.positivePct,
+      urgentUnrepliedCount: health.urgentUnrepliedCount,
+      topPraiseTopics: health.topPraiseTopics.map((t) => t.topic),
+      topComplaintTopics: health.topComplaintTopics.map((t) => t.topic),
+    },
+    sla: {
+      autoReplyEnabled: policy.enabled,
+      slaHours: policy.slaHours,
+      compliancePct: sla.compliancePct,
+      breachedCount: sla.breachedCount,
+      atRiskCount: sla.atRiskCount,
+    },
+    funnel: {
+      activeCampaigns: campaigns.filter((c) => c.status === "ACTIVE").length,
+      totalSent: campaigns.reduce((s, c) => s + c.sentCount, 0),
+      totalClicks: campaigns.reduce((s, c) => s + c.clicksCount, 0),
+      positiveRedirects: campaigns.reduce((s, c) => s + c.positiveCount, 0),
+      privateFeedback: campaigns.reduce((s, c) => s + c.privateFeedbackCount, 0),
+      unresolvedFeedback,
+    },
+    platforms: {
+      activePlatformsCount: platformRollup.rollup.summary.activePlatformsCount,
+      connectedPlatformsCount: platformRollup.rollup.summary.connectedPlatformsCount,
+      weightedAverageRating: platformRollup.rollup.summary.weightedAverageRating,
+      topPlatforms: platformRollup.rollup.platforms
+        .filter((p) => p.count > 0)
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 6)
+        .map((p) => ({
+          label: p.shortLabel,
+          count: p.count,
+          avgRating: p.avgRating,
+          responseRatePct: p.responseRatePct,
+        })),
+    },
+    velocity: {
+      last30d: benchmarkData.velocity.last30d,
+      prev30d: benchmarkData.velocity.prev30d,
+      momGrowthPct: benchmarkData.velocity.momGrowthPct,
+      momentum: benchmarkData.velocity.momentum,
+      monthlyTarget: benchmarkData.goal.monthlyTarget,
+      goalProgressPct: benchmarkData.velocity.goalProgressPct,
+      avgResponseHours: benchmarkData.velocity.avgResponseHours,
+      targetRating: benchmarkData.goal.targetRating,
+      fiveStarNeeded: benchmarkData.velocity.fiveStarNeededForTargetRating,
+    },
+    benchmark: {
+      hasSnapshot: benchmarkData.hasCompetitorSnapshot,
+      yourRatingRank: benchmarkData.benchmark.yourRatingRank,
+      yourVolumeRank: benchmarkData.benchmark.yourVolumeRank,
+      totalEntities: benchmarkData.benchmark.totalEntities,
+      marketAvgRating: benchmarkData.benchmark.marketAvgRating,
+      marketAvgReviews: benchmarkData.benchmark.marketAvgReviews,
+      leaderName: benchmarkData.benchmark.leaderName,
+      leaderReviews: benchmarkData.benchmark.leaderReviews,
+      reviewsToBeatLeader: benchmarkData.benchmark.reviewsToBeatLeader,
+      monthsToOvertakeLeader: benchmarkData.benchmark.monthsToOvertakeLeader,
+    },
+    readiness: {
+      templatesCount,
+      brandVoiceConfigured: Boolean(voiceRule),
+      widgetEnabled: widgetConfig.enabled,
+      storefrontProofEnabled: widgetConfig.showOnStorefront,
+    },
+    branding,
+  });
+}
+
+growthRouter.get("/reviews/executive-report", async (req, res) => {
+  const b = biz(req);
+  const branding = reputationBrandingSchema.parse(req.query);
+  const report = await computeBusinessReputationExecutiveReport(b, branding);
+  res.json({ report });
+});
+
+growthRouter.get("/reviews/executive-report/export", async (req, res) => {
+  const b = biz(req);
+  const { format, ...branding } = reputationBrandingSchema
+    .extend({ format: z.enum(["html", "md"]).default("html") })
+    .parse(req.query);
+  const report = await computeBusinessReputationExecutiveReport(b, branding);
+  const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+
+  prisma.auditLog
+    .create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "REPUTATION_REPORT_EXPORTED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: { format, whiteLabel: Boolean(branding.hideDepioroBranding || branding.agencyName) } as object,
+        ip: req.ip,
+      },
+    })
+    .catch(() => {});
+
+  if (format === "md") {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${slug}-reputation-executive-report.md"`);
+    res.send(formatReputationReportMarkdown(report));
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:;");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-reputation-executive-report.html"`);
+  res.send(renderReputationReportHtml(report));
+});
+
+growthRouter.post("/reviews/executive-report/export", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      format: z.enum(["html", "md"]).default("html"),
+      branding: reputationBrandingSchema.optional(),
+    })
+    .parse(req.body ?? {});
+  const report = await computeBusinessReputationExecutiveReport(b, body.branding);
+  const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+
+  prisma.auditLog
+    .create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "REPUTATION_REPORT_EXPORTED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: {
+          format: body.format,
+          whiteLabel: Boolean(body.branding?.hideDepioroBranding || body.branding?.agencyName),
+        } as object,
+        ip: req.ip,
+      },
+    })
+    .catch(() => {});
+
+  if (body.format === "md") {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${slug}-reputation-executive-report.md"`);
+    res.send(formatReputationReportMarkdown(report));
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:;");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-reputation-executive-report.html"`);
+  res.send(renderReputationReportHtml(report));
 });
 
 growthRouter.post("/reviews", async (req, res) => {
