@@ -1634,6 +1634,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/meta-social/analytics": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get 7/30/90-day social post performance analytics (reach, impressions, likes, comments, shares, saves, period-over-period deltas, channel & format benchmarks, and top posts)",
+          responses: { "200": { description: "Social performance analytics report" } },
+        },
+      },
+      "/meta-social/analytics/sync": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Sync live Meta Graph API (or mock) reach and engagement insights onto recent published Facebook & Instagram posts (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Synced post count" } },
+        },
+      },
+      "/meta-social/analytics/export": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export published social post performance metrics as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

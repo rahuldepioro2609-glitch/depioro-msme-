@@ -24,6 +24,12 @@ import {
   toIstDateAndTime,
 } from "../lib/socialCalendar.js";
 import {
+  buildSocialPerformanceAnalytics,
+  formatSocialAnalyticsCsv,
+  type StoredPostMetricsMap,
+} from "../lib/socialAnalytics.js";
+import {
+  extractFormatConfig,
   SOCIAL_FORMAT_SPECS,
   summarizeMultiFormatPosts,
   validateSocialFormatConfig,
@@ -49,6 +55,7 @@ import {
   buildMetaOAuthUrl,
   exchangeMetaCodeForLongLivedToken,
   fetchMetaPostComments,
+  fetchMetaPostInsights,
   listMetaPagesWithIg,
   metaOAuthConfigured,
   replyToMetaComment,
@@ -1066,4 +1073,134 @@ metaRouter.get("/inbox/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-social-inbox.csv"');
   return res.send(formatSocialInboxCsv(store.comments));
+});
+
+// ---------------------------------------------------------------- social post performance & engagement analytics (Phase 86)
+
+function parseAnalyticsDays(raw: unknown): number {
+  const n = Number(raw);
+  return n === 7 || n === 90 ? n : 30;
+}
+
+metaRouter.get("/analytics", async (req, res) => {
+  const b = biz(req);
+  const windowDays = parseAnalyticsDays(req.query.days);
+  const since = new Date(Date.now() - windowDays * 2 * 86_400_000);
+
+  const posts = await prisma.socialPost.findMany({
+    where: {
+      businessId: b.id,
+      status: "PUBLISHED",
+      OR: [{ publishedAt: { gte: since } }, { createdAt: { gte: since } }],
+    },
+    orderBy: { publishedAt: "desc" },
+    take: 200,
+    select: {
+      id: true,
+      headline: true,
+      channels: true,
+      status: true,
+      publishedAt: true,
+      createdAt: true,
+      results: true,
+    },
+  });
+
+  const report = buildSocialPerformanceAnalytics({ posts, windowDays });
+  res.json({ provider: config.social.provider, ...report });
+});
+
+metaRouter.post("/analytics/sync", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const published = await prisma.socialPost.findMany({
+    where: { businessId: b.id, status: "PUBLISHED" },
+    orderBy: { publishedAt: "desc" },
+    take: 25,
+    select: { id: true, channels: true, results: true },
+  });
+
+  let syncedCount = 0;
+  let errorCount = 0;
+
+  for (const post of published) {
+    const resObj = (post.results && typeof post.results === "object" ? post.results : {}) as Record<
+      string,
+      unknown
+    >;
+    const fmt = extractFormatConfig(resObj).format;
+    const nextMetrics: StoredPostMetricsMap = {
+      ...((resObj._metrics && typeof resObj._metrics === "object"
+        ? (resObj._metrics as StoredPostMetricsMap)
+        : {})),
+    };
+
+    let changed = false;
+    for (const ch of ["INSTAGRAM", "FACEBOOK"] as SocialChannel[]) {
+      const chRes = resObj[ch] as { ok?: boolean; ref?: string } | undefined;
+      const hasChannel = post.channels.includes(ch);
+      const ref = chRes?.ref || (hasChannel && config.social.provider !== "meta" ? `mock-${post.id}-${ch}` : null);
+      if (!ref) continue;
+      try {
+        nextMetrics[ch] = await fetchMetaPostInsights(b, ch, ref, fmt);
+        changed = true;
+      } catch {
+        errorCount++;
+      }
+    }
+
+    if (changed) {
+      await prisma.socialPost.update({
+        where: { id: post.id },
+        data: { results: { ...resObj, _metrics: nextMetrics } as unknown as object },
+      });
+      syncedCount++;
+    }
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_ANALYTICS_SYNCED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { syncedCount, errorCount, provider: config.social.provider },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, syncedCount, errorCount });
+});
+
+metaRouter.get("/analytics/export", async (req, res) => {
+  const b = biz(req);
+  const windowDays = parseAnalyticsDays(req.query.days);
+  const since = new Date(Date.now() - windowDays * 2 * 86_400_000);
+
+  const posts = await prisma.socialPost.findMany({
+    where: {
+      businessId: b.id,
+      status: "PUBLISHED",
+      OR: [{ publishedAt: { gte: since } }, { createdAt: { gte: since } }],
+    },
+    orderBy: { publishedAt: "desc" },
+    take: 200,
+    select: {
+      id: true,
+      headline: true,
+      channels: true,
+      status: true,
+      publishedAt: true,
+      createdAt: true,
+      results: true,
+    },
+  });
+
+  const report = buildSocialPerformanceAnalytics({ posts, windowDays });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="depioro-social-analytics-${windowDays}d.csv"`,
+  );
+  return res.send(formatSocialAnalyticsCsv(report));
 });

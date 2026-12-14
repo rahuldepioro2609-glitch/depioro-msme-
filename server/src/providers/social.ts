@@ -8,11 +8,16 @@ import {
   type MetaErrorCode,
 } from "../lib/metaLifecycle.js";
 import {
+  generateMockChannelMetrics,
+  type ChannelPostMetrics,
+} from "../lib/socialAnalytics.js";
+import {
   buildIgCarouselPayloads,
   buildIgReelPayload,
   resolvePublicMediaUrl,
   type FirstCommentResult,
   type SocialFormatConfig,
+  type SocialMediaFormat,
 } from "../lib/socialFormats.js";
 
 /**
@@ -581,4 +586,75 @@ export async function replyToMetaComment(
     const classified = classifyMetaError(e, graphCode);
     return { ok: false, provider: "meta", error: classified.message };
   }
+}
+
+/** Fetches per-post reach, impressions, likes, comments, shares, and saves from Meta Graph API (or mock). */
+export async function fetchMetaPostInsights(
+  b: Pick<Business, "metaAccessToken">,
+  channel: SocialChannel,
+  postRef: string,
+  format: SocialMediaFormat = "SINGLE_IMAGE",
+): Promise<ChannelPostMetrics> {
+  const { token } = decryptMetaToken(b.metaAccessToken);
+  const nowIso = new Date().toISOString();
+
+  if (!socialLive(b) || !token) {
+    return generateMockChannelMetrics(`${postRef}:${channel}`, channel, format, nowIso);
+  }
+
+  if (channel === "INSTAGRAM") {
+    const params = new URLSearchParams({
+      metric: "reach,impressions,likes,comments,shares,saved",
+      access_token: token,
+    });
+    const res = await graphFetch<{
+      data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
+    }>(`${graph(`${postRef}/insights`)}?${params.toString()}`);
+
+    const map = new Map<string, number>();
+    for (const item of res.data ?? []) {
+      if (item.name) map.set(item.name, Number(item.values?.[0]?.value ?? 0));
+    }
+    const reach = Math.max(0, Math.round(map.get("reach") ?? 0));
+    const impressions = Math.max(reach, Math.round(map.get("impressions") ?? reach));
+    return {
+      reach,
+      impressions,
+      likes: Math.max(0, Math.round(map.get("likes") ?? 0)),
+      comments: Math.max(0, Math.round(map.get("comments") ?? 0)),
+      shares: Math.max(0, Math.round(map.get("shares") ?? 0)),
+      saves: Math.max(0, Math.round(map.get("saved") ?? 0)),
+      syncedAt: nowIso,
+      provider: "meta",
+    };
+  }
+
+  const params = new URLSearchParams({
+    fields:
+      "shares,likes.summary(true),comments.summary(true),insights.metric(post_impressions_unique,post_impressions)",
+    access_token: token,
+  });
+  const res = await graphFetch<{
+    shares?: { count?: number };
+    likes?: { summary?: { total_count?: number } };
+    comments?: { summary?: { total_count?: number } };
+    insights?: { data?: Array<{ name?: string; values?: Array<{ value?: number }> }> };
+  }>(`${graph(postRef)}?${params.toString()}`);
+
+  const insightMap = new Map<string, number>();
+  for (const item of res.insights?.data ?? []) {
+    if (item.name) insightMap.set(item.name, Number(item.values?.[0]?.value ?? 0));
+  }
+  const reach = Math.max(0, Math.round(insightMap.get("post_impressions_unique") ?? 0));
+  const impressions = Math.max(reach, Math.round(insightMap.get("post_impressions") ?? reach));
+  return {
+    reach,
+    impressions,
+    likes: Math.max(0, Math.round(res.likes?.summary?.total_count ?? 0)),
+    comments: Math.max(0, Math.round(res.comments?.summary?.total_count ?? 0)),
+    shares: Math.max(0, Math.round(res.shares?.count ?? 0)),
+    saves: 0,
+    syncedAt: nowIso,
+    provider: "meta",
+  };
 }
