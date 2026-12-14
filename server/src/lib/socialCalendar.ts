@@ -99,6 +99,12 @@ export function toIstDateAndTime(d: Date): { dateIst: string; timeIst: string; h
   };
 }
 
+export function istDateTimeToUtc(dateIst: string, hourIst: number, minuteIst = 0): Date {
+  const hr = String(Math.max(0, Math.min(23, Math.round(hourIst)))).padStart(2, "0");
+  const mn = String(Math.max(0, Math.min(59, Math.round(minuteIst)))).padStart(2, "0");
+  return new Date(`${dateIst}T${hr}:${mn}:00+05:30`);
+}
+
 export function normalizeMonthKey(raw?: string | null, now = new Date()): string {
   if (raw && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw.trim())) return raw.trim();
   const { dateIst } = toIstDateAndTime(now);

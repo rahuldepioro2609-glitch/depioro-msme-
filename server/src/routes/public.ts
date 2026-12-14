@@ -15,6 +15,11 @@ import {
   renderReviewWidgetHtml,
   renderTrustBadgeSvg,
 } from "../lib/reviewWidget.js";
+import {
+  buildLinkInBioPayload,
+  normalizeEvergreenPolicy,
+  SOCIAL_EVERGREEN_RULE_TYPE,
+} from "../lib/socialEvergreen.js";
 import { onOrderPlaced } from "../services/automation.js";
 
 /** Unauthenticated endpoints used by customers: online store, shared bills and pay pages. */
@@ -500,4 +505,61 @@ publicRouter.get("/review-widget/:slug/badge.svg", async (req, res) => {
   res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
   res.setHeader("Cache-Control", "public, max-age=300");
   res.send(renderTrustBadgeSvg(payload));
+});
+
+// ---------------------------------------------------------------- public link-in-bio storefront feed (Phase 87)
+
+publicRouter.get("/bio/:slug", async (req, res) => {
+  const b = await prisma.business.findUnique({
+    where: { storeSlug: param(req, "slug") },
+    select: {
+      id: true,
+      storeSlug: true,
+      name: true,
+      category: true,
+      city: true,
+      phone: true,
+      brandColor: true,
+      logoUrl: true,
+      googleMapsUrl: true,
+      googleReviewUrl: true,
+      storeEnabled: true,
+      archivedAt: true,
+    },
+  });
+  if (!b || !b.storeEnabled || b.archivedAt) throw notFound("Bio storefront");
+
+  const [rule, products, recentPosts] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: SOCIAL_EVERGREEN_RULE_TYPE } },
+      select: { enabled: true, config: true },
+    }),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true, showInStore: true },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      select: { id: true, name: true, price: true, imageUrl: true },
+    }),
+    prisma.socialPost.findMany({
+      where: { businessId: b.id, status: "PUBLISHED" },
+      orderBy: { publishedAt: "desc" },
+      take: 6,
+      select: { id: true, headline: true, imagePath: true, publishedAt: true },
+    }),
+  ]);
+
+  const policy = normalizeEvergreenPolicy(
+    rule ? { ...(rule.config as Record<string, unknown>), enabled: rule.enabled } : null,
+  );
+
+  const payload = buildLinkInBioPayload({
+    business: b,
+    policy,
+    webUrl: config.webUrl,
+    products,
+    recentPosts,
+  });
+
+  res.setHeader("Cache-Control", "public, max-age=180");
+  res.json(payload);
 });

@@ -1658,6 +1658,37 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/meta-social/evergreen": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get evergreen content recycling policy, eligible non-seasonal post candidates with scores, and synced Link-in-Bio storefront preview",
+          responses: { "200": { description: "Evergreen policy, KPIs, candidates, and Link-in-Bio payload" } },
+        },
+      },
+      "/meta-social/evergreen/policy": {
+        put: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update evergreen content recycling rules (cooldown days, max recycles, IST slot hour) and Instagram/Facebook Link-in-Bio headline & custom links (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated evergreen policy" } },
+        },
+      },
+      "/meta-social/evergreen/recycle": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Clone and schedule up to 10 eligible evergreen posts into upcoming IST slots with rotated caption hooks and recycle counters (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Recycled post schedule summary" } },
+        },
+      },
+      "/public/bio/{slug}": {
+        get: {
+          tags: ["Public"],
+          summary: "Public mobile-first Instagram & Facebook Link-in-Bio storefront JSON feed (store catalog link, WhatsApp order link, Maps, Reviews, featured products, and recent posts)",
+          responses: { "200": { description: "Link-in-Bio storefront payload" }, "404": { description: "Bio storefront not found" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

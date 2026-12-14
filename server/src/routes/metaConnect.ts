@@ -19,6 +19,7 @@ import {
   formatCalendarCsv,
   formatCalendarIcs,
   getMonthUtcBounds,
+  istDateTimeToUtc,
   normalizeMonthKey,
   planBulkScheduleSlots,
   toIstDateAndTime,
@@ -28,6 +29,14 @@ import {
   formatSocialAnalyticsCsv,
   type StoredPostMetricsMap,
 } from "../lib/socialAnalytics.js";
+import {
+  buildLinkInBioPayload,
+  buildRecycledCaption,
+  extractRecycleCount,
+  normalizeEvergreenPolicy,
+  selectEvergreenCandidates,
+  SOCIAL_EVERGREEN_RULE_TYPE,
+} from "../lib/socialEvergreen.js";
 import {
   extractFormatConfig,
   SOCIAL_FORMAT_SPECS,
@@ -1203,4 +1212,228 @@ metaRouter.get("/analytics/export", async (req, res) => {
     `attachment; filename="depioro-social-analytics-${windowDays}d.csv"`,
   );
   return res.send(formatSocialAnalyticsCsv(report));
+});
+
+// ---------------------------------------------------------------- evergreen recycling & link-in-bio sync (Phase 87)
+
+async function loadEvergreenPolicy(businessId: string) {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: SOCIAL_EVERGREEN_RULE_TYPE } },
+    select: { enabled: true, config: true },
+  });
+  return normalizeEvergreenPolicy(
+    rule ? { ...(rule.config as Record<string, unknown>), enabled: rule.enabled } : null,
+  );
+}
+
+metaRouter.get("/evergreen", async (req, res) => {
+  const b = biz(req);
+  const [policy, posts, products] = await Promise.all([
+    loadEvergreenPolicy(b.id),
+    prisma.socialPost.findMany({
+      where: { businessId: b.id, status: "PUBLISHED" },
+      orderBy: { publishedAt: "desc" },
+      take: 150,
+      select: {
+        id: true,
+        kind: true,
+        headline: true,
+        caption: true,
+        hashtags: true,
+        imagePath: true,
+        channels: true,
+        status: true,
+        publishedAt: true,
+        createdAt: true,
+        results: true,
+      },
+    }),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true, showInStore: true },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      select: { id: true, name: true, price: true, imageUrl: true },
+    }),
+  ]);
+
+  const selection = selectEvergreenCandidates({ posts, policy });
+  const linkInBio = buildLinkInBioPayload({
+    business: {
+      storeSlug: b.storeSlug,
+      name: b.name,
+      category: b.category,
+      city: b.city,
+      phone: b.phone,
+      brandColor: b.brandColor,
+      logoUrl: b.logoUrl,
+      googleMapsUrl: b.googleMapsUrl,
+      googleReviewUrl: b.googleReviewUrl,
+    },
+    policy,
+    webUrl: config.webUrl,
+    products,
+    recentPosts: posts.slice(0, 6).map((p) => ({
+      id: p.id,
+      headline: p.headline,
+      imagePath: p.imagePath,
+      publishedAt: p.publishedAt,
+    })),
+  });
+
+  res.json({
+    policy,
+    kpis: selection.kpis,
+    candidates: selection.candidates,
+    linkInBio,
+    bioFeedUrl: `${config.webUrl.replace(/\/+$/, "")}/api/public/bio/${b.storeSlug}`,
+  });
+});
+
+metaRouter.put("/evergreen/policy", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const policy = normalizeEvergreenPolicy(req.body ?? {});
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: SOCIAL_EVERGREEN_RULE_TYPE } },
+    create: {
+      businessId: b.id,
+      type: SOCIAL_EVERGREEN_RULE_TYPE,
+      enabled: policy.enabled,
+      config: policy as unknown as object,
+    },
+    update: {
+      enabled: policy.enabled,
+      config: policy as unknown as object,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_EVERGREEN_POLICY_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        enabled: policy.enabled,
+        cooldownDays: policy.cooldownDays,
+        maxRecyclesPerPost: policy.maxRecyclesPerPost,
+        preferredHourIst: policy.preferredHourIst,
+        bioLinksCount: policy.bioLinks.length,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, policy });
+});
+
+metaRouter.post("/evergreen/recycle", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      postIds: z.array(z.string().min(1)).min(1).max(10),
+      channels: z.array(z.enum(["FACEBOOK", "INSTAGRAM"])).min(1).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const policy = await loadEvergreenPolicy(b.id);
+  const originals = await prisma.socialPost.findMany({
+    where: { businessId: b.id, id: { in: body.postIds }, status: "PUBLISHED" },
+  });
+  if (!originals.length) {
+    throw new HttpError(400, "No eligible published posts found to recycle.");
+  }
+
+  const now = new Date();
+  const created: Array<{ id: string; sourcePostId: string; headline: string; scheduledAt: string }> = [];
+  let skippedCount = 0;
+
+  for (let i = 0; i < originals.length; i++) {
+    const orig = originals[i];
+    const prevCount = extractRecycleCount(orig.results);
+    if (prevCount >= policy.maxRecyclesPerPost) {
+      skippedCount++;
+      continue;
+    }
+
+    const nextCount = prevCount + 1;
+    const targetChannels =
+      body.channels ??
+      (orig.channels.filter((c) => c === "FACEBOOK" || c === "INSTAGRAM") as ("FACEBOOK" | "INSTAGRAM")[]);
+    const resolvedChannels = targetChannels.length ? targetChannels : policy.channels;
+
+    const slotDay = new Date(now.getTime() + (created.length + 1) * 86_400_000);
+    const yyyy = slotDay.getUTCFullYear();
+    const mm = String(slotDay.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(slotDay.getUTCDate()).padStart(2, "0");
+    const scheduledAt = istDateTimeToUtc(`${yyyy}-${mm}-${dd}`, policy.preferredHourIst);
+    const { dateIst } = toIstDateAndTime(scheduledAt);
+
+    const cloned = await prisma.socialPost.create({
+      data: {
+        businessId: b.id,
+        kind: orig.kind,
+        language: orig.language,
+        headline: orig.headline,
+        subtext: orig.subtext,
+        badge: orig.badge,
+        theme: orig.theme,
+        caption: buildRecycledCaption(orig.caption, nextCount - 1),
+        hashtags: orig.hashtags,
+        imagePath: orig.imagePath,
+        channels: resolvedChannels,
+        status: "SCHEDULED",
+        scheduledAt,
+        forDate: dateIst,
+        results: {
+          _evergreen: {
+            recycledFromPostId: orig.id,
+            recycleCount: 0,
+          },
+        } as unknown as object,
+      },
+    });
+
+    const origResults =
+      orig.results && typeof orig.results === "object" ? (orig.results as Record<string, unknown>) : {};
+    await prisma.socialPost.update({
+      where: { id: orig.id },
+      data: {
+        results: {
+          ...origResults,
+          _evergreen: {
+            recycleCount: nextCount,
+            lastRecycledAt: now.toISOString(),
+          },
+        } as unknown as object,
+      },
+    });
+
+    created.push({
+      id: cloned.id,
+      sourcePostId: orig.id,
+      headline: cloned.headline,
+      scheduledAt: scheduledAt.toISOString(),
+    });
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_EVERGREEN_RECYCLED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { recycledCount: created.length, skippedCount },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({
+    ok: true,
+    recycledCount: created.length,
+    skippedCount,
+    posts: created,
+  });
 });
