@@ -83,6 +83,9 @@ export const config = {
     // mock = posts are only logged; meta = real Facebook Page + Instagram publishing
     provider: env("SOCIAL_PROVIDER", "mock"),
     graphVersion: env("META_GRAPH_VERSION", "v21.0"),
+    metaAppId: env("META_APP_ID", ""),
+    metaAppSecret: env("META_APP_SECRET", ""),
+    metaRedirectUri: env("META_OAUTH_REDIRECT", ""), // default: {PUBLIC_API_URL}/api/meta-social/oauth/callback
   },
   razorpay: {
     keyId: env("RAZORPAY_KEY_ID", ""),

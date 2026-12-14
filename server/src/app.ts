@@ -33,6 +33,7 @@ import { billingRouter, billingWebhookRouter } from "./routes/billing.js";
 import { businessRouter } from "./routes/business.js";
 import { customersRouter } from "./routes/customers.js";
 import { googlePublicRouter, googleRouter } from "./routes/googleConnect.js";
+import { metaPublicRouter, metaRouter } from "./routes/metaConnect.js";
 import { growthRouter } from "./routes/growth.js";
 import { invoicesRouter } from "./routes/invoices.js";
 import { automationsRouter, campaignsRouter, messagesRouter, storeRouter } from "./routes/marketing.js";
@@ -186,6 +187,7 @@ export function createApp() {
   app.use("/api/auth", authLimiter, authRouter);
   app.use("/api/public", publicLimiter, publicRouter);
   app.use("/api/google", googlePublicRouter);
+  app.use("/api/meta-social", metaPublicRouter);
   app.use("/api/billing", billingWebhookRouter);
   app.use("/api/webhooks/whatsapp", whatsappWebhookRouter);
 
@@ -209,6 +211,7 @@ export function createApp() {
   app.use("/api/ai", ...authed, growthRouter);
   app.use("/api/ai", ...authed, agentRouter);
   app.use("/api/google", ...authed, googleRouter);
+  app.use("/api/meta-social", ...authed, metaRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

@@ -1,8 +1,8 @@
-import { FacebookIcon, InstagramIcon } from "../../components/BrandIcons";
+import { MetaConnectCard } from "../../components/MetaConnectCard";
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Badge, Button, Card, Field, Input, Select, Toggle, errorText, useToast } from "../../components/ui";
+import { Badge, Button, Card, Field, Select, Toggle, errorText, useToast } from "../../components/ui";
 import { api, put } from "../../lib/api";
 import { useAuth, useBusiness } from "../../lib/auth";
 import type { AiStatus, Business } from "../../lib/types";
@@ -14,14 +14,12 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [language, setLanguage] = useState(business.aiLanguage ?? "hinglish");
-  const [meta, setMeta] = useState({ metaPageId: business.metaPageId ?? "", metaIgUserId: business.metaIgUserId ?? "", metaAccessToken: "" });
 
   const save = useMutation({
     mutationFn: (body: object) => put<Business>("/ai/social", body),
     onSuccess: (b) => {
       setBusiness(b);
       qc.invalidateQueries({ queryKey: ["ai-status"] });
-      setMeta((m) => ({ ...m, metaAccessToken: "" }));
       toast(tr("Saved"));
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -49,7 +47,7 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
             <option value="english">English</option>
           </Select>
         </Field>
-        <Button onClick={() => save.mutate({ aiLanguage: language })} loading={save.isPending && !meta.metaAccessToken}>
+        <Button onClick={() => save.mutate({ aiLanguage: language })} loading={save.isPending}>
           {tr("Save language")}
         </Button>
         <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm">
@@ -58,43 +56,7 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
         </div>
       </Card>
 
-      <Card className="space-y-4 p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold">Facebook & Instagram</h2>
-          {business.metaConnected ? <Badge color="green">{tr("Connected")}</Badge> : <Badge>{tr("Not connected")}</Badge>}
-        </div>
-        <p className="text-xs text-slate-500">
-          Needs a Facebook Page linked to an Instagram Business account. In Meta Business Suite / Graph API Explorer, create a Page access token with
-          pages_manage_posts, instagram_basic and instagram_content_publish permissions. {status.social.provider === "mock" && "The server is in test mode (SOCIAL_PROVIDER=mock), so posts are only logged."}
-        </p>
-        <Field label="Facebook Page ID">
-          <div className="relative">
-            <FacebookIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-            <Input value={meta.metaPageId} onChange={(e) => setMeta({ ...meta, metaPageId: e.target.value.replace(/\D/g, "") })} className="pl-9" placeholder="1234567890" />
-          </div>
-        </Field>
-        <Field label="Instagram business account ID">
-          <div className="relative">
-            <InstagramIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-            <Input value={meta.metaIgUserId} onChange={(e) => setMeta({ ...meta, metaIgUserId: e.target.value.replace(/\D/g, "") })} className="pl-9" placeholder="17841400000000000" />
-          </div>
-        </Field>
-        <Field label="Page access token" hint={business.metaConnected ? tr("A token is saved. Paste a new one only to replace it.") : tr("Stored on your server, never shown again.")}>
-          <Input type="password" autoComplete="off" value={meta.metaAccessToken} onChange={(e) => setMeta({ ...meta, metaAccessToken: e.target.value.trim() })} placeholder="EAAG…" />
-        </Field>
-        <Button
-          onClick={() =>
-            save.mutate({
-              metaPageId: meta.metaPageId,
-              metaIgUserId: meta.metaIgUserId,
-              ...(meta.metaAccessToken ? { metaAccessToken: meta.metaAccessToken } : {}),
-            })
-          }
-          loading={save.isPending}
-        >
-          {tr("Save connection")}
-        </Button>
-      </Card>
+      <MetaConnectCard />
     </div>
   );
 }

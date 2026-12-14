@@ -1,6 +1,6 @@
 # DEPIORO AI — Security Architecture & Audit Register
 
-> Last audited: 2026-12-13 (Stage 04 Complete — P040)
+> Last audited: 2026-12-15 (Stage 09 — P081 SEC-01 Resolved)
 
 ## 1. Verified Security Controls (Implemented & Tested)
 
@@ -34,12 +34,13 @@
 | Outbound Webhooks (HTTPS SSRF Guard, AES-256-GCM Secret, HMAC Replay Window) | `server/src/lib/workspaceWebhooks.ts` | Stage 04 (P038) — Verified |
 | Plan Entitlements, Feature Overrides & Live HTTP 402 Quota Enforcement | `packages/shared/src/entitlements.ts`, `server/src/lib/entitlements.ts` | Stage 04 (P039) — Verified |
 | Multi-Tenancy Isolation Suite & Runtime Posture Telemetry (`/api/ready`) | `server/src/lib/tenancyPosture.ts`, `tenancyPosture.test.ts` | Stage 04 (P040) — Verified |
+| Meta access token encryption at rest (AES-256-GCM) & single-use OAuth state nonces | `server/src/lib/metaLifecycle.ts`, `server/src/routes/metaConnect.ts`, `server/src/providers/social.ts` | Stage 09 (P081) — Verified |
 
 ## 2. Security Findings Register
 
 | ID | Severity | Finding | Status / Target Phase |
 | :--- | :--- | :--- | :--- |
-| **SEC-01** | **Critical** | `Business.metaAccessToken` is stored in plaintext in PostgreSQL (unlike `gbpRefreshToken` and `twoFactorSecret`). Encrypt with AES-256-GCM before storing and decrypt only in server-side Meta publish/WA services. | Open — Target Stage 09 (Phase 81) |
+| **SEC-01** | **Critical** | `Business.metaAccessToken` is stored in plaintext in PostgreSQL (unlike `gbpRefreshToken` and `twoFactorSecret`). Encrypt with AES-256-GCM before storing and decrypt only in server-side Meta publish/WA services. | **Resolved** in Phase 81 (`metaLifecycle.ts`, `metaConnect.ts`, `social.ts`, `ai.ts`) |
 | **SEC-02** | **High** | Stateless 30-day JWTs cannot be revoked on logout, password reset, or account suspension. | **Resolved** in Phase 21 (`RefreshSession` + 15m JWT) |
 | **SEC-03** | **High** | Web client stored auth tokens in `localStorage`, increasing XSS token-theft impact. | **Resolved** in Phase 22 (`HttpOnly` cookie + CSRF) |
 | **SEC-04** | **High** | In-memory rate limiter reset on restart and lacked cross-replica enforcement. | **Resolved** in Phase 6 (`UpstashRestCacheStore`) |

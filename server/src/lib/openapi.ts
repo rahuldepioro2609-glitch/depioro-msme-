@@ -1450,6 +1450,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "White-label report file download" } },
         },
       },
+      "/meta-social/status": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Meta Graph connection state, AES-256-GCM token encryption status, OAuth readiness, and linked Facebook Page / Instagram Business Account IDs",
+          responses: { "200": { description: "Meta social connection status" } },
+        },
+      },
+      "/meta-social/oauth/start": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Start hardened Meta Graph OAuth 2.0 flow with single-use signed state nonce (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Meta OAuth consent URL" }, "400": { description: "Meta OAuth not configured" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/meta-social/health/check": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Verify Meta token health, scopes, and expiry against Meta Graph API, auto-migrating any legacy plaintext token to AES-256-GCM at rest (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Meta token health diagnostics" } },
+        },
+      },
+      "/meta-social/pages": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Discover Facebook Pages and linked Instagram Business Accounts accessible by the connected Meta token with optional ?q= filter (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Discovered Pages and Instagram accounts" } },
+        },
+      },
+      "/meta-social/select-page": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Link a Facebook Page and optional Instagram Business Account (encrypting its Page token at rest; requires workspace.marketing.manage)",
+          responses: { "200": { description: "Linked Meta Page and Instagram account" } },
+        },
+      },
+      "/meta-social/disconnect": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Clear stored Meta access token and Page/Instagram bindings with audit logging (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Disconnected Meta connection" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

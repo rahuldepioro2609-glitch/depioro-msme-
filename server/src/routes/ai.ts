@@ -89,6 +89,7 @@ import {
   REPORT_WINDOWS,
   type ReportWindowDays,
 } from "../lib/contentAnalytics.js";
+import { encryptMetaToken } from "../lib/metaLifecycle.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
@@ -1769,7 +1770,7 @@ aiRouter.post("/posts/:id/publish", async (req, res) => {
   res.json(await publishSocialPost(p.id));
 });
 
-aiRouter.put("/social", async (req, res) => {
+aiRouter.put("/social", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
   const b = biz(req);
   const body = z
     .object({
@@ -1779,7 +1780,32 @@ aiRouter.put("/social", async (req, res) => {
       aiLanguage: lang.optional(),
     })
     .parse(req.body);
-  const updated = await prisma.business.update({ where: { id: b.id }, data: body });
+
+  const data: Record<string, unknown> = { ...body };
+  let tokenEncrypted = false;
+  if (typeof body.metaAccessToken === "string" && body.metaAccessToken.trim()) {
+    data.metaAccessToken = encryptMetaToken(body.metaAccessToken);
+    tokenEncrypted = true;
+  }
+
+  const updated = await prisma.business.update({ where: { id: b.id }, data });
+  if (tokenEncrypted || body.metaPageId !== undefined || body.metaIgUserId !== undefined) {
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "META_CONNECTION_UPDATED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: {
+          tokenEncrypted,
+          hasPageId: Boolean(updated.metaPageId),
+          hasIgUserId: Boolean(updated.metaIgUserId),
+        },
+        ip: req.ip ?? null,
+      },
+    });
+  }
   res.json(publicBusiness(updated));
 });
 

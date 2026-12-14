@@ -123,6 +123,12 @@
 | **P079** | Content Performance & Studio Executive Report (Cross-Channel Output Analytics, Content Mix Health & White-Label Export) | Yes | Yes | Yes | Yes | Built zero-dependency `contentAnalytics.ts` + 4 unit tests (7/30/90d cross-channel aggregation across `SocialPost`, `GooglePost`, WhatsApp `Campaign`, Brand DNA, Approval SLA, and Studio `AuditLog` events; 5-pillar 0–100 Studio Health Score & Grade `A`–`D`; content pillar & language mix; weekly velocity buckets; prioritized recommendations; formula-safe RFC-4180 CSV, Markdown, and XSS-escaped white-label printable HTML renderer); added `GET /ai/studio-report` & `POST /ai/studio-report/export` (strict CSP on HTML + `STUDIO_REPORT_EXPORTED` `AuditLog`) + OpenAPI 3.1; built `StudioExecutiveReportCard.tsx` mounted in `Studio.tsx`; 242/242 tests + full server/web/mobile builds passing. |
 | **P080** | AI Content Studio Verification Suite, Posture Audit & Stage 08 Sign-Off | Yes | Yes | Yes | Yes | Built runtime `contentStudioPosture.ts` (10 Stage 08 controls + live AI provider posture scoring + capability counts) exposed on `GET /api/ready`, added 4-test cross-engine verification & OWASP/XSS hardening suite (`contentStudioPosture.test.ts`), added `verify:content` script (40/40 Stage 08 tests passing), verified 246/246 total tests + full server/web/mobile builds (`PHASE80_STAGE08_VERIFIED_OK`). **Stage 08 Complete.** |
 
+## Stage 09: Social Media Publishing (P081–P090)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P081** | Meta Token AES-256-GCM Encryption at Rest (**SEC-01**) & Hardened Meta Graph OAuth Lifecycle | Yes | Yes | Yes | Yes | Closed **SEC-01**: built zero-dependency `metaLifecycle.ts` + 4 unit tests (AES-256-GCM token encryption/decryption with zero-downtime legacy plaintext fallback, signed single-use `cacheStore` OAuth state nonces, Meta Graph error classifier for codes 190/200/4/613, canonical connection state, Page & IG search filter); upgraded `providers/social.ts` with JIT decryption, 10s timeouts, 60-day long-lived OAuth exchange, `verifyMetaTokenHealth`, and `listMetaPagesWithIg`; created `routes/metaConnect.ts` (`/api/meta-social/*`: `/status`, `/oauth/start`, `/oauth/callback`, `/health/check` with auto-migration, `/pages`, `/select-page`, `/disconnect`) and hardened `PUT /ai/social` with encryption + `workspace.marketing.manage` RBAC + `AuditLog`; updated `openapi.ts` & marked SEC-01 Resolved in `docs/SECURITY.md`; built `MetaConnectCard.tsx` mounted in `AiSettings.tsx`; **250/250 tests** + full server/web/mobile builds passing (`PHASE81_VERIFIED_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -134,7 +140,7 @@
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Complete (10/10) |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Complete (10/10) |
 | Stage 08 | P071–P080 | AI Content Studio | Complete (10/10) |
-| Stage 09 | P081–P090 | Social Media Publishing | Not Started |
+| Stage 09 | P081–P090 | Social Media Publishing | In Progress (1/10) |
 | Stage 10 | P091–P100 | WhatsApp & Communication Engine | Not Started |
 | Stage 11 | P101–P110 | CRM & Lead Management | Not Started |
 | Stage 12 | P111–P120 | Marketing Automation | Not Started |
