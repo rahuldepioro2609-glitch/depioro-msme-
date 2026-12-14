@@ -38,6 +38,15 @@ import {
   SOCIAL_EVERGREEN_RULE_TYPE,
 } from "../lib/socialEvergreen.js";
 import {
+  computeHashtagAttribution,
+  evaluateAbExperiment,
+  evaluateSocialCompetitorBenchmark,
+  formatHashtagAttributionCsv,
+  normalizeBenchmarkStore,
+  SOCIAL_BENCHMARK_RULE_TYPE,
+  type SocialBenchmarkStore,
+} from "../lib/socialExperiments.js";
+import {
   extractFormatConfig,
   SOCIAL_FORMAT_SPECS,
   summarizeMultiFormatPosts,
@@ -1436,4 +1445,179 @@ metaRouter.post("/evergreen/recycle", requireWorkspacePermission("workspace.mark
     skippedCount,
     posts: created,
   });
+});
+
+// ---------------------------------------------------------------- social competitor benchmarking, hashtag attribution & A/B experiments (Phase 88)
+
+async function loadBenchmarkStore(businessId: string): Promise<SocialBenchmarkStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: SOCIAL_BENCHMARK_RULE_TYPE } },
+    select: { config: true },
+  });
+  return normalizeBenchmarkStore(rule?.config);
+}
+
+async function saveBenchmarkStore(businessId: string, store: SocialBenchmarkStore): Promise<void> {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: SOCIAL_BENCHMARK_RULE_TYPE } },
+    create: {
+      businessId,
+      type: SOCIAL_BENCHMARK_RULE_TYPE,
+      enabled: true,
+      config: store as unknown as object,
+    },
+    update: {
+      config: store as unknown as object,
+    },
+  });
+}
+
+metaRouter.get("/benchmarks", async (req, res) => {
+  const b = biz(req);
+  const [store, posts] = await Promise.all([
+    loadBenchmarkStore(b.id),
+    prisma.socialPost.findMany({
+      where: { businessId: b.id, status: "PUBLISHED" },
+      orderBy: { publishedAt: "desc" },
+      take: 150,
+      select: {
+        id: true,
+        headline: true,
+        hashtags: true,
+        channels: true,
+        status: true,
+        publishedAt: true,
+        createdAt: true,
+        results: true,
+      },
+    }),
+  ]);
+
+  const hashtags = computeHashtagAttribution(posts);
+  const postMap = new Map(posts.map((p) => [p.id, p]));
+  const experiments = store.experiments.map((exp) => evaluateAbExperiment(exp, postMap));
+  const competitorBenchmark = evaluateSocialCompetitorBenchmark({
+    posts,
+    competitors: store.competitors,
+  });
+
+  res.json({
+    hashtags,
+    experiments,
+    competitorBenchmark,
+    publishedPosts: posts.slice(0, 40).map((p) => ({ id: p.id, headline: p.headline })),
+  });
+});
+
+metaRouter.put("/benchmarks/competitors", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const store = await loadBenchmarkStore(b.id);
+  const rawList = Array.isArray((req.body as { competitors?: unknown })?.competitors)
+    ? (req.body as { competitors: unknown[] }).competitors
+    : [];
+  const normalized = normalizeBenchmarkStore({ competitors: rawList, experiments: store.experiments });
+  await saveBenchmarkStore(b.id, normalized);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_COMPETITORS_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { count: normalized.competitors.length },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, competitors: normalized.competitors });
+});
+
+metaRouter.post("/benchmarks/experiments", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      name: z.string().trim().min(2).max(80),
+      dimension: z.enum(["HOOK", "FORMAT", "TIME_SLOT", "HASHTAGS", "CTA"]).default("HOOK"),
+      variantAPostId: z.string().min(1),
+      variantBPostId: z.string().min(1),
+    })
+    .parse(req.body ?? {});
+
+  if (body.variantAPostId === body.variantBPostId) {
+    throw new HttpError(400, "Select two different posts for Variant A and Variant B.");
+  }
+
+  const found = await prisma.socialPost.findMany({
+    where: { businessId: b.id, id: { in: [body.variantAPostId, body.variantBPostId] } },
+    select: { id: true },
+  });
+  if (found.length < 2) {
+    throw new HttpError(404, "Both selected posts must belong to this workspace.");
+  }
+
+  const store = await loadBenchmarkStore(b.id);
+  const nextExp = {
+    id: `ab-${Date.now().toString(36)}`,
+    name: body.name,
+    dimension: body.dimension,
+    variantAPostId: body.variantAPostId,
+    variantBPostId: body.variantBPostId,
+    createdAt: new Date().toISOString(),
+  };
+
+  const nextStore = normalizeBenchmarkStore({
+    competitors: store.competitors,
+    experiments: [nextExp, ...store.experiments],
+  });
+  await saveBenchmarkStore(b.id, nextStore);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_AB_EXPERIMENT_CREATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { name: nextExp.name, dimension: nextExp.dimension },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({ ok: true, experiment: nextExp });
+});
+
+metaRouter.delete("/benchmarks/experiments/:experimentId", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const expId = param(req, "experimentId");
+  const store = await loadBenchmarkStore(b.id);
+  const filtered = store.experiments.filter((e) => e.id !== expId);
+  if (filtered.length === store.experiments.length) throw notFound("Experiment");
+
+  await saveBenchmarkStore(b.id, { ...store, experiments: filtered });
+  res.json({ ok: true });
+});
+
+metaRouter.get("/benchmarks/export", async (req, res) => {
+  const b = biz(req);
+  const posts = await prisma.socialPost.findMany({
+    where: { businessId: b.id, status: "PUBLISHED" },
+    orderBy: { publishedAt: "desc" },
+    take: 150,
+    select: {
+      id: true,
+      headline: true,
+      hashtags: true,
+      channels: true,
+      status: true,
+      publishedAt: true,
+      createdAt: true,
+      results: true,
+    },
+  });
+
+  const report = computeHashtagAttribution(posts);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-hashtag-attribution.csv"');
+  return res.send(formatHashtagAttributionCsv(report));
 });

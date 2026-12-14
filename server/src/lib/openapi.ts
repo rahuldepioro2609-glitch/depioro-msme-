@@ -1682,6 +1682,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Recycled post schedule summary" } },
         },
       },
+      "/meta-social/benchmarks": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get hashtag reach/engagement ROI attribution, statistically scored Variant A vs B post experiments, and local social competitor cadence/engagement benchmarks",
+          responses: { "200": { description: "Hashtag attribution, A/B experiments, and competitor benchmarks" } },
+        },
+      },
+      "/meta-social/benchmarks/competitors": {
+        put: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save up to 10 tracked local Instagram/Facebook competitors for cadence and engagement benchmarking (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated competitor list" } },
+        },
+      },
+      "/meta-social/benchmarks/experiments": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a controlled Variant A vs Variant B social post experiment (HOOK, FORMAT, TIME_SLOT, HASHTAGS, CTA; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Created A/B experiment" } },
+        },
+      },
+      "/meta-social/benchmarks/experiments/{experimentId}": {
+        delete: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a saved social A/B experiment (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Experiment deleted" } },
+        },
+      },
+      "/meta-social/benchmarks/export": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export per-hashtag reach and engagement ROI attribution as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/public/bio/{slug}": {
         get: {
           tags: ["Public"],
