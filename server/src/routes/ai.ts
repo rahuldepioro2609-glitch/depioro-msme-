@@ -17,13 +17,19 @@ import {
 import { upcomingFestivals } from "../lib/festivals.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import {
+  CHANNEL_SPECS,
+  COPY_CHANNELS,
+  COPY_GOALS,
+  formatCopyPackMarkdown,
+} from "../lib/multiChannelCopy.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
 import { placesEnabled, searchPlaces } from "../providers/places.js";
 import { replyRate, syncGoogle } from "../services/reviews.js";
 import { socialLive } from "../providers/social.js";
-import { aiStatus, chatReply, generatePosts, googleAdvice, reviewReplies, rewritePost, type Lang } from "../services/ai.js";
+import { aiStatus, chatReply, generateMultiChannelCopy, generatePosts, googleAdvice, reviewReplies, rewritePost, type Lang } from "../services/ai.js";
 import { scoreProfile, type ProfileFacts } from "../services/googleScore.js";
 import { businessSnapshot } from "../services/insights.js";
 import { withAiCredits } from "../services/credits.js";
@@ -165,6 +171,159 @@ aiRouter.post("/brand-dna/audit-copy", async (req, res) => {
   const { dna, completeness } = await loadWorkspaceBrandDna(b);
   const audit = auditCaptionAgainstBrandDna(body.caption, body.hashtags, dna);
   res.json({ audit, completeness });
+});
+
+// ---------------------------------------------------------------- multi-channel copywriting studio (Phase 72)
+
+aiRouter.get("/copy-studio/meta", async (req, res) => {
+  const b = biz(req);
+  const brandState = await loadWorkspaceBrandDna(b);
+  res.json({
+    channels: COPY_CHANNELS.map((id) => CHANNEL_SPECS[id]),
+    goals: COPY_GOALS,
+    languages: CONTENT_LANGUAGES,
+    brandDna: {
+      configured: brandState.configured,
+      voiceTone: brandState.dna.voiceTone,
+      preferredLanguage: brandState.dna.preferredLanguage,
+      completeness: brandState.completeness,
+    },
+  });
+});
+
+aiRouter.post("/copy-studio/generate", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      channels: z.array(z.enum(COPY_CHANNELS)).min(1).max(5).default(["GBP_UPDATE", "INSTAGRAM_FACEBOOK", "WHATSAPP_BROADCAST"]),
+      goal: z.enum(COPY_GOALS).default("OFFER"),
+      topic: z.string().trim().min(4).max(600),
+      occasion: optional(z.string().max(80)),
+      productIds: z.array(z.string()).max(5).default([]),
+      language: lang.optional(),
+      useBrandDna: z.boolean().default(true),
+    })
+    .parse(req.body ?? {});
+
+  const [products, brandState] = await Promise.all([
+    body.productIds.length
+      ? prisma.product.findMany({
+          where: { businessId: b.id, id: { in: body.productIds } },
+          select: { name: true, price: true, mrp: true, gstRate: true },
+        })
+      : Promise.resolve([]),
+    loadWorkspaceBrandDna(b),
+  ]);
+
+  const resolvedLang = langOf(b, body.language ?? brandState.dna.preferredLanguage);
+  const variants = await withAiCredits(b.id, "AI_POST", () =>
+    generateMultiChannelCopy(
+      b,
+      {
+        channels: [...new Set(body.channels)],
+        goal: body.goal,
+        topic: body.topic,
+        occasion: body.occasion,
+        language: resolvedLang,
+        products: products.map((p) => ({
+          name: p.name,
+          price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+          mrp: p.mrp,
+        })),
+      },
+      brandState.dna,
+      body.useBrandDna ? brandState.promptContext : null,
+    ),
+  );
+
+  res.json({
+    packId: publicId(8),
+    variants,
+    mode: aiStatus().mode,
+    brandDnaApplied: body.useBrandDna,
+    markdown: formatCopyPackMarkdown(b.name, body.topic, variants),
+  });
+});
+
+aiRouter.post("/copy-studio/save-draft", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      channel: z.enum(COPY_CHANNELS),
+      headline: z.string().trim().max(90).default(""),
+      body: z.string().trim().min(5).max(3000),
+      cta: z.string().trim().max(80).default(""),
+      hashtags: z.array(z.string().max(60)).max(20).default([]),
+      occasion: optional(z.string().max(80)),
+      language: lang.default("hinglish"),
+    })
+    .parse(req.body ?? {});
+
+  let targetType = "SocialPost";
+  let targetId = "";
+  let destinationLabel = "Post Library";
+
+  if (body.channel === "GBP_UPDATE") {
+    const created = await prisma.googlePost.create({
+      data: {
+        businessId: b.id,
+        summary: body.body.slice(0, 1500),
+        keyword: body.occasion || null,
+        topicType: "STANDARD",
+        source: "MANUAL",
+        scheduledAt: new Date(Date.now() + 30 * 60_000),
+      },
+    });
+    targetType = "GooglePost";
+    targetId = created.id;
+    destinationLabel = "Google Business Profile Queue";
+  } else if (body.channel === "WHATSAPP_BROADCAST") {
+    const created = await prisma.campaign.create({
+      data: {
+        businessId: b.id,
+        name: (body.headline || body.occasion || "AI WhatsApp Broadcast").slice(0, 80),
+        channel: "WHATSAPP",
+        message: body.body.slice(0, 1000),
+        audience: "ALL",
+        status: "DRAFT",
+      },
+    });
+    targetType = "Campaign";
+    targetId = created.id;
+    destinationLabel = "WhatsApp Campaigns (Draft)";
+  } else {
+    const created = await prisma.socialPost.create({
+      data: {
+        businessId: b.id,
+        kind: body.channel === "LOCAL_MICRO_BLOG" ? "TIP" : body.channel === "META_GOOGLE_AD" ? "OFFER" : "OTHER",
+        occasion: body.occasion || body.channel,
+        language: body.language,
+        caption: body.body.slice(0, 2200),
+        hashtags: body.hashtags,
+        headline: (body.headline || body.occasion || b.name).slice(0, 60),
+        subtext: body.cta.slice(0, 140),
+        theme: "festive",
+        aiGenerated: true,
+      },
+    });
+    targetType = "SocialPost";
+    targetId = created.id;
+    destinationLabel = "Post Library (Draft)";
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "COPY_STUDIO_DRAFT_SAVED",
+      targetType,
+      targetId,
+      meta: { channel: body.channel, destinationLabel },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({ ok: true, targetType, targetId, destinationLabel });
 });
 
 // ---------------------------------------------------------------- posts

@@ -4,6 +4,7 @@ import { CalendarClock, Copy, Download, MessageCircle, Save, Send, Sparkles, Tra
 import { useEffect, useRef, useState } from "react";
 import { AgentQueue } from "../../components/AgentPosts";
 import { BrandDnaCard } from "../../components/BrandDnaCard";
+import { MultiChannelCopyStudioCard } from "../../components/MultiChannelCopyStudioCard";
 import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post, put } from "../../lib/api";
 import { useBusiness } from "../../lib/auth";
@@ -76,6 +77,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
     <div className="space-y-6">
       <AgentQueue />
       <BrandDnaCard />
+      <MultiChannelCopyStudioCard />
       <Card className="p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>

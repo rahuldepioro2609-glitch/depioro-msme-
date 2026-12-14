@@ -1222,6 +1222,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Brand copy audit score, violations, and suggestions" } },
         },
       },
+      "/ai/copy-studio/meta": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get supported multi-channel copywriting specs (GBP, IG/FB, WhatsApp, Local Ad, Micro-Blog), goals, languages, and active Brand DNA status",
+          responses: { "200": { description: "Copy studio metadata" } },
+        },
+      },
+      "/ai/copy-studio/generate": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate a Brand-DNA-aligned multi-channel copy pack across 1-5 channels with per-channel compliance scoring and Markdown export",
+          responses: { "200": { description: "Evaluated multi-channel copy pack" }, "402": { description: "Insufficient AI credits" } },
+        },
+      },
+      "/ai/copy-studio/save-draft": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save a generated copy variant directly into the native channel queue (GooglePost, WhatsApp Campaign, or SocialPost Library; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Draft saved to native destination" }, "403": { description: "Insufficient role" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

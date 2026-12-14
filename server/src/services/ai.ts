@@ -3,8 +3,18 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { Business } from "@prisma/client";
 import * as z from "zod/v4";
 import { activeAiProvider, aiLive, config } from "../config.js";
+import type { ContentBrandDna } from "../lib/contentBrandDna.js";
 import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
+import {
+  buildFallbackMultiChannelPack,
+  buildMultiChannelPrompt,
+  COPY_CHANNELS,
+  normalizeAndEvaluateCopyPack,
+  type CopyDraftVariant,
+  type EvaluatedCopyVariant,
+  type MultiChannelCopyRequest,
+} from "../lib/multiChannelCopy.js";
 import { links } from "./templates.js";
 
 /**
@@ -607,4 +617,64 @@ export async function googlePostText(b: Business, keyword: string | null, occasi
     effort: "low",
   });
   return out.summary.slice(0, 1450);
+}
+
+// =====================================================================
+// 6. Multi-channel AI copywriting pack (Phase 72)
+// =====================================================================
+
+const MultiChannelCopyPack = z.object({
+  variants: z.array(
+    z.object({
+      channel: z.enum(COPY_CHANNELS),
+      headline: z.string().describe("Headline or title tailored to the channel"),
+      body: z.string().describe("Main copy body adhering to channel length and style rules"),
+      cta: z.string().describe("Clear call-to-action line or button label"),
+      hashtags: z.array(z.string()).describe("Hashtags for INSTAGRAM_FACEBOOK only; empty array for all other channels"),
+      metaDescription: z.string().optional().describe("Short SEO/ad description when applicable"),
+    }),
+  ),
+});
+
+export async function generateMultiChannelCopy(
+  b: Business,
+  req: MultiChannelCopyRequest,
+  dna: ContentBrandDna,
+  brandDnaContext?: string | null,
+): Promise<EvaluatedCopyVariant[]> {
+  const businessCopyCtx = {
+    name: b.name,
+    city: b.city,
+    category: b.category,
+    phone: b.phone,
+    storeUrl: links.store(b),
+  };
+
+  if (!aiLive()) {
+    const fallback = buildFallbackMultiChannelPack(businessCopyCtx, req, dna);
+    return normalizeAndEvaluateCopyPack(fallback, dna);
+  }
+
+  const out = await structured(b.id, MultiChannelCopyPack, {
+    system:
+      "You are Depioro AI, a senior multi-channel copywriter for Indian local businesses. " +
+      "Write authentic, high-converting, channel-native copy following every character limit, hashtag rule, and Brand DNA guardrail. " +
+      "Never invent unapproved discounts, fake guarantees, or prices not provided in the brief.",
+    prompt: buildMultiChannelPrompt(businessCopyCtx, req, brandDnaContext),
+    effort: "medium",
+  });
+
+  const byChannel = new Map<string, CopyDraftVariant>();
+  for (const v of out.variants) {
+    if (req.channels.includes(v.channel) && !byChannel.has(v.channel)) {
+      byChannel.set(v.channel, v);
+    }
+  }
+  const fallbackByChannel = new Map(
+    buildFallbackMultiChannelPack(businessCopyCtx, req, dna).map((v) => [v.channel, v]),
+  );
+  const ordered: CopyDraftVariant[] = req.channels.map(
+    (ch) => byChannel.get(ch) ?? fallbackByChannel.get(ch)!,
+  );
+  return normalizeAndEvaluateCopyPack(ordered, dna);
 }
