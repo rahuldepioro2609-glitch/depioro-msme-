@@ -1722,6 +1722,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/meta-social/executive-report": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Synthesize all Stage 09 Social Publishing engines into a 5-pillar Executive Health Score (0-100), KPIs, highlights, risks, and priority next actions",
+          responses: { "200": { description: "Social executive report payload" } },
+        },
+      },
+      "/meta-social/executive-report/export": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export a white-label Social Media Executive Report as print/PDF-ready HTML (with strict CSP) or structured Markdown",
+          responses: { "200": { description: "HTML or Markdown executive report download" } },
+        },
+      },
       "/public/bio/{slug}": {
         get: {
           tags: ["Public"],

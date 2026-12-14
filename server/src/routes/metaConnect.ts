@@ -47,6 +47,12 @@ import {
   type SocialBenchmarkStore,
 } from "../lib/socialExperiments.js";
 import {
+  buildSocialExecutiveReport,
+  formatSocialExecutiveReportMarkdown,
+  renderSocialExecutiveReportHtml,
+  type SocialReportBranding,
+} from "../lib/socialExecutiveReport.js";
+import {
   extractFormatConfig,
   SOCIAL_FORMAT_SPECS,
   summarizeMultiFormatPosts,
@@ -1620,4 +1626,137 @@ metaRouter.get("/benchmarks/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-hashtag-attribution.csv"');
   return res.send(formatHashtagAttributionCsv(report));
+});
+
+// ---------------------------------------------------------------- social executive report & white-label export (Phase 89)
+
+async function assembleSocialExecutiveReport(
+  b: ReturnType<typeof biz>,
+  windowDays: number,
+  branding?: Partial<SocialReportBranding>,
+) {
+  const since = new Date(Date.now() - windowDays * 2 * 86_400_000);
+  const [posts, scheduledCount, failedCount, inboxStore, evergreenPolicy, benchStore] = await Promise.all([
+    prisma.socialPost.findMany({
+      where: {
+        businessId: b.id,
+        status: "PUBLISHED",
+        OR: [{ publishedAt: { gte: since } }, { createdAt: { gte: since } }],
+      },
+      orderBy: { publishedAt: "desc" },
+      take: 200,
+      select: {
+        id: true,
+        headline: true,
+        hashtags: true,
+        channels: true,
+        status: true,
+        publishedAt: true,
+        createdAt: true,
+        results: true,
+      },
+    }),
+    prisma.socialPost.count({ where: { businessId: b.id, status: "SCHEDULED" } }),
+    prisma.socialPost.count({ where: { businessId: b.id, status: "FAILED" } }),
+    loadSocialInboxStore(b.id),
+    loadEvergreenPolicy(b.id),
+    loadBenchmarkStore(b.id),
+  ]);
+
+  const analytics = buildSocialPerformanceAnalytics({ posts, windowDays });
+  const inboxSummary = summarizeSocialInbox(inboxStore.comments);
+  const hashtags = computeHashtagAttribution(posts);
+  const encryptionState = getMetaTokenEncryptionState(b.metaAccessToken);
+  const evergreenRecycledCount = posts.reduce((sum, p) => sum + extractRecycleCount(p.results), 0);
+
+  return buildSocialExecutiveReport({
+    businessName: b.name,
+    city: b.city,
+    windowDays,
+    tokenEncrypted: encryptionState === "ENCRYPTED",
+    facebookConnected: Boolean(encryptionState !== "NONE" && b.metaPageId),
+    instagramConnected: Boolean(encryptionState !== "NONE" && b.metaIgUserId),
+    publishedCount: analytics.totals.posts,
+    scheduledCount,
+    failedCount,
+    totalReach: analytics.totals.reach,
+    totalEngagements: analytics.totals.engagements,
+    avgEngagementRatePct: analytics.totals.avgEngagementRatePct,
+    reachDeltaPct: analytics.deltas.reachDeltaPct ?? 0,
+    inboxTotal: inboxSummary.kpis.total,
+    inboxReplied: inboxSummary.kpis.replied,
+    inboxHighIntentLeads: inboxSummary.kpis.highIntentLeads,
+    evergreenEnabled: evergreenPolicy.enabled,
+    evergreenRecycledCount,
+    topHashtag: hashtags.rows[0]?.tag ?? null,
+    abExperimentsCount: benchStore.experiments.length,
+    topPosts: analytics.topPosts.map((p) => ({
+      headline: p.headline,
+      format: p.format,
+      reach: p.reach,
+      engagements: p.engagements,
+      engagementRatePct: p.engagementRatePct,
+    })),
+    branding,
+  });
+}
+
+metaRouter.get("/executive-report", async (req, res) => {
+  const b = biz(req);
+  const windowDays = parseAnalyticsDays(req.query.days);
+  const report = await assembleSocialExecutiveReport(b, windowDays);
+  res.json(report);
+});
+
+metaRouter.post("/executive-report/export", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      days: z.number().int().optional(),
+      format: z.enum(["html", "md"]).default("html"),
+      branding: z
+        .object({
+          agencyName: z.string().max(64).optional(),
+          accentColor: z.string().max(20).optional(),
+          executiveNote: z.string().max(400).optional(),
+          hideDepioroBranding: z.boolean().optional(),
+        })
+        .optional(),
+    })
+    .parse(req.body ?? {});
+
+  const windowDays = parseAnalyticsDays(body.days);
+  const report = await assembleSocialExecutiveReport(b, windowDays, body.branding);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_EXECUTIVE_REPORT_EXPORTED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { windowDays, format: body.format, overallScore: report.overallScore },
+      ip: req.ip ?? null,
+    },
+  });
+
+  if (body.format === "md") {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="depioro-social-executive-report-${windowDays}d.md"`,
+    );
+    return res.send(formatSocialExecutiveReportMarkdown(report));
+  }
+
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:;",
+  );
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="depioro-social-executive-report-${windowDays}d.html"`,
+  );
+  return res.send(renderSocialExecutiveReportHtml(report));
 });

@@ -17,6 +17,7 @@ import { SocialInboxCard } from "../../components/SocialInboxCard";
 import { SocialAnalyticsCard } from "../../components/SocialAnalyticsCard";
 import { SocialEvergreenCard } from "../../components/SocialEvergreenCard";
 import { SocialBenchmarksCard } from "../../components/SocialBenchmarksCard";
+import { SocialExecutiveReportCard } from "../../components/SocialExecutiveReportCard";
 import { SocialPublishQueueCard } from "../../components/SocialPublishQueueCard";
 import { StudioExecutiveReportCard } from "../../components/StudioExecutiveReportCard";
 import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
@@ -106,6 +107,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
       <SocialAnalyticsCard />
       <SocialEvergreenCard />
       <SocialBenchmarksCard />
+      <SocialExecutiveReportCard />
       <Card className="p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
