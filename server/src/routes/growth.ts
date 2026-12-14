@@ -43,6 +43,7 @@ import {
 } from "../lib/rankAlerts.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { evaluateReputationHealth, formatReviewsIntelligenceCsv } from "../lib/reviewIntelligence.js";
+import { evaluateEscalationSla, evaluateReviewRouting, normalizeReviewPolicy } from "../lib/reviewSla.js";
 import {
   buildLocalSeoExecutiveReport,
   formatLocalSeoExecutiveReportMarkdown,
@@ -148,6 +149,144 @@ growthRouter.get("/reviews/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${slug}-reviews-intelligence.csv"`);
   res.send(formatReviewsIntelligenceCsv(report.analyzedReviews));
+});
+
+growthRouter.get("/reviews/automation", async (req, res) => {
+  const b = biz(req);
+  const [rule, reviews] = await Promise.all([
+    prisma.automationRule.findUnique({ where: { businessId_type: { businessId: b.id, type: "REVIEW_AUTO_REPLY" } } }),
+    prisma.googleReview.findMany({
+      where: { businessId: b.id },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 500,
+    }),
+  ]);
+  const policy = normalizeReviewPolicy(rule?.config, rule?.enabled ?? false);
+  const sla = evaluateEscalationSla(reviews, policy);
+  res.json({
+    policy,
+    lastRunAt: rule?.lastRunAt ?? null,
+    gbpConnected: gbpConnected(b),
+    sla,
+  });
+});
+
+growthRouter.put("/reviews/automation", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      enabled: z.boolean(),
+      minAutoReplyStars: z.union([z.literal(3), z.literal(4), z.literal(5)]).default(4),
+      tone: z.enum(["friendly", "professional", "concise"]).default("friendly"),
+      requireReviewText: z.boolean().default(false),
+      escalationMaxStars: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(2),
+      slaHours: z.number().int().min(1).max(72).default(4),
+      notifyInApp: z.boolean().default(true),
+    })
+    .parse(req.body ?? {});
+
+  const policy = normalizeReviewPolicy(body, body.enabled);
+  const rule = await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_AUTO_REPLY" } },
+    update: { enabled: policy.enabled, config: { ...policy, minStars: policy.minAutoReplyStars } as object },
+    create: {
+      businessId: b.id,
+      type: "REVIEW_AUTO_REPLY",
+      enabled: policy.enabled,
+      config: { ...policy, minStars: policy.minAutoReplyStars } as object,
+    },
+  });
+  const reviews = await prisma.googleReview.findMany({
+    where: { businessId: b.id },
+    orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+    take: 500,
+  });
+  res.json({
+    policy,
+    lastRunAt: rule.lastRunAt,
+    gbpConnected: gbpConnected(b),
+    sla: evaluateEscalationSla(reviews, policy),
+  });
+});
+
+growthRouter.post("/reviews/automation/run", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const [rule, pendingReviews] = await Promise.all([
+    prisma.automationRule.findUnique({ where: { businessId_type: { businessId: b.id, type: "REVIEW_AUTO_REPLY" } } }),
+    prisma.googleReview.findMany({
+      where: { businessId: b.id, replyStatus: { not: "REPLIED" } },
+      orderBy: { createdAt: "asc" },
+      take: 25,
+    }),
+  ]);
+  const policy = normalizeReviewPolicy(rule?.config, rule?.enabled ?? false);
+  const sla = evaluateEscalationSla(pendingReviews, policy);
+
+  // 1. Emit in-app escalation notifications for breached/at-risk negative reviews
+  let alertsCreated = 0;
+  if (policy.notifyInApp) {
+    const urgent = sla.escalatedItems.filter((i) => i.slaState === "BREACHED" || i.slaState === "AT_RISK");
+    for (const item of urgent.slice(0, 5)) {
+      await prisma.notification.create({
+        data: {
+          businessId: b.id,
+          type: "WARNING",
+          title: `${item.slaState === "BREACHED" ? "SLA Breached" : "SLA At Risk"}: ${item.rating}★ review from ${item.author}`,
+          body: item.text ? item.text.slice(0, 160) : "Customer left a low star rating awaiting your personal reply.",
+          link: "/ai?tab=reviews",
+        },
+      });
+      alertsCreated++;
+    }
+  }
+
+  // 2. Auto-reply to eligible high-star reviews when enabled & GBP-connected, and draft approval-queue items
+  let autoReplied = 0;
+  let draftedForApproval = 0;
+  const autoTargets = pendingReviews.filter(
+    (r) => evaluateReviewRouting(r, policy) === "AUTO_REPLY" && Boolean(r.googleName),
+  );
+  if (policy.enabled && gbpConnected(b) && autoTargets.length > 0) {
+    const batch = autoTargets.slice(0, 5);
+    const replies = await withAiCredits(b.id, "AI_REPLY", () =>
+      reviewReplies(b, batch.map((r) => ({ author: r.author, rating: r.rating, text: r.text })), langOf(b), policy.tone),
+    );
+    for (const [i, r] of batch.entries()) {
+      const reply = r.reply || replies[i];
+      if (!reply) continue;
+      try {
+        await postReplyToGoogle(b, r.id, reply);
+        autoReplied++;
+      } catch {
+        // Keep pending if GBP API rejects
+      }
+    }
+  }
+
+  const draftTargets = pendingReviews.filter(
+    (r) => r.replyStatus === "PENDING" && evaluateReviewRouting(r, policy) === "APPROVAL_QUEUE",
+  );
+  if (draftTargets.length > 0) {
+    const batch = draftTargets.slice(0, 5);
+    const replies = await withAiCredits(b.id, "AI_REPLY", () =>
+      reviewReplies(b, batch.map((r) => ({ author: r.author, rating: r.rating, text: r.text })), langOf(b), policy.tone),
+    );
+    await prisma.$transaction(
+      batch.map((r, i) =>
+        prisma.googleReview.update({
+          where: { id: r.id },
+          data: { reply: replies[i] || r.reply, replyStatus: "DRAFTED" },
+        }),
+      ),
+    );
+    draftedForApproval = batch.length;
+  }
+
+  if (rule) {
+    await prisma.automationRule.update({ where: { id: rule.id }, data: { lastRunAt: new Date() } });
+  }
+
+  res.json({ autoReplied, draftedForApproval, alertsCreated, sla });
 });
 
 growthRouter.post("/reviews/sync", async (req, res) => {

@@ -1,6 +1,6 @@
 # DEPIORO AI — Master Phase Tracker
 
-> Last updated: 2026-12-13
+> Last updated: 2026-12-14
 > Rule: Never mark a phase `Verified` or `Production-Ready` without direct command/test evidence.
 
 ## Stage 01: Product Audit & Architecture (P001–P010)
@@ -98,6 +98,7 @@
 | Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P061** | Review Sentiment Analysis, Topic Tagging & Reputation Health Engine | Yes | Yes | Yes | Yes | Built zero-dependency `reviewIntelligence.ts` + 4 unit tests (English & Hinglish sentiment classifier `-100..+100`, 7-aspect MSME topic extractor, weighted 0–100 Reputation Health Score & Grade `A+`–`D`, star distribution, praise/complaint topic breakdown, urgent unreplied queue, formula-safe CSV export); added `GET /ai/reviews/intelligence` & `GET /ai/reviews/export` + OpenAPI 3.1; built `ReputationHealthCard.tsx` mounted in `Reviews.tsx`; 170/170 tests + full builds passing. |
+| **P062** | Auto-Reply Rules Engine & Negative Review Escalation SLA | Yes | Yes | Yes | Yes | Built `reviewSla.ts` + 4 unit tests (`normalizeReviewPolicy`, `evaluateReviewRouting`, `evaluateEscalationSla`, `DEFAULT_REVIEW_POLICY`); added `GET`/`PUT /ai/reviews/automation` & `POST /ai/reviews/automation/run` (`workspace.marketing.manage` RBAC, auto-reply when GBP connected, draft approval queue, in-app `WARNING` SLA breach notifications) + OpenAPI 3.1; built `ReviewAutomationSlaCard.tsx` mounted in `Reviews.tsx`; 174/174 tests + full builds passing. |
 
 ## Stage Overview (Stages 02–20)
 
@@ -108,7 +109,7 @@
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Complete (10/10) |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Complete (10/10) |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Complete (10/10) |
-| Stage 07 | P061–P070 | Reviews & Reputation Management | In Progress (1/10) |
+| Stage 07 | P061–P070 | Reviews & Reputation Management | In Progress (2/10) |
 | Stage 08 | P071–P080 | AI Content Studio | Not Started |
 | Stage 09 | P081–P090 | Social Media Publishing | Not Started |
 | Stage 10 | P091–P100 | WhatsApp & Communication Engine | Not Started |

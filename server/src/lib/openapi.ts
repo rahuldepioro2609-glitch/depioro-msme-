@@ -984,6 +984,28 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/ai/reviews/automation": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get auto-reply rules policy and negative review escalation SLA compliance summary",
+          responses: { "200": { description: "Review automation policy and SLA summary" } },
+        },
+        put: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update auto-reply star threshold, tone, and negative review escalation SLA hours (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated review automation policy and SLA summary" } },
+        },
+      },
+      "/ai/reviews/automation/run": {
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Evaluate pending reviews against auto-reply rules and negative review SLA, emit alerts, and draft/post replies (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Execution counts and SLA summary" } },
+        },
+      },
       "/support/tickets": {
         get: {
           tags: ["Support"],
