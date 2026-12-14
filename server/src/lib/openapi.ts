@@ -1586,6 +1586,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Updated multi-format configuration" }, "400": { description: "Validation failed or post already published" } },
         },
       },
+      "/meta-social/inbox": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "List unified Facebook & Instagram comment inbox with sentiment/intent triage, high-intent lead counts, and response rate KPIs",
+          responses: { "200": { description: "Engagement inbox KPIs and filtered comments" } },
+        },
+      },
+      "/meta-social/inbox/sync": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Sync recent comments from published Facebook & Instagram posts, classify sentiment/intent, and deduplicate into the inbox (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Sync summary and updated inbox" } },
+        },
+      },
+      "/meta-social/inbox/{commentId}/draft": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate a business-grounded Hinglish, Hindi, or English reply draft tailored to comment intent (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Generated reply draft and updated comment" } },
+        },
+      },
+      "/meta-social/inbox/{commentId}/reply": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Publish a reply to a Facebook or Instagram comment via Meta Graph API and mark it REPLIED (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated comment with reply metadata" } },
+        },
+      },
+      "/meta-social/inbox/{commentId}/status": {
+        patch: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update comment triage status (OPEN, HIDDEN, REPLIED; requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated comment status" } },
+        },
+      },
+      "/meta-social/inbox/export": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export the Social Engagement Inbox with sentiment and intent tags as OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

@@ -29,6 +29,15 @@ import {
   validateSocialFormatConfig,
 } from "../lib/socialFormats.js";
 import {
+  draftSocialCommentReply,
+  formatSocialInboxCsv,
+  mergeSocialComments,
+  normalizeInboxStore,
+  SOCIAL_INBOX_RULE_TYPE,
+  summarizeSocialInbox,
+  type SocialInboxStore,
+} from "../lib/socialInbox.js";
+import {
   formatPublishQueueCsv,
   summarizeSocialPublishQueue,
   validateSocialPostPreflight,
@@ -39,9 +48,12 @@ import { optional } from "../lib/validate.js";
 import {
   buildMetaOAuthUrl,
   exchangeMetaCodeForLongLivedToken,
+  fetchMetaPostComments,
   listMetaPagesWithIg,
   metaOAuthConfigured,
+  replyToMetaComment,
   verifyMetaTokenHealth,
+  type SocialChannel,
 } from "../providers/social.js";
 import { retrySocialPost } from "../services/posts.js";
 
@@ -820,4 +832,238 @@ metaRouter.put("/formats/:postId", requireWorkspacePermission("workspace.marketi
     formatConfig: validation.normalized,
     warnings: validation.warnings,
   });
+});
+
+// ---------------------------------------------------------------- social engagement inbox: FB/IG comments sync, triage & replies (Phase 85)
+
+async function loadSocialInboxStore(businessId: string): Promise<SocialInboxStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: SOCIAL_INBOX_RULE_TYPE } },
+    select: { config: true },
+  });
+  return normalizeInboxStore(rule?.config);
+}
+
+async function saveSocialInboxStore(businessId: string, store: SocialInboxStore): Promise<void> {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: SOCIAL_INBOX_RULE_TYPE } },
+    create: {
+      businessId,
+      type: SOCIAL_INBOX_RULE_TYPE,
+      enabled: true,
+      config: store as unknown as object,
+      lastRunAt: new Date(),
+    },
+    update: {
+      config: store as unknown as object,
+      lastRunAt: new Date(),
+    },
+  });
+}
+
+metaRouter.get("/inbox", async (req, res) => {
+  const b = biz(req);
+  const store = await loadSocialInboxStore(b.id);
+  const summary = summarizeSocialInbox(store.comments, {
+    channel: typeof req.query.channel === "string" ? req.query.channel : undefined,
+    status: typeof req.query.status === "string" ? req.query.status : undefined,
+    intent: typeof req.query.intent === "string" ? req.query.intent : undefined,
+    q: typeof req.query.q === "string" ? req.query.q : undefined,
+  });
+
+  res.json({
+    provider: config.social.provider,
+    lastSyncedAt: store.lastSyncedAt,
+    ...summary,
+  });
+});
+
+metaRouter.post("/inbox/sync", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const store = await loadSocialInboxStore(b.id);
+
+  const published = await prisma.socialPost.findMany({
+    where: { businessId: b.id, status: "PUBLISHED" },
+    orderBy: { publishedAt: "desc" },
+    take: 8,
+    select: { id: true, headline: true, channels: true, results: true },
+  });
+
+  const incoming: Array<{
+    externalId: string;
+    postId: string | null;
+    postHeadline: string;
+    channel: SocialChannel;
+    authorName: string;
+    text: string;
+    createdAt: string;
+  }> = [];
+
+  const targets: Array<{ postId: string | null; headline: string; channel: SocialChannel; ref: string }> = [];
+  for (const post of published) {
+    const resObj = (post.results && typeof post.results === "object" ? post.results : {}) as Record<
+      string,
+      { ok?: boolean; ref?: string }
+    >;
+    for (const ch of ["INSTAGRAM", "FACEBOOK"] as SocialChannel[]) {
+      const r = resObj[ch];
+      if (r?.ok && r.ref) {
+        targets.push({ postId: post.id, headline: post.headline, channel: ch, ref: r.ref });
+      }
+    }
+  }
+
+  // In mock mode when no published posts exist yet, seed sample inbox comments so teams can test triage immediately.
+  if (targets.length === 0 && config.social.provider !== "meta") {
+    targets.push(
+      { postId: null, headline: `${b.name} Latest Offer`, channel: "INSTAGRAM", ref: "mock-ig-demo" },
+      { postId: null, headline: `${b.name} Store Update`, channel: "FACEBOOK", ref: "mock-fb-demo" },
+    );
+  }
+
+  let syncErrors = 0;
+  for (const t of targets.slice(0, 10)) {
+    try {
+      const fetched = await fetchMetaPostComments(b, t.channel, t.ref, t.headline);
+      for (const c of fetched.comments) {
+        incoming.push({
+          externalId: c.externalId,
+          postId: t.postId,
+          postHeadline: t.headline,
+          channel: t.channel,
+          authorName: c.authorName,
+          text: c.text,
+          createdAt: c.createdAt,
+        });
+      }
+    } catch {
+      syncErrors++;
+    }
+  }
+
+  const { merged, addedCount } = mergeSocialComments(store.comments, incoming);
+  const nextStore: SocialInboxStore = {
+    lastSyncedAt: new Date().toISOString(),
+    comments: merged,
+  };
+  await saveSocialInboxStore(b.id, nextStore);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_INBOX_SYNCED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { addedCount, total: merged.length, syncErrors },
+      ip: req.ip ?? null,
+    },
+  });
+
+  const summary = summarizeSocialInbox(merged);
+  res.json({
+    ok: true,
+    addedCount,
+    syncErrors,
+    lastSyncedAt: nextStore.lastSyncedAt,
+    ...summary,
+  });
+});
+
+metaRouter.post("/inbox/:commentId/draft", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const commentId = param(req, "commentId");
+  const body = z
+    .object({ language: z.enum(["hinglish", "hindi", "english"]).optional() })
+    .parse(req.body ?? {});
+
+  const store = await loadSocialInboxStore(b.id);
+  const idx = store.comments.findIndex((c) => c.id === commentId);
+  if (idx === -1) throw notFound("Comment");
+
+  const target = store.comments[idx];
+  const lang = (body.language ?? b.aiLanguage ?? "hinglish") as "hinglish" | "hindi" | "english";
+  const draft = draftSocialCommentReply({
+    comment: target,
+    businessName: b.name,
+    city: b.city,
+    phone: b.phone,
+    language: lang,
+  });
+
+  store.comments[idx] = {
+    ...target,
+    replyDraft: draft,
+    status: target.status === "OPEN" ? "DRAFTED" : target.status,
+  };
+  await saveSocialInboxStore(b.id, store);
+
+  res.json({ ok: true, comment: store.comments[idx], draft });
+});
+
+metaRouter.post("/inbox/:commentId/reply", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const commentId = param(req, "commentId");
+  const body = z
+    .object({ replyText: z.string().trim().min(1, "Reply cannot be empty").max(2200) })
+    .parse(req.body ?? {});
+
+  const store = await loadSocialInboxStore(b.id);
+  const idx = store.comments.findIndex((c) => c.id === commentId);
+  if (idx === -1) throw notFound("Comment");
+
+  const target = store.comments[idx];
+  const result = await replyToMetaComment(b, target.channel, target.externalId, body.replyText);
+  if (!result.ok) {
+    throw new HttpError(502, result.error ?? "Failed to send reply via Meta Graph API");
+  }
+
+  store.comments[idx] = {
+    ...target,
+    replyText: body.replyText,
+    replyDraft: body.replyText,
+    repliedAt: new Date().toISOString(),
+    replyRef: result.ref ?? null,
+    status: "REPLIED",
+  };
+  await saveSocialInboxStore(b.id, store);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_COMMENT_REPLIED",
+      targetType: "SocialInboxComment",
+      targetId: target.id,
+      meta: { channel: target.channel, intent: target.intent, provider: result.provider },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, comment: store.comments[idx] });
+});
+
+metaRouter.patch("/inbox/:commentId/status", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const commentId = param(req, "commentId");
+  const body = z
+    .object({ status: z.enum(["OPEN", "HIDDEN", "REPLIED"]) })
+    .parse(req.body ?? {});
+
+  const store = await loadSocialInboxStore(b.id);
+  const idx = store.comments.findIndex((c) => c.id === commentId);
+  if (idx === -1) throw notFound("Comment");
+
+  store.comments[idx] = { ...store.comments[idx], status: body.status };
+  await saveSocialInboxStore(b.id, store);
+
+  res.json({ ok: true, comment: store.comments[idx] });
+});
+
+metaRouter.get("/inbox/export", async (req, res) => {
+  const b = biz(req);
+  const store = await loadSocialInboxStore(b.id);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-social-inbox.csv"');
+  return res.send(formatSocialInboxCsv(store.comments));
 });

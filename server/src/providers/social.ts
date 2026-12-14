@@ -481,3 +481,104 @@ export async function publishFirstComment(
     };
   }
 }
+
+export interface FetchedMetaComment {
+  externalId: string;
+  authorName: string;
+  text: string;
+  createdAt: string;
+}
+
+/** Fetches recent comments on a Facebook or Instagram post (with realistic mock data in mock mode). */
+export async function fetchMetaPostComments(
+  b: Pick<Business, "name" | "city" | "metaAccessToken">,
+  channel: SocialChannel,
+  postRef: string,
+  postHeadline: string,
+): Promise<{ provider: string; comments: FetchedMetaComment[] }> {
+  const { token } = decryptMetaToken(b.metaAccessToken);
+
+  if (!socialLive(b) || !token) {
+    const city = b.city || "Indore";
+    const now = Date.now();
+    const key = postRef.slice(-8) || "demo";
+    const mockComments: FetchedMetaComment[] =
+      channel === "INSTAGRAM"
+        ? [
+            {
+              externalId: `mock-ig-${key}-1`,
+              authorName: "Priya Sharma",
+              text: `Ye "${postHeadline.slice(0, 28)}" kitne ka hai? Price please & WhatsApp number!`,
+              createdAt: new Date(now - 35 * 60_000).toISOString(),
+            },
+            {
+              externalId: `mock-ig-${key}-2`,
+              authorName: "Rohan Patidar",
+              text: `Bahut accha collection hai ${b.name}! Loved the quality.`,
+              createdAt: new Date(now - 2 * 3600_000).toISOString(),
+            },
+          ]
+        : [
+            {
+              externalId: `mock-fb-${key}-1`,
+              authorName: "Amit Verma",
+              text: `Home delivery available in ${city}? Shop timing aur address share kijiye.`,
+              createdAt: new Date(now - 55 * 60_000).toISOString(),
+            },
+          ];
+    return { provider: "mock", comments: mockComments };
+  }
+
+  const fields = channel === "INSTAGRAM" ? "id,text,username,timestamp" : "id,message,from,created_time";
+  const params = new URLSearchParams({ fields, limit: "25", access_token: token });
+  const res = await graphFetch<{
+    data?: Array<{
+      id: string;
+      text?: string;
+      message?: string;
+      username?: string;
+      from?: { name?: string };
+      timestamp?: string;
+      created_time?: string;
+    }>;
+  }>(`${graph(`${postRef}/comments`)}?${params.toString()}`);
+
+  const comments: FetchedMetaComment[] = (res.data ?? [])
+    .map((c) => ({
+      externalId: c.id,
+      authorName: c.username || c.from?.name || "Customer",
+      text: (c.text ?? c.message ?? "").trim(),
+      createdAt: c.timestamp || c.created_time || new Date().toISOString(),
+    }))
+    .filter((c) => Boolean(c.text));
+
+  return { provider: "meta", comments };
+}
+
+/** Replies to a Facebook or Instagram comment via Meta Graph API (or mock mode). */
+export async function replyToMetaComment(
+  b: Pick<Business, "metaAccessToken">,
+  channel: SocialChannel,
+  commentExternalId: string,
+  replyText: string,
+): Promise<{ ok: boolean; provider: string; ref?: string; error?: string }> {
+  const { token } = decryptMetaToken(b.metaAccessToken);
+
+  if (!socialLive(b) || !token) {
+    console.log(`\n[social:mock:reply] ${channel} (${commentExternalId}) ← ${replyText}\n`);
+    return { ok: true, provider: "mock", ref: `mock-reply-${channel.toLowerCase()}-${Date.now()}` };
+  }
+
+  try {
+    const endpoint = channel === "INSTAGRAM" ? `${commentExternalId}/replies` : `${commentExternalId}/comments`;
+    const res = await postForm(graph(endpoint), {
+      message: replyText,
+      access_token: token,
+    });
+    return { ok: true, provider: "meta", ref: res.id };
+  } catch (e) {
+    const graphCode = e instanceof MetaGraphError ? e.graphCode : null;
+    const classified = classifyMetaError(e, graphCode);
+    return { ok: false, provider: "meta", error: classified.message };
+  }
+}
