@@ -68,6 +68,17 @@ import {
   TEMPLATE_VARIABLES,
 } from "../lib/reviewTemplates.js";
 import {
+  aggregateMultiPlatformReviews,
+  buildExternalReviewKey,
+  normalizePlatformConnections,
+  normalizePlatformId,
+  parseBulkReviewsCsv,
+  REVIEW_PLATFORM_IDS,
+  REVIEW_PLATFORMS,
+  sanitizePlatformUrl,
+  type ReviewPlatformId,
+} from "../lib/reviewAggregator.js";
+import {
   buildReviewWidgetPayload,
   generateWidgetEmbedSnippets,
   normalizeReviewWidgetConfig,
@@ -137,18 +148,34 @@ growthRouter.get("/overview", async (req, res) => {
 
 growthRouter.get("/reviews", async (req, res) => {
   const b = biz(req);
-  const { status } = z.object({ status: z.enum(["PENDING", "DRAFTED", "REPLIED"]).optional() }).parse(req.query);
-  const [reviews, counts] = await Promise.all([
+  const { status, source } = z
+    .object({
+      status: z.enum(["PENDING", "DRAFTED", "REPLIED"]).optional(),
+      source: z.string().trim().min(1).max(32).optional(),
+    })
+    .parse(req.query);
+  const normalizedSource = source ? normalizePlatformId(source) : undefined;
+  const [reviews, counts, sourceGroups] = await Promise.all([
     prisma.googleReview.findMany({
-      where: { businessId: b.id, ...(status ? { replyStatus: status } : {}) },
+      where: {
+        businessId: b.id,
+        ...(status ? { replyStatus: status } : {}),
+        ...(normalizedSource ? { source: normalizedSource } : {}),
+      },
       orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
       take: 200,
     }),
-    prisma.googleReview.groupBy({ by: ["replyStatus"], where: { businessId: b.id }, _count: true }),
+    prisma.googleReview.groupBy({
+      by: ["replyStatus"],
+      where: { businessId: b.id, ...(normalizedSource ? { source: normalizedSource } : {}) },
+      _count: true,
+    }),
+    prisma.googleReview.groupBy({ by: ["source"], where: { businessId: b.id }, _count: true }),
   ]);
   res.json({
     reviews,
     counts: Object.fromEntries(counts.map((c) => [c.replyStatus, c._count])),
+    sourceCounts: Object.fromEntries(sourceGroups.map((g) => [normalizePlatformId(g.source), g._count])),
     mapsUrl: b.googleMapsUrl,
     canSync: gbpConnected(b) || (placesEnabled() && Boolean(b.googlePlaceId)),
     gbpConnected: gbpConnected(b),
@@ -895,12 +922,224 @@ growthRouter.post("/reviews/:id/post-reply", async (req, res) => {
   res.json(await postReplyToGoogle(biz(req), param(req, "id"), reply));
 });
 
+// ---------------------------------------------------------------- multi-platform review aggregator & bulk import
+
+async function resolveBusinessPlatformRollup(b: ReturnType<typeof biz>) {
+  const [rule, reviews] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: "REVIEW_PLATFORMS" } },
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId: b.id },
+      select: { source: true, rating: true, replyStatus: true },
+      take: 1000,
+    }),
+  ]);
+  const connections = normalizePlatformConnections(rule?.config, b.googleMapsUrl);
+  const rollup = aggregateMultiPlatformReviews(reviews, connections);
+  return { rollup, connections, catalog: REVIEW_PLATFORMS };
+}
+
+growthRouter.get("/reviews/platforms", async (req, res) => {
+  res.json(await resolveBusinessPlatformRollup(biz(req)));
+});
+
+growthRouter.put("/reviews/platforms", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      platform: z.enum(REVIEW_PLATFORM_IDS as unknown as [string, ...string[]]),
+      enabled: z.boolean().optional(),
+      profileUrl: z.string().trim().max(500).nullable().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const existing = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_PLATFORMS" } },
+  });
+  const connections = normalizePlatformConnections(existing?.config, b.googleMapsUrl);
+  const pid = body.platform as ReviewPlatformId;
+  const cleanUrl = body.profileUrl === undefined ? connections[pid].profileUrl : sanitizePlatformUrl(body.profileUrl);
+  if (body.profileUrl && !cleanUrl) {
+    throw new HttpError(400, "Profile URL must start with http:// or https://");
+  }
+  connections[pid] = {
+    ...connections[pid],
+    enabled: body.enabled ?? (cleanUrl ? true : connections[pid].enabled),
+    profileUrl: cleanUrl,
+  };
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_PLATFORMS" } },
+    update: { enabled: true, config: connections as object },
+    create: { businessId: b.id, type: "REVIEW_PLATFORMS", enabled: true, config: connections as object },
+  });
+
+  prisma.auditLog
+    .create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "REVIEW_PLATFORM_UPDATED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: { platform: pid, enabled: connections[pid].enabled, hasUrl: Boolean(cleanUrl) } as object,
+        ip: req.ip,
+      },
+    })
+    .catch(() => {});
+
+  res.json(await resolveBusinessPlatformRollup(b));
+});
+
+growthRouter.post("/reviews/import", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      defaultSource: z.string().trim().max(32).optional(),
+      csv: z.string().max(150_000).optional(),
+      reviews: z
+        .array(
+          z.object({
+            source: z.string().trim().max(32).optional(),
+            author: z.string().trim().min(1).max(60),
+            rating: z.number().int().min(1).max(5),
+            text: z.string().trim().max(2000).default(""),
+            reviewedAt: z.coerce.date().optional(),
+            reviewUrl: z.string().trim().max(500).nullable().optional(),
+          }),
+        )
+        .max(100)
+        .optional(),
+    })
+    .parse(req.body ?? {});
+
+  const defaultSource = normalizePlatformId(body.defaultSource ?? "JUSTDIAL");
+  let parsedRows: {
+    source: ReviewPlatformId;
+    author: string;
+    rating: number;
+    text: string;
+    reviewedAt: Date | null;
+    reviewUrl: string | null;
+    externalKey: string;
+  }[] = [];
+  let errors: { row: number; reason: string }[] = [];
+
+  if (body.csv && body.csv.trim().length > 0) {
+    const parsed = parseBulkReviewsCsv(body.csv, defaultSource, 100);
+    parsedRows = parsed.reviews;
+    errors = parsed.errors;
+  } else if (body.reviews && body.reviews.length > 0) {
+    parsedRows = body.reviews.map((item) => {
+      const source = item.source ? normalizePlatformId(item.source) : defaultSource;
+      const reviewUrl = sanitizePlatformUrl(item.reviewUrl);
+      const reviewedAt = item.reviewedAt ?? null;
+      return {
+        source,
+        author: item.author,
+        rating: item.rating,
+        text: item.text,
+        reviewedAt,
+        reviewUrl,
+        externalKey: buildExternalReviewKey({ source, author: item.author, rating: item.rating, text: item.text, reviewedAt }),
+      };
+    });
+  } else {
+    throw new HttpError(400, "Provide either CSV text or an array of reviews to import.");
+  }
+
+  if (parsedRows.length === 0) {
+    res.status(400).json({ error: errors[0]?.reason ?? "No valid review rows found", errors });
+    return;
+  }
+
+  const dedupedMap = new Map<string, (typeof parsedRows)[number]>();
+  for (const row of parsedRows) {
+    if (!dedupedMap.has(row.externalKey)) dedupedMap.set(row.externalKey, row);
+  }
+  const uniqueRows = [...dedupedMap.values()];
+
+  const result = await prisma.googleReview.createMany({
+    data: uniqueRows.map((r) => ({
+      businessId: b.id,
+      source: r.source,
+      externalKey: r.externalKey,
+      author: r.author,
+      rating: r.rating,
+      text: r.text,
+      reviewedAt: r.reviewedAt,
+      reviewUrl: r.reviewUrl,
+    })),
+    skipDuplicates: true,
+  });
+
+  const imported = result.count;
+  const skippedDuplicates = parsedRows.length - imported;
+
+  const existing = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_PLATFORMS" } },
+  });
+  const connections = normalizePlatformConnections(existing?.config, b.googleMapsUrl);
+  const nowIso = new Date().toISOString();
+  const touchedPlatforms = new Set(uniqueRows.map((r) => r.source));
+  for (const pid of touchedPlatforms) {
+    connections[pid] = { ...connections[pid], enabled: true, lastImportedAt: nowIso };
+  }
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_PLATFORMS" } },
+    update: { enabled: true, config: connections as object },
+    create: { businessId: b.id, type: "REVIEW_PLATFORMS", enabled: true, config: connections as object },
+  });
+
+  prisma.auditLog
+    .create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "REVIEWS_BULK_IMPORTED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: { imported, skippedDuplicates, platforms: [...touchedPlatforms], errorsCount: errors.length } as object,
+        ip: req.ip,
+      },
+    })
+    .catch(() => {});
+
+  res.status(201).json({
+    imported,
+    skippedDuplicates,
+    errors,
+    totalProcessed: parsedRows.length,
+  });
+});
+
 growthRouter.post("/reviews", async (req, res) => {
   const b = biz(req);
   const data = z
-    .object({ author: z.string().trim().min(1).max(60), rating: z.number().int().min(1).max(5), text: z.string().trim().max(2000).default(""), reviewedAt: z.coerce.date().optional() })
+    .object({
+      author: z.string().trim().min(1).max(60),
+      rating: z.number().int().min(1).max(5),
+      text: z.string().trim().max(2000).default(""),
+      reviewedAt: z.coerce.date().optional(),
+      source: z.string().trim().max(32).optional(),
+      reviewUrl: z.string().trim().max(500).nullable().optional(),
+    })
     .parse(req.body);
-  const review = await prisma.googleReview.create({ data: { ...data, businessId: b.id, source: "MANUAL", externalKey: `manual-${publicId(10)}` } });
+  const source = normalizePlatformId(data.source ?? "MANUAL");
+  const reviewUrl = sanitizePlatformUrl(data.reviewUrl);
+  const review = await prisma.googleReview.create({
+    data: {
+      author: data.author,
+      rating: data.rating,
+      text: data.text,
+      reviewedAt: data.reviewedAt,
+      reviewUrl,
+      businessId: b.id,
+      source,
+      externalKey: `${source.toLowerCase()}-${publicId(10)}`,
+    },
+  });
   res.status(201).json(review);
 });
 

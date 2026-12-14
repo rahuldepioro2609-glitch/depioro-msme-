@@ -279,7 +279,7 @@ export interface AiChatMessage {
 
 export interface ReviewItem {
   id: string;
-  source: "GOOGLE" | "MANUAL";
+  source: string;
   googleName?: string | null;
   author: string;
   rating: number;

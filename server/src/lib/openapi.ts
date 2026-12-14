@@ -1132,6 +1132,28 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Updated widget configuration and snippets" } },
         },
       },
+      "/ai/reviews/platforms": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get cross-platform reputation rollup (Google, Justdial, Facebook, IndiaMART, Zomato, Swiggy, Practo, TripAdvisor, Direct) with weighted average rating and per-platform response rates",
+          responses: { "200": { description: "Multi-platform review rollup and platform connections" } },
+        },
+        put: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Connect or update a review platform profile URL and tracking status (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated platform connections and rollup" } },
+        },
+      },
+      "/ai/reviews/import": {
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Bulk-import reviews from Justdial, Facebook, Zomato, Swiggy, IndiaMART, Practo, or TripAdvisor via CSV or JSON with deterministic SHA-256 deduplication (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Import summary with imported count, skipped duplicates, and row errors" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],
