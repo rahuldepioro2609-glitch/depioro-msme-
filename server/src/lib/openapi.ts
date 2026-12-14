@@ -1066,6 +1066,58 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Printable HTML kit download" } },
         },
       },
+      "/ai/reviews/templates": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "List multilingual review reply templates, workspace brand voice profile, and supported {{variables}}",
+          responses: { "200": { description: "Reply templates and brand voice settings" } },
+        },
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a reusable multilingual review reply template (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Template created" } },
+        },
+      },
+      "/ai/reviews/templates/seed": {
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Seed curated Hinglish, Hindi, and English starter review reply templates (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Templates seeded" } },
+        },
+      },
+      "/ai/reviews/templates/{id}": {
+        patch: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update a review reply template (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Template updated" } },
+        },
+        delete: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a review reply template (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Template deleted" } },
+        },
+      },
+      "/ai/reviews/templates/{id}/apply": {
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Interpolate a reply template with workspace brand voice guardrails and optionally draft it onto a GoogleReview (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Rendered reply and updated review" } },
+        },
+      },
+      "/ai/reviews/brand-voice": {
+        put: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save workspace Review Brand Voice rules (default language, tone, signature, escalation phone, emoji toggle, forbidden phrases) (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated brand voice configuration" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

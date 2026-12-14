@@ -271,6 +271,7 @@ model Business {
   reviews               GoogleReview[]
   reviewCampaigns       ReviewCampaign[]
   reviewFunnelResponses ReviewFunnelResponse[]
+  reviewReplyTemplates  ReviewReplyTemplate[]
   keywords           KeywordRank[]
   keywordRankHistory KeywordRankHistory[]
   geoGridScans       GeoGridScan[]
@@ -688,6 +689,24 @@ model ReviewFunnelResponse {
 
   @@index([businessId, resolved, createdAt])
   @@index([campaignId, createdAt])
+}
+
+/// Reusable multilingual review reply template with {{variable}} interpolation.
+model ReviewReplyTemplate {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  category   String   @default("POSITIVE_5STAR") // POSITIVE_5STAR | POSITIVE_4STAR | NEUTRAL_3STAR | NEGATIVE_APOLOGY | NO_TEXT_RATING | CUSTOM
+  language   String   @default("hinglish") // hinglish | hindi | english
+  tone       String   @default("friendly") // friendly | professional | concise
+  body       String
+  isDefault  Boolean  @default(false)
+  usageCount Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([businessId, category, language])
 }
 
 /// A search keyword and where the business ranks for it on Google Maps.

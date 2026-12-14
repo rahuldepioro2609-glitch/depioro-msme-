@@ -7,6 +7,7 @@ import { ReputationHealthCard } from "../../components/ReputationHealthCard";
 import { ReviewAutomationSlaCard } from "../../components/ReviewAutomationSlaCard";
 import { ReviewCampaignsCard } from "../../components/ReviewCampaignsCard";
 import { ReviewQrPosterModal } from "../../components/ReviewQrPoster";
+import { ReviewTemplatesCard } from "../../components/ReviewTemplatesCard";
 import { api, del, post, put } from "../../lib/api";
 import { dateIN } from "../../lib/format";
 import { dateLocale, tr } from "../../lib/i18n";
@@ -73,6 +74,7 @@ export function ReviewsTab() {
       <ReputationHealthCard />
       <ReviewAutomationSlaCard />
       <ReviewCampaignsCard />
+      <ReviewTemplatesCard />
       <ReviewsTrend onAsk={() => ask.mutate()} asking={ask.isPending} />
       <button onClick={() => setPoster(true)} className="bg-night-gradient flex w-full items-center gap-3 rounded-2xl p-4 text-left text-white shadow-sm">
         <span className="bg-brand-gradient flex size-11 shrink-0 items-center justify-center rounded-2xl text-ink-900">
