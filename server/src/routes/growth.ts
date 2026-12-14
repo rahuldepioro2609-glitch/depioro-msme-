@@ -50,6 +50,13 @@ import {
 } from "../lib/reviewFunnel.js";
 import { evaluateReputationHealth, formatReviewsIntelligenceCsv } from "../lib/reviewIntelligence.js";
 import { reviewLinkOf } from "../lib/reviewLink.js";
+import {
+  buildPrintableKitHtml,
+  QR_KIT_COPY,
+  QR_KIT_FORMATS,
+  QR_KIT_THEMES,
+  resolveQrKitConfig,
+} from "../lib/reviewPosterKit.js";
 import { evaluateEscalationSla, evaluateReviewRouting, normalizeReviewPolicy } from "../lib/reviewSla.js";
 import {
   buildLocalSeoExecutiveReport,
@@ -482,6 +489,89 @@ growthRouter.patch("/reviews/funnel-responses/:id/resolve", requireWorkspacePerm
     data: { resolved: true, resolvedAt: new Date() },
   });
   res.json(updated);
+});
+
+// ---------------------------------------------------------------- review QR poster studio & printable kits
+
+growthRouter.get("/reviews/qr-kit", async (req, res) => {
+  const b = biz(req);
+  const campaigns = await prisma.reviewCampaign.findMany({
+    where: { businessId: b.id, status: "ACTIVE" },
+    orderBy: { createdAt: "desc" },
+    take: 25,
+    select: { id: true, name: true, slug: true, channel: true, minHappyStars: true },
+  });
+  res.json({
+    business: { name: b.name, city: b.city, storeSlug: b.storeSlug, aiLanguage: b.aiLanguage },
+    googleReviewLink: reviewLinkOf(b),
+    campaigns: campaigns.map((c) => ({
+      ...c,
+      funnelUrl: `${config.webUrl}/r/${c.slug}`,
+    })),
+    formats: QR_KIT_FORMATS,
+    themes: QR_KIT_THEMES,
+    languages: Object.values(QR_KIT_COPY),
+  });
+});
+
+growthRouter.post("/reviews/qr-kit/export", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      format: z.enum(["A4_POSTER", "A5_TENT", "COUNTER_CARD", "RECEIPT_STICKER"]).default("A4_POSTER"),
+      theme: z.enum(["emerald", "midnight", "royal", "saffron", "minimal"]).default("emerald"),
+      language: z.enum(["hinglish", "hindi", "english"]).default("hinglish"),
+      targetType: z.enum(["GOOGLE_DIRECT", "SMART_FUNNEL"]).default("GOOGLE_DIRECT"),
+      campaignId: z.string().optional(),
+      customHeadline: z.string().trim().max(90).nullable().optional(),
+      incentiveNote: z.string().trim().max(120).nullable().optional(),
+      hideBranding: z.boolean().optional(),
+      qrDataUrl: z.string().min(40).max(2_000_000),
+    })
+    .parse(req.body ?? {});
+
+  let targetUrl = reviewLinkOf(b);
+  let targetLabel = "Google Review";
+
+  if (body.targetType === "SMART_FUNNEL") {
+    if (!body.campaignId) throw new HttpError(400, "Select a smart review campaign first.");
+    const campaign = await prisma.reviewCampaign.findFirst({
+      where: { id: body.campaignId, businessId: b.id },
+      select: { name: true, slug: true },
+    });
+    if (!campaign) throw notFound("Review campaign");
+    targetUrl = `${config.webUrl}/r/${campaign.slug}`;
+    targetLabel = campaign.name;
+  }
+
+  if (!targetUrl) {
+    throw new HttpError(400, "Configure your Google review link or choose a Smart Funnel campaign first.");
+  }
+
+  let html: string;
+  try {
+    const resolved = resolveQrKitConfig({
+      businessName: b.name,
+      city: b.city,
+      targetUrl,
+      targetLabel,
+      format: body.format,
+      theme: body.theme,
+      language: body.language,
+      customHeadline: body.customHeadline,
+      incentiveNote: body.incentiveNote,
+      hideBranding: body.hideBranding,
+    });
+    html = buildPrintableKitHtml(resolved, body.qrDataUrl);
+  } catch (err) {
+    throw new HttpError(400, err instanceof Error ? err.message : "Invalid QR kit configuration");
+  }
+
+  const slug = b.storeSlug || "business";
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:;");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-${body.format.toLowerCase()}-qr-kit.html"`);
+  res.send(html);
 });
 
 growthRouter.post("/reviews/sync", async (req, res) => {

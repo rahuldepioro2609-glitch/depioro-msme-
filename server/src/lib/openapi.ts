@@ -1050,6 +1050,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Updated feedback item" } },
         },
       },
+      "/ai/reviews/qr-kit": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get QR Poster Studio formats (A4 Poster, A5 Tent, 4x6 Standee, 3x3 Sticker), themes, languages, and active smart funnel targets",
+          responses: { "200": { description: "QR kit catalog and workspace targets" } },
+        },
+      },
+      "/ai/reviews/qr-kit/export": {
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render and export a print/PDF-ready single or multi-up HTML counter signage kit with strict CSP",
+          responses: { "200": { description: "Printable HTML kit download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],
