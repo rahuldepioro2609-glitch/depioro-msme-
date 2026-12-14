@@ -138,6 +138,12 @@
 | **P089** | Social Media Executive Report & White-Label Client Export | Yes | Yes | Yes | Yes | Built zero-dependency `socialExecutiveReport.ts` + 4 unit tests (weighted 5-pillar 0–100 Social Health Score & Grade `A+`–`D` uniting Meta security, publishing cadence/queue, reach/engagement ROI, inbox responsiveness, and evergreen/A/B optimization; white-label agency branding sanitizer with `#RRGGBB` hex validation & `hideDepioroBranding` toggle; XSS-escaped print/PDF HTML renderer with SVG score ring & `@media print`; structured Markdown exporter); added `GET /api/meta-social/executive-report` & `POST /api/meta-social/executive-report/export` (strict CSP on HTML + `SOCIAL_EXECUTIVE_REPORT_EXPORTED` `AuditLog`) & OpenAPI 3.1; built `SocialExecutiveReportCard.tsx` mounted in `Studio.tsx`; **282/282 tests** + full server/web/mobile builds passing (`PHASE89_VERIFIED_OK`). |
 | **P090** | Social Media Publishing Verification Suite, Posture Audit & Stage 09 Sign-Off | Yes | Yes | Yes | Yes | Built runtime `socialPublishingPosture.ts` (10 built-in Stage 09 controls + live Meta provider/OAuth posture scoring) exposed on `GET /api/ready`, added 4-test cross-engine verification, SEC-01 encryption & OWASP/XSS hardening suite (`socialPublishingPosture.test.ts`), added `verify:social` script (**40/40 Stage 09 tests** passing), verified **286/286 total tests** + full server/web/mobile builds (`PHASE90_STAGE09_VERIFIED_OK`). **Stage 09 Complete.** |
 
+## Stage 10: WhatsApp & Communication Engine (P091–P100)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P091** | Hardened WhatsApp Cloud API Lifecycle, Webhook Security & Template Registry | Yes | Yes | Yes | Yes | Built zero-dependency `whatsappLifecycle.ts` + 4 unit tests (AES-256-GCM workspace token encryption/decryption with idempotent guard, canonical connection state, webhook HMAC/verify-token readiness scorer, Meta Graph WhatsApp error classifier for codes 190/131026/131047/132000/130429, Meta-compliant template validator with sequential `{{1}}..{{N}}` checks, parameter sanitizer/interpolator & 4 Indian MSME starter templates); upgraded `providers/whatsapp.ts` with 10s `AbortController` timeouts, `verifyWhatsAppHealth` & `sendWhatsAppTemplateMessage`; created `routes/whatsappCloud.ts` mounted at `/api/whatsapp` (`/status`, `/config`, `/health/check`, `/disconnect`, `/templates*`, `/templates/seed`, `/templates/:id/test` + `workspace.marketing.manage` RBAC + `AuditLog`) & OpenAPI 3.1; built `WhatsAppCloudCard.tsx` mounted as `Cloud API & Templates` tab in `Marketing.tsx`; **290/290 tests** (283 server + 7 shared) + full server/web/mobile builds passing (`PHASE91_VERIFIED_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -150,7 +156,7 @@
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Complete (10/10) |
 | Stage 08 | P071–P080 | AI Content Studio | Complete (10/10) |
 | Stage 09 | P081–P090 | Social Media Publishing | Complete (10/10) |
-| Stage 10 | P091–P100 | WhatsApp & Communication Engine | Not Started |
+| Stage 10 | P091–P100 | WhatsApp & Communication Engine | In Progress (1/10) |
 | Stage 11 | P101–P110 | CRM & Lead Management | Not Started |
 | Stage 12 | P111–P120 | Marketing Automation | Not Started |
 | Stage 13 | P121–P130 | AI Agents & Business Intelligence | Not Started |

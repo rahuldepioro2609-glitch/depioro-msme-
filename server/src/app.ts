@@ -43,6 +43,7 @@ import { productsRouter } from "./routes/products.js";
 import { publicRouter } from "./routes/public.js";
 import { reportsRouter } from "./routes/reports.js";
 import { supportRouter } from "./routes/support.js";
+import { whatsappCloudRouter } from "./routes/whatsappCloud.js";
 import { whatsappWebhookRouter } from "./routes/whatsappWebhook.js";
 import { serveStoredImage, UPLOAD_DIR } from "./services/images.js";
 
@@ -214,6 +215,7 @@ export function createApp() {
   app.use("/api/ai", ...authed, agentRouter);
   app.use("/api/google", ...authed, googleRouter);
   app.use("/api/meta-social", ...authed, metaRouter);
+  app.use("/api/whatsapp", ...authed, whatsappCloudRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

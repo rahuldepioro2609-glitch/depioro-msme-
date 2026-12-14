@@ -1794,6 +1794,82 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Ticket created" } },
         },
       },
+      "/whatsapp/status": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get workspace WhatsApp Cloud API connection state, AES-256-GCM token encryption status, webhook HMAC readiness score, and template registry KPIs",
+          responses: { "200": { description: "WhatsApp Cloud status, webhook readiness, and template summary" } },
+        },
+      },
+      "/whatsapp/config": {
+        put: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save workspace WhatsApp Cloud API credentials (encrypting the System User access token with AES-256-GCM at rest; requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated WhatsApp Cloud connection metadata" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/whatsapp/health/check": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Verify live WhatsApp Cloud phone number health, display name, and quality rating against Meta Graph API (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Health check diagnostics and updated connection state" } },
+        },
+      },
+      "/whatsapp/disconnect": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Clear workspace-scoped encrypted WhatsApp Cloud credentials and revert to platform defaults (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Disconnected workspace WhatsApp credentials" } },
+        },
+      },
+      "/whatsapp/templates": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "List workspace Meta-compliant WhatsApp message templates with optional category, status, and search filters",
+          responses: { "200": { description: "Template summary KPIs and filtered template list" } },
+        },
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create and validate a Meta-compliant WhatsApp message template (snake_case name, sequential {{1}}..{{N}} variables; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Created template and validation warnings" }, "400": { description: "Validation failed" }, "409": { description: "Duplicate template name" } },
+        },
+      },
+      "/whatsapp/templates/seed": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Seed 4 curated Indian MSME WhatsApp starter templates (order confirmation, payment reminder, festive offer, review request; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Seeded template count and updated registry" } },
+        },
+      },
+      "/whatsapp/templates/{templateId}": {
+        patch: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update a WhatsApp template's body, header, footer, sample parameters, or approval status (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated template" }, "404": { description: "Template not found" } },
+        },
+        delete: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a WhatsApp template from the workspace registry (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Template deleted" }, "404": { description: "Template not found" } },
+        },
+      },
+      "/whatsapp/templates/{templateId}/test": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Interpolate template variables and send a live or mock WhatsApp template test message to an Indian phone number, logging to MessageLog (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Delivery result, rendered preview, and wa.me fallback link" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
