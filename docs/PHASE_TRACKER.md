@@ -143,6 +143,7 @@
 | Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P091** | Hardened WhatsApp Cloud API Lifecycle, Webhook Security & Template Registry | Yes | Yes | Yes | Yes | Built zero-dependency `whatsappLifecycle.ts` + 4 unit tests (AES-256-GCM workspace token encryption/decryption with idempotent guard, canonical connection state, webhook HMAC/verify-token readiness scorer, Meta Graph WhatsApp error classifier for codes 190/131026/131047/132000/130429, Meta-compliant template validator with sequential `{{1}}..{{N}}` checks, parameter sanitizer/interpolator & 4 Indian MSME starter templates); upgraded `providers/whatsapp.ts` with 10s `AbortController` timeouts, `verifyWhatsAppHealth` & `sendWhatsAppTemplateMessage`; created `routes/whatsappCloud.ts` mounted at `/api/whatsapp` (`/status`, `/config`, `/health/check`, `/disconnect`, `/templates*`, `/templates/seed`, `/templates/:id/test` + `workspace.marketing.manage` RBAC + `AuditLog`) & OpenAPI 3.1; built `WhatsAppCloudCard.tsx` mounted as `Cloud API & Templates` tab in `Marketing.tsx`; **290/290 tests** (283 server + 7 shared) + full server/web/mobile builds passing (`PHASE91_VERIFIED_OK`). |
+| **P092** | Two-Way WhatsApp Conversation Inbox, 24-Hour Session Window Tracker & AI Smart Replies | Yes | Yes | Yes | Yes | Built zero-dependency `whatsappInbox.ts` + 4 unit tests (exact 24-hour Meta Customer Service Window countdown & template-only enforcement, English/Hinglish inbound intent classifier including `OPT_OUT`/`PRICE_QUOTE`/`ORDER_INQUIRY`/`PAYMENT_STATUS`/`SUPPORT_ISSUE`, Hinglish/Hindi/English business-grounded smart reply drafter, idempotent `externalId` deduplicating inbox store, demo Indian MSME inquiry seeder, KPI rollup & OWASP formula-safe CSV export); upgraded `providers/whatsapp.ts` (`sendWhatsAppTextMessage`), `routes/whatsappWebhook.ts` (idempotent inbound Meta `messages` ingestion into `WHATSAPP_CONVERSATION_INBOX` + `MessageLog`), `routes/whatsappCloud.ts` (`/inbox`, `/inbox/simulate-inbound`, `/inbox/:threadId/draft`, `/inbox/:threadId/reply` with strict 24h window & opt-out guardrails, `/inbox/:threadId/status`, `/inbox/export` + RBAC + `AuditLog`) & OpenAPI 3.1; built split-pane `WhatsAppInboxCard.tsx` mounted as `2-Way Inbox` tab in `Marketing.tsx`; **294/294 tests** (287 server + 7 shared) + full server/web/mobile builds passing (`PHASE92_VERIFIED_OK`). |
 
 ## Stage Overview (Stages 02–20)
 
@@ -156,7 +157,7 @@
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Complete (10/10) |
 | Stage 08 | P071–P080 | AI Content Studio | Complete (10/10) |
 | Stage 09 | P081–P090 | Social Media Publishing | Complete (10/10) |
-| Stage 10 | P091–P100 | WhatsApp & Communication Engine | In Progress (1/10) |
+| Stage 10 | P091–P100 | WhatsApp & Communication Engine | In Progress (2/10) |
 | Stage 11 | P101–P110 | CRM & Lead Management | Not Started |
 | Stage 12 | P111–P120 | Marketing Automation | Not Started |
 | Stage 13 | P121–P130 | AI Agents & Business Intelligence | Not Started |

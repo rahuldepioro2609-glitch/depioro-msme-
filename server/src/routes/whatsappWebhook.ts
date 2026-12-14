@@ -5,6 +5,13 @@ import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
+import { normalizePhone } from "../lib/phone.js";
+import {
+  normalizeWhatsAppInboxStore,
+  upsertInboundMessage,
+  WHATSAPP_INBOX_RULE_TYPE,
+} from "../lib/whatsappInbox.js";
+import { WHATSAPP_CLOUD_CONFIG_RULE_TYPE } from "../lib/whatsappLifecycle.js";
 
 export const whatsappWebhookRouter = Router();
 
@@ -31,6 +38,21 @@ const statusSchema = z.object({
     .optional(),
 });
 
+const inboundMessageSchema = z.object({
+  id: z.string().min(1),
+  from: z.string().min(6),
+  timestamp: z.string().optional(),
+  type: z.string().optional(),
+  text: z.object({ body: z.string() }).optional(),
+  button: z.object({ text: z.string() }).optional(),
+  interactive: z
+    .object({
+      button_reply: z.object({ title: z.string() }).optional(),
+      list_reply: z.object({ title: z.string() }).optional(),
+    })
+    .optional(),
+});
+
 const webhookPayloadSchema = z.object({
   object: z.string().optional(),
   entry: z.array(
@@ -40,7 +62,22 @@ const webhookPayloadSchema = z.object({
           field: z.string().optional(),
           value: z
             .object({
+              metadata: z
+                .object({
+                  phone_number_id: z.string().optional(),
+                  display_phone_number: z.string().optional(),
+                })
+                .optional(),
+              contacts: z
+                .array(
+                  z.object({
+                    wa_id: z.string().optional(),
+                    profile: z.object({ name: z.string().optional() }).optional(),
+                  }),
+                )
+                .optional(),
               statuses: z.array(statusSchema).optional(),
+              messages: z.array(inboundMessageSchema).optional(),
             })
             .optional(),
         }),
@@ -55,6 +92,15 @@ export interface ParsedWhatsAppStatus {
   mappedStatus: "SENT" | "DELIVERED" | "READ" | "FAILED";
   errorCode?: number;
   errorTitle?: string;
+}
+
+export interface ParsedWhatsAppInbound {
+  id: string;
+  from: string;
+  contactName: string | null;
+  body: string;
+  timestamp: string;
+  phoneNumberId: string | null;
 }
 
 export function verifyMetaSignature(rawBody: Buffer, headerSignature: string, appSecret: string): boolean {
@@ -104,6 +150,69 @@ export function parseWhatsAppStatusEvents(payload: unknown): ParsedWhatsAppStatu
   return events;
 }
 
+export function parseWhatsAppInboundMessages(payload: unknown): ParsedWhatsAppInbound[] | null {
+  const parsed = webhookPayloadSchema.safeParse(payload);
+  if (!parsed.success) return null;
+
+  const messages: ParsedWhatsAppInbound[] = [];
+  for (const entry of parsed.data.entry) {
+    for (const change of entry.changes) {
+      const value = change.value;
+      const phoneNumberId = value?.metadata?.phone_number_id ?? null;
+      const contactByWaId = new Map<string, string>();
+      for (const c of value?.contacts ?? []) {
+        if (c.wa_id && c.profile?.name) {
+          contactByWaId.set(c.wa_id, c.profile.name);
+        }
+      }
+      for (const m of value?.messages ?? []) {
+        const textBody =
+          m.text?.body ??
+          m.button?.text ??
+          m.interactive?.button_reply?.title ??
+          m.interactive?.list_reply?.title ??
+          `[${m.type ?? "media"} message]`;
+        const tsNum = Number(m.timestamp);
+        const timestamp =
+          Number.isFinite(tsNum) && tsNum > 1_000_000_000
+            ? new Date(tsNum * 1000).toISOString()
+            : new Date().toISOString();
+        messages.push({
+          id: m.id,
+          from: m.from,
+          contactName: contactByWaId.get(m.from) ?? null,
+          body: textBody,
+          timestamp,
+          phoneNumberId,
+        });
+      }
+    }
+  }
+  return messages;
+}
+
+async function resolveBusinessIdForWebhook(phoneNumberId: string | null): Promise<string | null> {
+  if (phoneNumberId) {
+    const rules = await prisma.automationRule.findMany({
+      where: { type: WHATSAPP_CLOUD_CONFIG_RULE_TYPE },
+      select: { businessId: true, config: true },
+    });
+    const match = rules.find((r) => {
+      const cfg = r.config as Record<string, unknown> | null;
+      return cfg?.phoneNumberId === phoneNumberId;
+    });
+    if (match) return match.businessId;
+  }
+
+  // Fallback for single-workspace deployments using platform WHATSAPP_PHONE_NUMBER_ID
+  const active = await prisma.business.findMany({
+    where: { archivedAt: null },
+    select: { id: true },
+    take: 2,
+  });
+  return active.length === 1 ? active[0].id : null;
+}
+
 // Meta WhatsApp Cloud API Webhook Verification
 whatsappWebhookRouter.get("/", (req, res) => {
   const mode = String(req.query["hub.mode"] ?? "");
@@ -121,7 +230,7 @@ whatsappWebhookRouter.get("/", (req, res) => {
   return res.status(403).json({ error: "WhatsApp webhook verification failed" });
 });
 
-// Meta WhatsApp Cloud API Delivery Status Webhook (idempotent)
+// Meta WhatsApp Cloud API Delivery Status & Inbound Message Webhook (idempotent)
 whatsappWebhookRouter.post("/", async (req, res) => {
   const signature = String(req.headers["x-hub-signature-256"] ?? "");
   const rawBody = (req as typeof req & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
@@ -135,12 +244,14 @@ whatsappWebhookRouter.post("/", async (req, res) => {
   }
 
   const events = parseWhatsAppStatusEvents(req.body);
-  if (events === null) {
+  const inboundMessages = parseWhatsAppInboundMessages(req.body);
+  if (events === null || inboundMessages === null) {
     throw new HttpError(400, "Malformed WhatsApp webhook payload");
   }
 
   let processed = 0;
   let duplicates = 0;
+  let inboundIngested = 0;
 
   for (const ev of events) {
     const eventId = `WA:${ev.id}:${ev.status}`;
@@ -191,5 +302,80 @@ whatsappWebhookRouter.post("/", async (req, res) => {
     processed += 1;
   }
 
-  res.json({ ok: true, processed, duplicates });
+  for (const inMsg of inboundMessages) {
+    const eventId = `WA:IN:${inMsg.id}`;
+    const existing = await prisma.paymentWebhookEvent.findUnique({ where: { eventId } });
+    if (existing) {
+      duplicates += 1;
+      continue;
+    }
+
+    await prisma.paymentWebhookEvent.create({
+      data: {
+        provider: "WHATSAPP",
+        eventId,
+        eventType: "message.inbound",
+        payload: {
+          id: inMsg.id,
+          from: inMsg.from,
+          phoneNumberId: inMsg.phoneNumberId,
+        },
+      },
+    });
+
+    const businessId = await resolveBusinessIdForWebhook(inMsg.phoneNumberId);
+    if (businessId) {
+      const normalized = normalizePhone(inMsg.from) ?? `+${inMsg.from.replace(/\D/g, "")}`;
+      const customer = await prisma.customer.findFirst({
+        where: { businessId, phone: normalized },
+        select: { id: true, name: true },
+      });
+
+      const rule = await prisma.automationRule.findUnique({
+        where: { businessId_type: { businessId, type: WHATSAPP_INBOX_RULE_TYPE } },
+        select: { config: true },
+      });
+      const store = normalizeWhatsAppInboxStore(rule?.config);
+      const { store: nextStore } = upsertInboundMessage(store, {
+        phone: normalized,
+        contactName: customer?.name ?? inMsg.contactName ?? normalized,
+        customerId: customer?.id ?? null,
+        body: inMsg.body,
+        externalId: inMsg.id,
+        timestamp: inMsg.timestamp,
+      });
+
+      await prisma.automationRule.upsert({
+        where: { businessId_type: { businessId, type: WHATSAPP_INBOX_RULE_TYPE } },
+        create: {
+          businessId,
+          type: WHATSAPP_INBOX_RULE_TYPE,
+          enabled: true,
+          config: nextStore as unknown as object,
+        },
+        update: {
+          config: nextStore as unknown as object,
+        },
+      });
+
+      await prisma.messageLog.create({
+        data: {
+          businessId,
+          customerId: customer?.id ?? null,
+          channel: "WHATSAPP",
+          kind: "INBOUND",
+          provider: "meta",
+          to: normalized,
+          body: inMsg.body.slice(0, 2000),
+          status: "DELIVERED",
+          providerRef: inMsg.id,
+        },
+      });
+      inboundIngested += 1;
+    }
+
+    processed += 1;
+  }
+
+  res.json({ ok: true, processed, duplicates, inboundIngested });
 });

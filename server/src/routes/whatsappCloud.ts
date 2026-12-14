@@ -29,7 +29,20 @@ import {
   type WhatsAppTemplateRegistryStore,
 } from "../lib/whatsappLifecycle.js";
 import {
+  appendOutboundMessage,
+  buildDemoInboundMessages,
+  draftWhatsAppSmartReply,
+  evaluateSessionWindow,
+  formatWhatsAppInboxCsv,
+  normalizeWhatsAppInboxStore,
+  summarizeWhatsAppInbox,
+  upsertInboundMessage,
+  WHATSAPP_INBOX_RULE_TYPE,
+  type WhatsAppInboxStore,
+} from "../lib/whatsappInbox.js";
+import {
   sendWhatsAppTemplateMessage,
+  sendWhatsAppTextMessage,
   verifyWhatsAppHealth,
   waLink,
 } from "../providers/whatsapp.js";
@@ -556,4 +569,253 @@ whatsappCloudRouter.post("/templates/:templateId/test", requireWorkspacePermissi
     renderedBody,
     waLink: waLink(toE164, renderedBody),
   });
+});
+
+// ---------------------------------------------------------------- Two-Way Conversation Inbox & 24h Session Window (Phase 92)
+
+async function loadInboxStore(businessId: string): Promise<WhatsAppInboxStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: WHATSAPP_INBOX_RULE_TYPE } },
+    select: { config: true },
+  });
+  return normalizeWhatsAppInboxStore(rule?.config);
+}
+
+async function saveInboxStore(businessId: string, store: WhatsAppInboxStore): Promise<void> {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: WHATSAPP_INBOX_RULE_TYPE } },
+    create: {
+      businessId,
+      type: WHATSAPP_INBOX_RULE_TYPE,
+      enabled: true,
+      config: store as unknown as object,
+    },
+    update: {
+      config: store as unknown as object,
+    },
+  });
+}
+
+whatsappCloudRouter.get("/inbox", async (req, res) => {
+  const b = biz(req);
+  const store = await loadInboxStore(b.id);
+  const summary = summarizeWhatsAppInbox(store.threads, {
+    status: typeof req.query.status === "string" ? req.query.status : undefined,
+    intent: typeof req.query.intent === "string" ? req.query.intent : undefined,
+    window: typeof req.query.window === "string" ? req.query.window : undefined,
+    q: typeof req.query.q === "string" ? req.query.q : undefined,
+  });
+  res.json(summary);
+});
+
+whatsappCloudRouter.post("/inbox/simulate-inbound", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      seedDemo: z.boolean().optional(),
+      phone: z.string().trim().min(8).max(20).optional(),
+      contactName: z.string().trim().max(80).optional(),
+      message: z.string().trim().min(1).max(1000).optional(),
+    })
+    .parse(req.body ?? {});
+
+  let store = await loadInboxStore(b.id);
+  let addedCount = 0;
+
+  if (body.seedDemo || !body.phone) {
+    for (const demo of buildDemoInboundMessages(b.name)) {
+      const resUp = upsertInboundMessage(store, demo);
+      store = resUp.store;
+      if (!resUp.duplicate) addedCount++;
+    }
+  } else {
+    const normalized = normalizePhone(body.phone);
+    if (!normalized) {
+      throw new HttpError(400, "Enter a valid 10-digit Indian phone number.");
+    }
+    const resUp = upsertInboundMessage(store, {
+      phone: normalized,
+      contactName: body.contactName || normalized,
+      body: body.message || "Hello, I have a query.",
+    });
+    store = resUp.store;
+    if (!resUp.duplicate) addedCount++;
+  }
+
+  await saveInboxStore(b.id, store);
+  res.status(201).json({
+    ok: true,
+    addedCount,
+    ...summarizeWhatsAppInbox(store.threads),
+  });
+});
+
+whatsappCloudRouter.post("/inbox/:threadId/draft", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const threadId = param(req, "threadId");
+  const body = z
+    .object({ language: z.enum(["hinglish", "hindi", "english"]).optional() })
+    .parse(req.body ?? {});
+
+  const store = await loadInboxStore(b.id);
+  const idx = store.threads.findIndex((t) => t.id === threadId);
+  if (idx === -1) throw notFound("Conversation");
+
+  const lang = (body.language ?? b.aiLanguage ?? "hinglish") as "hinglish" | "hindi" | "english";
+  const draft = draftWhatsAppSmartReply({
+    thread: store.threads[idx],
+    businessName: b.name,
+    city: b.city,
+    phone: b.phone,
+    language: lang,
+  });
+
+  store.threads[idx] = { ...store.threads[idx], aiDraft: draft };
+  await saveInboxStore(b.id, store);
+
+  res.json({ ok: true, draft, thread: store.threads[idx] });
+});
+
+whatsappCloudRouter.post("/inbox/:threadId/reply", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const threadId = param(req, "threadId");
+  const body = z
+    .object({
+      text: z.string().trim().min(1).max(2000).optional(),
+      templateId: z.string().trim().min(1).optional(),
+      params: z.array(z.string().max(200)).max(12).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const [store, cfg, registry] = await Promise.all([
+    loadInboxStore(b.id),
+    loadCloudConfig(b.id),
+    loadTemplateRegistry(b.id),
+  ]);
+  const thread = store.threads.find((t) => t.id === threadId);
+  if (!thread) throw notFound("Conversation");
+  if (thread.optedOut) {
+    throw new HttpError(400, "This contact has opted out (STOP). Outbound replies are blocked.");
+  }
+
+  const win = evaluateSessionWindow(thread.lastInboundAt);
+  const { token } = decryptWhatsAppToken(cfg.encryptedAccessToken);
+  const creds = {
+    accessToken: token ?? undefined,
+    phoneNumberId: cfg.phoneNumberId ?? undefined,
+    apiVersion: cfg.apiVersion,
+  };
+
+  let outboundBody = "";
+  let templateName: string | null = null;
+  let sendResult;
+
+  if (body.templateId) {
+    const tpl = registry.templates.find((t) => t.id === body.templateId);
+    if (!tpl) throw notFound("Template");
+    const params = body.params?.length ? body.params : tpl.sampleParams;
+    outboundBody = interpolateWhatsAppTemplate(tpl.bodyText, params);
+    templateName = tpl.name;
+    sendResult = await sendWhatsAppTemplateMessage(
+      thread.phone,
+      {
+        name: tpl.name,
+        language: tpl.language,
+        params: params.slice(0, tpl.variableCount),
+        previewBody: outboundBody,
+      },
+      creds,
+    );
+  } else {
+    if (!win.open) {
+      throw new HttpError(
+        400,
+        "24-hour Meta customer service window has expired. Select an approved template to re-engage this customer.",
+      );
+    }
+    if (!body.text) {
+      throw new HttpError(400, "Enter a reply message or select a template.");
+    }
+    outboundBody = body.text;
+    sendResult = await sendWhatsAppTextMessage(thread.phone, outboundBody, creds);
+  }
+
+  const { store: nextStore, thread: updatedThread } = appendOutboundMessage(store, thread.id, {
+    body: outboundBody,
+    status: sendResult.ok ? "SENT" : "FAILED",
+    templateName,
+    providerRef: sendResult.ref ?? null,
+  });
+  await saveInboxStore(b.id, nextStore);
+
+  await prisma.messageLog.create({
+    data: {
+      businessId: b.id,
+      customerId: thread.customerId,
+      channel: "WHATSAPP",
+      kind: templateName ? "INBOX_TEMPLATE_REPLY" : "INBOX_REPLY",
+      provider: sendResult.provider,
+      to: thread.phone,
+      body: outboundBody,
+      status: sendResult.ok ? "SENT" : "FAILED",
+      providerRef: sendResult.ref ?? null,
+      error: sendResult.error ?? null,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_INBOX_REPLIED",
+      targetType: "WhatsAppConversation",
+      targetId: thread.id,
+      meta: {
+        usedTemplate: Boolean(templateName),
+        templateName,
+        ok: sendResult.ok,
+        provider: sendResult.provider,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: sendResult.ok,
+    result: sendResult,
+    thread: updatedThread,
+    waLink: waLink(thread.phone, outboundBody),
+  });
+});
+
+whatsappCloudRouter.patch("/inbox/:threadId/status", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const threadId = param(req, "threadId");
+  const body = z
+    .object({
+      status: z.enum(["OPEN", "PENDING", "RESOLVED"]).optional(),
+      markRead: z.boolean().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const store = await loadInboxStore(b.id);
+  const idx = store.threads.findIndex((t) => t.id === threadId);
+  if (idx === -1) throw notFound("Conversation");
+
+  store.threads[idx] = {
+    ...store.threads[idx],
+    ...(body.status ? { status: body.status } : {}),
+    ...(body.markRead ? { unreadCount: 0 } : {}),
+  };
+  await saveInboxStore(b.id, store);
+
+  res.json({ ok: true, thread: store.threads[idx] });
+});
+
+whatsappCloudRouter.get("/inbox/export", async (req, res) => {
+  const b = biz(req);
+  const store = await loadInboxStore(b.id);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-whatsapp-inbox.csv"');
+  return res.send(formatWhatsAppInboxCsv(store.threads));
 });

@@ -287,6 +287,74 @@ export async function sendWhatsAppTemplateMessage(
   }
 }
 
+/**
+ * Sends a free-form text message inside an active 24-hour customer service window using
+ * workspace-scoped encrypted credentials or platform credentials, with mock fallback in local dev.
+ */
+export async function sendWhatsAppTextMessage(
+  toE164: string,
+  body: string,
+  creds?: Partial<WhatsAppCloudCredentials>,
+): Promise<SendResult> {
+  const token = creds?.accessToken?.trim() || config.whatsapp.token;
+  const phoneNumberId = creds?.phoneNumberId?.trim() || config.whatsapp.phoneNumberId;
+  const apiVersion = creds?.apiVersion?.trim() || config.whatsapp.apiVersion || "v21.0";
+
+  if ((!token || !phoneNumberId) && config.whatsapp.provider !== "meta") {
+    console.log(`\n[whatsapp:mock:reply] → ${toE164}\n${body}\n`);
+    return { ok: true, provider: "mock", ref: `mock-reply-${Date.now()}` };
+  }
+
+  if (!token || !phoneNumberId) {
+    return {
+      ok: false,
+      provider: "meta",
+      error: "WhatsApp Cloud API credentials are not configured.",
+      errorCode: "MISSING_CREDENTIALS",
+      retryable: false,
+    };
+  }
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(phoneNumberId)}/messages`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: waDigits(toE164),
+          type: "text",
+          text: { preview_url: true, body },
+        }),
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      messages?: { id: string }[];
+      error?: { code?: number; message?: string };
+    };
+    if (!res.ok) {
+      const classified = classifyWhatsAppGraphError(data.error?.code, data.error?.message ?? `HTTP ${res.status}`);
+      return {
+        ok: false,
+        provider: "meta",
+        error: classified.userMessage,
+        errorCode: classified.code,
+        retryable: classified.retryable,
+      };
+    }
+    return { ok: true, provider: "meta", ref: data.messages?.[0]?.id };
+  } catch (e) {
+    return {
+      ok: false,
+      provider: "meta",
+      error: e instanceof Error ? e.message : "Network error sending WhatsApp reply",
+      errorCode: "NETWORK_TIMEOUT",
+      retryable: true,
+    };
+  }
+}
+
 /** Free click-to-chat link. Opens the shop owner's own WhatsApp with the message pre-filled. */
 export function waLink(toE164: string, body: string): string {
   return `https://wa.me/${waDigits(toE164)}?text=${encodeURIComponent(body)}`;

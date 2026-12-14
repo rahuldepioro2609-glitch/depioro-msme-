@@ -4,6 +4,7 @@ import { CalendarClock, Megaphone, MessageCircle, PhoneCall, Plus, Send, Trash2,
 import { useEffect, useState } from "react";
 import { PosterMaker } from "../components/PosterMaker";
 import { WhatsAppCloudCard } from "../components/WhatsAppCloudCard";
+import { WhatsAppInboxCard } from "../components/WhatsAppInboxCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, errorText, useToast } from "../components/ui";
 import { api, del, post } from "../lib/api";
 import { BUSINESS_TOOLS } from "../lib/features";
@@ -14,7 +15,7 @@ const STATUS_COLOR = { DRAFT: "gray", SCHEDULED: "blue", SENDING: "amber", SENT:
 const AUDIENCE_LABEL = { ALL: tr("All customers"), DUE: tr("Customers with dues"), TAG: tr("Tag"), SELECTED: tr("Selected") };
 
 export function MarketingPage() {
-  const [tab, setTab] = useState<"campaigns" | "cloud" | "poster">("campaigns");
+  const [tab, setTab] = useState<"campaigns" | "inbox" | "cloud" | "poster">("campaigns");
   const [creating, setCreating] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
@@ -45,9 +46,12 @@ export function MarketingPage() {
           )
         }
       />
-      <div className="mb-4 inline-flex gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
+      <div className="mb-4 inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
         <button onClick={() => setTab("campaigns")} className={cx("rounded-lg px-4 py-1.5", tab === "campaigns" ? "bg-white shadow-sm" : "text-slate-600")}>
           {tr("Campaigns")}
+        </button>
+        <button onClick={() => setTab("inbox")} className={cx("rounded-lg px-4 py-1.5", tab === "inbox" ? "bg-white shadow-sm" : "text-slate-600")}>
+          {tr("2-Way Inbox")}
         </button>
         <button onClick={() => setTab("cloud")} className={cx("rounded-lg px-4 py-1.5", tab === "cloud" ? "bg-white shadow-sm" : "text-slate-600")}>
           {tr("Cloud API & Templates")}
@@ -59,6 +63,8 @@ export function MarketingPage() {
 
       {tab === "poster" ? (
         <PosterMaker />
+      ) : tab === "inbox" ? (
+        <WhatsAppInboxCard />
       ) : tab === "cloud" ? (
         <WhatsAppCloudCard />
       ) : isLoading ? (

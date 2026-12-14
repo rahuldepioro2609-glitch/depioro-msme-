@@ -1870,6 +1870,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Delivery result, rendered preview, and wa.me fallback link" } },
         },
       },
+      "/whatsapp/inbox": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "List two-way WhatsApp conversation threads with live 24-hour Meta session window countdowns, intent tags, unread counts, and KPIs",
+          responses: { "200": { description: "Inbox KPIs and enriched conversation threads" } },
+        },
+      },
+      "/whatsapp/inbox/simulate-inbound": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Seed demo Indian MSME inbound inquiries or log a custom inbound customer WhatsApp message into the two-way inbox (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Updated inbox KPIs and threads" } },
+        },
+      },
+      "/whatsapp/inbox/{threadId}/draft": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate a business-grounded Hinglish, Hindi, or English AI smart reply draft tailored to the thread's detected intent (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Generated reply draft and updated thread" } },
+        },
+      },
+      "/whatsapp/inbox/{threadId}/reply": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send a WhatsApp reply enforcing Meta's 24-hour session window (free-form text while open, approved template required when expired) and opt-out protection (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Delivery result, updated thread, and wa.me link" }, "400": { description: "24h window expired without template or opted-out contact" } },
+        },
+      },
+      "/whatsapp/inbox/{threadId}/status": {
+        patch: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update conversation thread status (OPEN, PENDING, RESOLVED) or mark messages as read (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated conversation thread" } },
+        },
+      },
+      "/whatsapp/inbox/export": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export two-way WhatsApp conversation threads and 24-hour session window statuses as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
