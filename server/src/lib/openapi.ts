@@ -1200,6 +1200,28 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "HTML or Markdown report download" } },
         },
       },
+      "/ai/brand-dna": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get workspace Brand Kit & Content DNA profile (voice tone, colors, poster theme, audience, USPs, offers, hashtags, CTAs, banned words), completeness score, and compiled AI prompt memory",
+          responses: { "200": { description: "Brand DNA profile and completeness score" } },
+        },
+        put: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update workspace Brand Kit & Content DNA profile with audit logging (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Saved Brand DNA profile and completeness score" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/ai/brand-dna/audit-copy": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Audit a social caption and hashtags against the workspace Brand DNA guardrails (banned words, emoji density, brand hashtag alignment)",
+          responses: { "200": { description: "Brand copy audit score, violations, and suggestions" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

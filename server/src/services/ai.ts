@@ -175,6 +175,7 @@ export interface PostRequest {
   products?: { name: string; price: number; mrp: number | null }[];
   language: Lang;
   count: number;
+  brandDnaContext?: string | null;
 }
 
 const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
@@ -191,6 +192,7 @@ export async function generatePosts(b: Business, req: PostRequest): Promise<Post
       "if no offer is given, write a greeting or general invitation instead and leave the badge empty. Keep posts respectful of all communities.",
     prompt: [
       businessContext(b),
+      req.brandDnaContext || null,
       `Post type: ${req.kind}`,
       req.occasion ? `Occasion: ${req.occasion}` : null,
       req.topic ? `Owner's note: ${req.topic}` : null,
@@ -367,7 +369,7 @@ export type RewrittenPost = z.infer<typeof RewrittenPost>;
 
 export async function rewritePost(
   b: Business,
-  input: { caption: string; headline: string; subtext: string; hashtags: string[]; instruction: string; language: Lang },
+  input: { caption: string; headline: string; subtext: string; hashtags: string[]; instruction: string; language: Lang; brandDnaContext?: string | null },
 ): Promise<RewrittenPost> {
   if (!aiLive()) {
     const instr = input.instruction.toLowerCase();
@@ -395,13 +397,16 @@ export async function rewritePost(
       "You are Depioro AI, a social media editor for small Indian local businesses. Improve the draft post strictly following the owner's instruction without inventing discounts or false claims.",
     prompt: [
       businessContext(b),
+      input.brandDnaContext || null,
       LANG_RULE[input.language],
       `Current headline: ${input.headline}`,
       `Current subtext: ${input.subtext}`,
       `Current caption: ${input.caption}`,
       `Current hashtags: ${input.hashtags.join(" ")}`,
       `Owner's instruction: ${input.instruction}`,
-    ].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
     effort: "low",
   });
   return {

@@ -3,9 +3,21 @@ import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import {
+  auditCaptionAgainstBrandDna,
+  BRAND_VOICE_TONES,
+  buildBrandDnaPromptContext,
+  CONTENT_LANGUAGES,
+  deriveStarterBrandDna,
+  EMOJI_DENSITIES,
+  evaluateBrandDnaCompleteness,
+  normalizeContentBrandDna,
+  POSTER_THEMES,
+} from "../lib/contentBrandDna.js";
 import { upcomingFestivals } from "../lib/festivals.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
 import { placesEnabled, searchPlaces } from "../providers/places.js";
@@ -23,6 +35,26 @@ export const aiRouter = Router();
 const lang = z.enum(["hinglish", "hindi", "english"]);
 const langOf = (b: { aiLanguage: string }, v?: string): Lang => (lang.safeParse(v).success ? (v as Lang) : (lang.safeParse(b.aiLanguage).success ? (b.aiLanguage as Lang) : "hinglish"));
 
+const BRAND_DNA_RULE_TYPE = "CONTENT_BRAND_DNA";
+
+async function loadWorkspaceBrandDna(b: ReturnType<typeof biz>) {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: BRAND_DNA_RULE_TYPE } },
+  });
+  const configured = Boolean(rule && rule.config && typeof rule.config === "object");
+  const dna = configured
+    ? normalizeContentBrandDna(rule!.config, b)
+    : deriveStarterBrandDna(b);
+  return {
+    dna,
+    starterDna: deriveStarterBrandDna(b),
+    configured,
+    updatedAt: rule?.updatedAt ?? null,
+    completeness: evaluateBrandDnaCompleteness(dna),
+    promptContext: buildBrandDnaPromptContext(b, dna),
+  };
+}
+
 aiRouter.get("/status", (req, res) => {
   const b = biz(req);
   res.json({
@@ -35,6 +67,104 @@ aiRouter.get("/status", (req, res) => {
 
 aiRouter.get("/festivals", (_req, res) => {
   res.json(upcomingFestivals(150));
+});
+
+// ---------------------------------------------------------------- brand kit & content DNA (Phase 71)
+
+const brandDnaSchema = z.object({
+  voiceTone: z.enum(BRAND_VOICE_TONES).optional(),
+  preferredLanguage: z.enum(CONTENT_LANGUAGES).optional(),
+  primaryColor: z.string().trim().max(16).optional(),
+  secondaryColor: z.string().trim().max(16).optional(),
+  posterTheme: z.enum(POSTER_THEMES).optional(),
+  tagline: z.string().max(120).optional(),
+  targetAudience: z.string().max(240).optional(),
+  uspPoints: z.union([z.array(z.string().max(90)).max(6), z.string().max(800)]).optional(),
+  signatureOffers: z.union([z.array(z.string().max(110)).max(5), z.string().max(800)]).optional(),
+  brandHashtags: z.union([z.array(z.string().max(40)).max(12), z.string().max(600)]).optional(),
+  callToActions: z.union([z.array(z.string().max(70)).max(5), z.string().max(500)]).optional(),
+  bannedWords: z.union([z.array(z.string().max(40)).max(12), z.string().max(600)]).optional(),
+  emojiDensity: z.enum(EMOJI_DENSITIES).optional(),
+});
+
+aiRouter.get("/brand-dna", async (req, res) => {
+  const b = biz(req);
+  const loaded = await loadWorkspaceBrandDna(b);
+  res.json({
+    ...loaded,
+    options: {
+      voiceTones: BRAND_VOICE_TONES,
+      languages: CONTENT_LANGUAGES,
+      posterThemes: POSTER_THEMES,
+      emojiDensities: EMOJI_DENSITIES,
+    },
+  });
+});
+
+aiRouter.put("/brand-dna", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const parsed = brandDnaSchema.parse(req.body ?? {});
+  const dna = normalizeContentBrandDna(parsed, b);
+  const saved = await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: BRAND_DNA_RULE_TYPE } },
+    create: {
+      businessId: b.id,
+      type: BRAND_DNA_RULE_TYPE,
+      enabled: true,
+      config: dna as unknown as object,
+    },
+    update: {
+      enabled: true,
+      config: dna as unknown as object,
+    },
+  });
+
+  const completeness = evaluateBrandDnaCompleteness(dna);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "CONTENT_BRAND_DNA_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        voiceTone: dna.voiceTone,
+        preferredLanguage: dna.preferredLanguage,
+        posterTheme: dna.posterTheme,
+        completenessScore: completeness.score,
+        grade: completeness.grade,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    dna,
+    starterDna: deriveStarterBrandDna(b),
+    configured: true,
+    updatedAt: saved.updatedAt,
+    completeness,
+    promptContext: buildBrandDnaPromptContext(b, dna),
+    options: {
+      voiceTones: BRAND_VOICE_TONES,
+      languages: CONTENT_LANGUAGES,
+      posterThemes: POSTER_THEMES,
+      emojiDensities: EMOJI_DENSITIES,
+    },
+  });
+});
+
+aiRouter.post("/brand-dna/audit-copy", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      caption: z.string().trim().min(1).max(2200),
+      hashtags: z.array(z.string().max(60)).max(30).default([]),
+    })
+    .parse(req.body ?? {});
+  const { dna, completeness } = await loadWorkspaceBrandDna(b);
+  const audit = auditCaptionAgainstBrandDna(body.caption, body.hashtags, dna);
+  res.json({ audit, completeness });
 });
 
 // ---------------------------------------------------------------- posts
@@ -51,11 +181,15 @@ aiRouter.post("/posts/generate", async (req, res) => {
       productIds: z.array(z.string()).max(5).default([]),
       language: lang.optional(),
       count: z.number().int().min(1).max(4).default(3),
+      useBrandDna: z.boolean().default(true),
     })
     .parse(req.body);
-  const products = body.productIds.length
-    ? await prisma.product.findMany({ where: { businessId: b.id, id: { in: body.productIds } }, select: { name: true, price: true, mrp: true, gstRate: true } })
-    : [];
+  const [products, brandState] = await Promise.all([
+    body.productIds.length
+      ? prisma.product.findMany({ where: { businessId: b.id, id: { in: body.productIds } }, select: { name: true, price: true, mrp: true, gstRate: true } })
+      : Promise.resolve([]),
+    body.useBrandDna ? loadWorkspaceBrandDna(b) : Promise.resolve(null),
+  ]);
   const ideas = await withAiCredits(b.id, "AI_POST", () =>
     generatePosts(b, {
       kind: body.kind,
@@ -63,11 +197,17 @@ aiRouter.post("/posts/generate", async (req, res) => {
       topic: body.topic,
       // customers see GST-inclusive prices
       products: products.map((p) => ({ name: p.name, price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price, mrp: p.mrp })),
-      language: langOf(b, body.language),
+      language: langOf(b, body.language ?? brandState?.dna.preferredLanguage),
       count: body.count,
+      brandDnaContext: brandState?.promptContext ?? null,
     }),
   );
-  res.json({ ideas, mode: aiStatus().mode });
+  res.json({
+    ideas,
+    mode: aiStatus().mode,
+    brandDnaApplied: Boolean(brandState),
+    brandAudits: brandState ? ideas.map((i) => auditCaptionAgainstBrandDna(i.caption, i.hashtags, brandState.dna)) : [],
+  });
 });
 
 aiRouter.post("/posts/rewrite", async (req, res) => {
@@ -80,10 +220,23 @@ aiRouter.post("/posts/rewrite", async (req, res) => {
       hashtags: z.array(z.string().max(60)).max(30).default([]),
       instruction: z.string().trim().min(2).max(200),
       language: lang.optional(),
+      useBrandDna: z.boolean().default(true),
     })
     .parse(req.body);
-  const rewritten = await withAiCredits(b.id, "AI_REWRITE", () => rewritePost(b, { ...body, language: langOf(b, body.language) }));
-  res.json({ idea: rewritten, mode: aiStatus().mode });
+  const brandState = body.useBrandDna ? await loadWorkspaceBrandDna(b) : null;
+  const rewritten = await withAiCredits(b.id, "AI_REWRITE", () =>
+    rewritePost(b, {
+      ...body,
+      language: langOf(b, body.language ?? brandState?.dna.preferredLanguage),
+      brandDnaContext: brandState?.promptContext ?? null,
+    }),
+  );
+  res.json({
+    idea: rewritten,
+    mode: aiStatus().mode,
+    brandDnaApplied: Boolean(brandState),
+    brandAudit: brandState ? auditCaptionAgainstBrandDna(rewritten.caption, rewritten.hashtags, brandState.dna) : null,
+  });
 });
 
 const postSchema = z.object({
