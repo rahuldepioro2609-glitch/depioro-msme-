@@ -9,6 +9,7 @@ import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { getAuthSecurityPosture } from "./lib/authPosture.js";
 import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
+import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
 import { getMultiTenancyPosture } from "./lib/tenancyPosture.js";
 import { cacheStore } from "./lib/cache.js";
 import { csrfProtectionMiddleware } from "./lib/cookies.js";
@@ -159,6 +160,7 @@ export function createApp() {
         authPosture: getAuthSecurityPosture(),
         tenancyPosture: getMultiTenancyPosture(),
         gbpPosture: getGbpEcosystemPosture(),
+        localSeoPosture: getLocalSeoPosture(),
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
