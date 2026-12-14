@@ -10,6 +10,7 @@ import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { getAuthSecurityPosture } from "./lib/authPosture.js";
 import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
+import { getReputationPosture } from "./lib/reputationPosture.js";
 import { getMultiTenancyPosture } from "./lib/tenancyPosture.js";
 import { cacheStore } from "./lib/cache.js";
 import { csrfProtectionMiddleware } from "./lib/cookies.js";
@@ -161,6 +162,7 @@ export function createApp() {
         tenancyPosture: getMultiTenancyPosture(),
         gbpPosture: getGbpEcosystemPosture(),
         localSeoPosture: getLocalSeoPosture(),
+        reputationPosture: getReputationPosture(),
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
