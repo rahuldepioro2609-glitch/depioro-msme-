@@ -102,6 +102,7 @@
 | **P063** | Review Generation Campaigns & Smart Review Funnel | Yes | Yes | Yes | Yes | Added `ReviewCampaign` & `ReviewFunnelResponse` Prisma models (`prisma generate` verified); built `reviewFunnel.ts` + 4 unit tests (slug generator, happy-star Google redirect vs. private recovery feedback router, WhatsApp invite formatter, CTR/completion/recovery metrics); added `/ai/reviews/campaigns*`, `/dispatch`, `/funnel-responses/:id/resolve`, and public `/public/review-funnel/:slug*` + OpenAPI 3.1; built `PublicReviewFunnel.tsx` (`/r/:slug`) and `ReviewCampaignsCard.tsx` mounted in `Reviews.tsx`; 178/178 tests + full builds passing. |
 | **P064** | Review QR Poster Studio, Counter Signage & Printable Kits | Yes | Yes | Yes | Yes | Built zero-dependency `reviewPosterKit.ts` + 4 unit tests (4 print formats: A4 Poster, A5 Tent, 4×6 2-up Standee, 3×3 4-up Receipt Sticker; 5 themes; 3 languages; XSS-escaped multi-up HTML/PDF print sheet renderer); added `GET /ai/reviews/qr-kit` & `POST /ai/reviews/qr-kit/export` (strict CSP) + OpenAPI 3.1; upgraded `ReviewQrPoster.tsx` into full QR Poster Studio supporting direct Google links & Smart Review Funnel campaigns; 182/182 tests + full builds passing. |
 | **P065** | AI Review Reply Templates, Brand Voice & Multilingual Library | Yes | Yes | Yes | Yes | Added `ReviewReplyTemplate` Prisma model (`prisma generate` verified); built `reviewTemplates.ts` + 4 unit tests (brand voice normalizer, variable interpolation renderer with sign-off & emoji controls, star/topic category recommender, 9 Hinglish/Hindi/English starter templates); added `/ai/reviews/templates*` (`/seed`, `/:id/apply`) & `PUT /ai/reviews/brand-voice` (`workspace.marketing.manage` RBAC) + OpenAPI 3.1; built `ReviewTemplatesCard.tsx` (Templates + Brand Voice tabs, language filters, variable chip inserter) mounted in `Reviews.tsx`; 186/186 tests + full builds passing. |
+| **P066** | Embeddable Review Widgets, Trust Badges & Storefront Social Proof | Yes | Yes | Yes | Yes | Built zero-dependency `reviewWidget.ts` + 4 unit tests (config normalizer with hex/bounds & deduped pinning, curated review aggregator & trust grade, XSS-safe 5-layout HTML widget renderer `GRID`/`CAROUSEL`/`LIST`/`BADGE`/`FLOATING`, SVG Trust Badge generator, iframe/JS/SVG/JSON embed snippets); added `GET/PUT /ai/reviews/widget` (`workspace.marketing.manage` + `AuditLog`), public `/public/review-widget/:slug` (`/embed` with strict CSP + `frame-ancestors *`, `/badge.svg`), live social proof payload on `/public/store/:slug` + OpenAPI 3.1; built `ReviewWidgetStudioCard.tsx` in `Reviews.tsx` and Verified Customer Reviews section in `PublicStore.tsx`; 190/190 tests + full builds passing. |
 
 ## Stage Overview (Stages 02–20)
 
@@ -112,7 +113,7 @@
 | Stage 04 | P031–P040 | Business Management & Multi-Tenancy | Complete (10/10) |
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Complete (10/10) |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Complete (10/10) |
-| Stage 07 | P061–P070 | Reviews & Reputation Management | In Progress (5/10) |
+| Stage 07 | P061–P070 | Reviews & Reputation Management | In Progress (6/10) |
 | Stage 08 | P071–P080 | AI Content Studio | Not Started |
 | Stage 09 | P081–P090 | Social Media Publishing | Not Started |
 | Stage 10 | P091–P100 | WhatsApp & Communication Engine | Not Started |

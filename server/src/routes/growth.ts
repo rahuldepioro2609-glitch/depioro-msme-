@@ -68,6 +68,13 @@ import {
   TEMPLATE_VARIABLES,
 } from "../lib/reviewTemplates.js";
 import {
+  buildReviewWidgetPayload,
+  generateWidgetEmbedSnippets,
+  normalizeReviewWidgetConfig,
+  WIDGET_LAYOUTS,
+  WIDGET_THEMES,
+} from "../lib/reviewWidget.js";
+import {
   buildLocalSeoExecutiveReport,
   formatLocalSeoExecutiveReportMarkdown,
   renderLocalSeoExecutiveReportHtml,
@@ -749,170 +756,133 @@ growthRouter.post("/reviews/templates/:id/apply", requireWorkspacePermission("wo
   res.json({ rendered });
 });
 
-// ---------------------------------------------------------------- review reply templates & brand voice
+// ---------------------------------------------------------------- embeddable review widgets & trust badges
 
-growthRouter.get("/reviews/templates", async (req, res) => {
-  const b = biz(req);
-  const [templates, voiceRule] = await Promise.all([
-    prisma.reviewReplyTemplate.findMany({
-      where: { businessId: b.id },
-      orderBy: [{ isDefault: "desc" }, { usageCount: "desc" }, { createdAt: "desc" }],
-      take: 100,
+async function resolveBusinessWidgetState(b: ReturnType<typeof biz>, reqOrigin: string) {
+  const [widgetRule, reviews, activeCampaign] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: "REVIEW_WIDGET_CONFIG" } },
     }),
-    prisma.automationRule.findUnique({ where: { businessId_type: { businessId: b.id, type: "REVIEW_BRAND_VOICE" } } }),
-  ]);
-  const brandVoice = normalizeBrandVoice(voiceRule?.config, b.aiLanguage, b.phone);
-  res.json({
-    templates,
-    brandVoice,
-    variables: TEMPLATE_VARIABLES,
-    categories: REVIEW_TEMPLATE_CATEGORIES,
-    languages: REVIEW_REPLY_LANGUAGES,
-    tones: REVIEW_REPLY_TONES,
-    starterCount: STARTER_REVIEW_TEMPLATES.length,
-  });
-});
-
-growthRouter.post("/reviews/templates", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
-  const b = biz(req);
-  const body = z
-    .object({
-      name: z.string().trim().min(2).max(80),
-      category: z.enum(REVIEW_TEMPLATE_CATEGORIES as [string, ...string[]]).default("POSITIVE_5STAR"),
-      language: z.enum(REVIEW_REPLY_LANGUAGES as [string, ...string[]]).default("hinglish"),
-      tone: z.enum(REVIEW_REPLY_TONES as [string, ...string[]]).default("friendly"),
-      body: z.string().trim().min(10).max(2000),
-      isDefault: z.boolean().optional().default(false),
-    })
-    .parse(req.body ?? {});
-
-  const created = await prisma.reviewReplyTemplate.create({
-    data: { businessId: b.id, ...body },
-  });
-  res.status(201).json(created);
-});
-
-growthRouter.post("/reviews/templates/seed", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
-  const b = biz(req);
-  const existing = await prisma.reviewReplyTemplate.findMany({
-    where: { businessId: b.id },
-    select: { name: true, language: true },
-  });
-  const seen = new Set(existing.map((e) => `${e.name.toLowerCase()}::${e.language}`));
-  const toCreate = STARTER_REVIEW_TEMPLATES.filter((t) => !seen.has(`${t.name.toLowerCase()}::${t.language}`));
-  if (toCreate.length > 0) {
-    await prisma.reviewReplyTemplate.createMany({
-      data: toCreate.map((t) => ({ businessId: b.id, ...t })),
-    });
-  }
-  res.status(201).json({ added: toCreate.length, total: existing.length + toCreate.length });
-});
-
-growthRouter.patch("/reviews/templates/:id", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
-  const b = biz(req);
-  const existing = await prisma.reviewReplyTemplate.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
-  if (!existing) throw notFound("Reply template");
-  const body = z
-    .object({
-      name: z.string().trim().min(2).max(80).optional(),
-      category: z.enum(REVIEW_TEMPLATE_CATEGORIES as [string, ...string[]]).optional(),
-      language: z.enum(REVIEW_REPLY_LANGUAGES as [string, ...string[]]).optional(),
-      tone: z.enum(REVIEW_REPLY_TONES as [string, ...string[]]).optional(),
-      body: z.string().trim().min(10).max(2000).optional(),
-      isDefault: z.boolean().optional(),
-    })
-    .parse(req.body ?? {});
-  res.json(await prisma.reviewReplyTemplate.update({ where: { id: existing.id }, data: body }));
-});
-
-growthRouter.delete("/reviews/templates/:id", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
-  const b = biz(req);
-  const existing = await prisma.reviewReplyTemplate.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
-  if (!existing) throw notFound("Reply template");
-  await prisma.reviewReplyTemplate.delete({ where: { id: existing.id } });
-  res.json({ ok: true });
-});
-
-growthRouter.put("/reviews/brand-voice", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
-  const b = biz(req);
-  const body = z
-    .object({
-      defaultLanguage: z.enum(REVIEW_REPLY_LANGUAGES as [string, ...string[]]).default("hinglish"),
-      defaultTone: z.enum(REVIEW_REPLY_TONES as [string, ...string[]]).default("friendly"),
-      signature: z.string().trim().max(120).default(""),
-      escalationPhone: z.string().trim().max(30).default(""),
-      includeEmojis: z.boolean().default(true),
-      forbiddenPhrases: z.array(z.string().trim().max(40)).max(15).default([]),
-      customInstructions: z.string().trim().max(400).default(""),
-    })
-    .parse(req.body ?? {});
-
-  const voice = normalizeBrandVoice(body, b.aiLanguage, b.phone);
-  await prisma.automationRule.upsert({
-    where: { businessId_type: { businessId: b.id, type: "REVIEW_BRAND_VOICE" } },
-    update: { enabled: true, config: voice as object },
-    create: { businessId: b.id, type: "REVIEW_BRAND_VOICE", enabled: true, config: voice as object },
-  });
-  res.json({ brandVoice: voice });
-});
-
-growthRouter.post("/reviews/templates/:id/apply", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
-  const b = biz(req);
-  const template = await prisma.reviewReplyTemplate.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
-  if (!template) throw notFound("Reply template");
-  const body = z
-    .object({
-      reviewId: z.string().optional(),
-      customerName: z.string().trim().max(80).optional(),
-      rating: z.number().int().min(1).max(5).optional(),
-    })
-    .parse(req.body ?? {});
-
-  const voiceRule = await prisma.automationRule.findUnique({
-    where: { businessId_type: { businessId: b.id, type: "REVIEW_BRAND_VOICE" } },
-  });
-  const brandVoice = normalizeBrandVoice(voiceRule?.config, b.aiLanguage, b.phone);
-
-  if (body.reviewId) {
-    const review = await prisma.googleReview.findFirst({ where: { id: body.reviewId, businessId: b.id } });
-    if (!review) throw notFound("Review");
-    const rendered = renderReviewTemplate(
-      template.body,
-      {
-        customerName: review.author,
-        businessName: b.name,
-        rating: review.rating,
-        city: b.city,
-        phone: b.phone,
+    prisma.googleReview.findMany({
+      where: { businessId: b.id },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 100,
+      select: {
+        id: true,
+        author: true,
+        rating: true,
+        text: true,
+        reply: true,
+        replyStatus: true,
+        reviewedAt: true,
+        createdAt: true,
       },
-      brandVoice,
-    );
-    const [updatedReview] = await prisma.$transaction([
-      prisma.googleReview.update({
-        where: { id: review.id },
-        data: { reply: rendered, replyStatus: review.replyStatus === "REPLIED" ? "REPLIED" : "DRAFTED" },
-      }),
-      prisma.reviewReplyTemplate.update({
-        where: { id: template.id },
-        data: { usageCount: { increment: 1 } },
-      }),
-    ]);
-    res.json({ rendered, review: updatedReview });
-    return;
-  }
+    }),
+    prisma.reviewCampaign.findFirst({
+      where: { businessId: b.id, status: "ACTIVE" },
+      orderBy: { createdAt: "desc" },
+      select: { slug: true },
+    }),
+  ]);
 
-  const rendered = renderReviewTemplate(
-    template.body,
-    {
-      customerName: body.customerName || "Rahul",
-      businessName: b.name,
-      rating: body.rating ?? 5,
-      city: b.city,
-      phone: b.phone,
-    },
-    brandVoice,
+  const widgetConfig = normalizeReviewWidgetConfig(
+    widgetRule ? { ...(widgetRule.config as object), enabled: widgetRule.enabled } : null,
+    b.brandColor,
   );
-  res.json({ rendered });
+  const ctaUrl = activeCampaign
+    ? `${config.webUrl}/r/${activeCampaign.slug}`
+    : reviewLinkOf(b) ?? b.googleMapsUrl ?? null;
+  const payload = buildReviewWidgetPayload({
+    business: { name: b.name, city: b.city, category: b.category, slug: b.storeSlug },
+    reviews,
+    config: widgetConfig,
+    ctaUrl,
+  });
+  const snippets = generateWidgetEmbedSnippets({
+    apiOrigin: reqOrigin,
+    slug: b.storeSlug,
+    businessName: b.name,
+    layout: widgetConfig.layout,
+    reviewCount: payload.reviews.length,
+    storeUrl: b.storeEnabled ? `${config.webUrl}/s/${b.storeSlug}` : undefined,
+  });
+
+  return {
+    config: widgetConfig,
+    payload,
+    snippets,
+    layouts: WIDGET_LAYOUTS,
+    themes: WIDGET_THEMES,
+    storeUrl: b.storeEnabled ? `${config.webUrl}/s/${b.storeSlug}` : null,
+    eligibleReviews: reviews.slice(0, 25).map((r) => ({
+      id: r.id,
+      author: r.author,
+      rating: r.rating,
+      text: (r.text ?? "").slice(0, 120),
+    })),
+  };
+}
+
+growthRouter.get("/reviews/widget", async (req, res) => {
+  const b = biz(req);
+  const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0]?.trim() || req.protocol || "http";
+  const host = req.get("host") || "localhost:4000";
+  const origin = `${proto}://${host}`;
+  res.json(await resolveBusinessWidgetState(b, origin));
+});
+
+growthRouter.put("/reviews/widget", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      enabled: z.boolean().optional(),
+      layout: z.enum(WIDGET_LAYOUTS as unknown as [string, ...string[]]).optional(),
+      theme: z.enum(WIDGET_THEMES as unknown as [string, ...string[]]).optional(),
+      accentColor: z.string().trim().max(20).optional(),
+      minRating: z.number().int().min(1).max(5).optional(),
+      maxReviews: z.number().int().min(1).max(12).optional(),
+      showReviewerName: z.boolean().optional(),
+      showDate: z.boolean().optional(),
+      showReply: z.boolean().optional(),
+      showWriteReviewCta: z.boolean().optional(),
+      ctaText: z.string().trim().max(48).optional(),
+      showOnStorefront: z.boolean().optional(),
+      hideDepioroBadge: z.boolean().optional(),
+      pinnedReviewIds: z.array(z.string().trim().min(1)).max(6).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const existing = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_WIDGET_CONFIG" } },
+  });
+  const merged = normalizeReviewWidgetConfig(
+    { ...(existing?.config as object | undefined), ...body },
+    b.brandColor,
+  );
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_WIDGET_CONFIG" } },
+    update: { enabled: merged.enabled, config: merged as object },
+    create: { businessId: b.id, type: "REVIEW_WIDGET_CONFIG", enabled: merged.enabled, config: merged as object },
+  });
+
+  prisma.auditLog
+    .create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "REVIEW_WIDGET_UPDATED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: { layout: merged.layout, theme: merged.theme, showOnStorefront: merged.showOnStorefront } as object,
+        ip: req.ip,
+      },
+    })
+    .catch(() => {});
+
+  const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0]?.trim() || req.protocol || "http";
+  const host = req.get("host") || "localhost:4000";
+  res.json(await resolveBusinessWidgetState(b, `${proto}://${host}`));
 });
 
 growthRouter.post("/reviews/sync", async (req, res) => {

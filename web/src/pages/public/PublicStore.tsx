@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Clock, ExternalLink, Globe, MessageCircle, Minus, Package, Phone, Plus, Search, ShoppingCart, X } from "lucide-react";
+import { CheckCircle2, Clock, ExternalLink, Globe, MessageCircle, Minus, Package, Phone, Plus, Search, ShieldCheck, ShoppingCart, Star, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Button, Field, Input, Spinner, Textarea, cx, errorText } from "../../components/ui";
@@ -36,6 +36,14 @@ interface StoreData {
     openStatus?: { isOpen: boolean; label: string; todayHours: string } | null;
   };
   products: StoreProduct[];
+  reviews?: {
+    summary: { averageRating: number; totalReviews: number; fiveStarCount: number; trustLabel: string };
+    items: { id: string; author: string; initials: string; rating: number; text: string; reply: string | null; dateIso: string }[];
+    ctaUrl: string | null;
+    ctaText: string;
+    showDate: boolean;
+    showWriteReviewCta: boolean;
+  } | null;
   seo?: {
     meta: {
       title: string;
@@ -279,6 +287,78 @@ export function PublicStorePage() {
           })}
         </div>
         {visible.length === 0 && <p className="py-12 text-center text-sm text-slate-500">No products found</p>}
+
+        {data.reviews && data.reviews.items.length > 0 && (
+          <section className="mt-10 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm" aria-label="Customer Reviews">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div
+                  className="flex size-12 items-center justify-center rounded-2xl text-xl font-extrabold text-white"
+                  style={{ background: color }}
+                >
+                  {data.reviews.summary.averageRating.toFixed(1)}
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900">Verified Customer Reviews</h2>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                      <ShieldCheck className="size-3" /> {data.reviews.summary.trustLabel}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+                    <Star className="size-3.5 fill-amber-400 text-amber-400" />
+                    <span>{data.reviews.summary.totalReviews} Google reviews</span>
+                  </p>
+                </div>
+              </div>
+              {data.reviews.showWriteReviewCta && data.reviews.ctaUrl && (
+                <a
+                  href={data.reviews.ctaUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white"
+                  style={{ background: color }}
+                >
+                  {data.reviews.ctaText} <ExternalLink className="size-3" />
+                </a>
+              )}
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {data.reviews.items.map((rev) => (
+                <article key={rev.id} className="flex flex-col gap-2 rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                      style={{ background: color }}
+                    >
+                      {rev.initials}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-slate-900">{rev.author}</p>
+                      <p className="text-[11px] text-amber-500">
+                        {"★".repeat(rev.rating)}
+                        {data.reviews?.showDate && (
+                          <span className="ml-1.5 text-slate-400">
+                            {new Date(rev.dateIso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-700">
+                    {rev.text || `Rated ${rev.rating} out of 5 stars on Google.`}
+                  </p>
+                  {rev.reply && (
+                    <p className="rounded-lg border-l-2 bg-white px-2.5 py-1.5 text-[11px] text-slate-600" style={{ borderColor: color }}>
+                      <span className="font-semibold text-slate-800">Owner reply:</span> {rev.reply}
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
         <p className="py-8 text-center text-xs text-slate-400">Powered by Depioro</p>
       </div>
 

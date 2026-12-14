@@ -9,6 +9,12 @@ import { evaluateInviteEligibility, hashInviteToken, maskInviteEmail } from "../
 import { normalizePhone } from "../lib/phone.js";
 import { evaluateFunnelRating } from "../lib/reviewFunnel.js";
 import { reviewLinkOf } from "../lib/reviewLink.js";
+import {
+  buildReviewWidgetPayload,
+  normalizeReviewWidgetConfig,
+  renderReviewWidgetHtml,
+  renderTrustBadgeSvg,
+} from "../lib/reviewWidget.js";
 import { onOrderPlaced } from "../services/automation.js";
 
 /** Unauthenticated endpoints used by customers: online store, shared bills and pay pages. */
@@ -59,7 +65,7 @@ publicRouter.get("/store/:slug", async (req, res) => {
   prisma.storeStat
     .upsert({ where: { businessId_date: { businessId: b.id, date: day } }, update: { views: { increment: 1 } }, create: { businessId: b.id, date: day, views: 1 } })
     .catch(() => {});
-  const [products, faqs, reviewAgg] = await Promise.all([
+  const [products, faqs, reviewAgg, widgetRule, recentReviews, activeCampaign] = await Promise.all([
     prisma.product.findMany({
       where: { businessId: b.id, active: true, showInStore: true },
       select: { id: true, name: true, description: true, category: true, unit: true, price: true, mrp: true, gstRate: true, imageUrl: true, stock: true },
@@ -72,6 +78,18 @@ publicRouter.get("/store/:slug", async (req, res) => {
       orderBy: { answeredAt: "desc" },
     }),
     prisma.googleReview.aggregate({ where: { businessId: b.id }, _count: { _all: true }, _avg: { rating: true } }),
+    prisma.automationRule.findUnique({ where: { businessId_type: { businessId: b.id, type: "REVIEW_WIDGET_CONFIG" } } }),
+    prisma.googleReview.findMany({
+      where: { businessId: b.id },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 50,
+      select: { id: true, author: true, rating: true, text: true, reply: true, replyStatus: true, reviewedAt: true, createdAt: true },
+    }),
+    prisma.reviewCampaign.findFirst({
+      where: { businessId: b.id, status: "ACTIVE" },
+      orderBy: { createdAt: "desc" },
+      select: { slug: true },
+    }),
   ]);
   const pricedProducts = products.map((p) => ({
     ...p,
@@ -79,6 +97,20 @@ publicRouter.get("/store/:slug", async (req, res) => {
     inStock: p.stock == null || p.stock > 0,
     stock: undefined,
   }));
+  const widgetConfig = normalizeReviewWidgetConfig(
+    widgetRule ? { ...(widgetRule.config as object), enabled: widgetRule.enabled } : null,
+    b.brandColor,
+  );
+  const reviewCtaUrl = activeCampaign ? `${config.webUrl}/r/${activeCampaign.slug}` : b.googleMapsUrl ?? null;
+  const socialProof =
+    widgetConfig.showOnStorefront && recentReviews.length > 0
+      ? buildReviewWidgetPayload({
+          business: { name: b.name, city: b.city, category: b.category, slug: b.storeSlug },
+          reviews: recentReviews,
+          config: widgetConfig,
+          ctaUrl: reviewCtaUrl,
+        })
+      : null;
   const schemaBundle = buildLocalSeoSchemaBundle({
     name: b.name,
     category: b.googleCategory ?? b.category,
@@ -117,6 +149,16 @@ publicRouter.get("/store/:slug", async (req, res) => {
     },
     // the store shows final prices including GST
     products: pricedProducts,
+    reviews: socialProof
+      ? {
+          summary: socialProof.summary,
+          items: socialProof.reviews,
+          ctaUrl: socialProof.ctaUrl,
+          ctaText: socialProof.config.ctaText,
+          showDate: socialProof.config.showDate,
+          showWriteReviewCta: socialProof.config.showWriteReviewCta,
+        }
+      : null,
     seo: {
       meta: schemaBundle.meta,
       jsonLd: schemaBundle.jsonLd,
@@ -357,4 +399,105 @@ publicRouter.post("/review-funnel/:slug/submit", async (req, res) => {
         ? "Thank you! Please tap below to share your rating on Google."
         : "Thank you for your honest feedback. Our team will review this and reach out shortly."),
   });
+});
+
+// ---------------------------------------------------------------- public embeddable review widgets & trust badges
+
+async function loadPublicWidgetPayload(slug: string, overrides?: { layout?: string; theme?: string }) {
+  const b = await prisma.business.findUnique({
+    where: { storeSlug: slug },
+    select: {
+      id: true,
+      name: true,
+      city: true,
+      category: true,
+      storeSlug: true,
+      brandColor: true,
+      googlePlaceId: true,
+      googleReviewUrl: true,
+      googleMapsUrl: true,
+      archivedAt: true,
+    },
+  });
+  if (!b || b.archivedAt) throw notFound("Review widget");
+
+  const [widgetRule, reviews, activeCampaign] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: "REVIEW_WIDGET_CONFIG" } },
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId: b.id },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 100,
+      select: {
+        id: true,
+        author: true,
+        rating: true,
+        text: true,
+        reply: true,
+        replyStatus: true,
+        reviewedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.reviewCampaign.findFirst({
+      where: { businessId: b.id, status: "ACTIVE" },
+      orderBy: { createdAt: "desc" },
+      select: { slug: true },
+    }),
+  ]);
+
+  const mergedConfig = normalizeReviewWidgetConfig(
+    {
+      ...(widgetRule?.config as object | undefined),
+      enabled: widgetRule ? widgetRule.enabled : true,
+      ...(overrides?.layout ? { layout: overrides.layout } : {}),
+      ...(overrides?.theme ? { theme: overrides.theme } : {}),
+    },
+    b.brandColor,
+  );
+  if (!mergedConfig.enabled) throw notFound("Review widget");
+
+  const ctaUrl = activeCampaign
+    ? `${config.webUrl}/r/${activeCampaign.slug}`
+    : reviewLinkOf(b) ?? b.googleMapsUrl ?? null;
+
+  return buildReviewWidgetPayload({
+    business: { name: b.name, city: b.city, category: b.category, slug: b.storeSlug },
+    reviews,
+    config: mergedConfig,
+    ctaUrl,
+  });
+}
+
+publicRouter.get("/review-widget/:slug", async (req, res) => {
+  const payload = await loadPublicWidgetPayload(param(req, "slug"), {
+    layout: typeof req.query.layout === "string" ? req.query.layout.toUpperCase() : undefined,
+    theme: typeof req.query.theme === "string" ? req.query.theme.toUpperCase() : undefined,
+  });
+  res.setHeader("Cache-Control", "public, max-age=180");
+  res.json(payload);
+});
+
+publicRouter.get("/review-widget/:slug/embed", async (req, res) => {
+  const payload = await loadPublicWidgetPayload(param(req, "slug"), {
+    layout: typeof req.query.layout === "string" ? req.query.layout.toUpperCase() : undefined,
+    theme: typeof req.query.theme === "string" ? req.query.theme.toUpperCase() : undefined,
+  });
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors *;",
+  );
+  res.setHeader("Cache-Control", "public, max-age=180");
+  res.send(renderReviewWidgetHtml(payload));
+});
+
+publicRouter.get("/review-widget/:slug/badge.svg", async (req, res) => {
+  const payload = await loadPublicWidgetPayload(param(req, "slug"), {
+    theme: typeof req.query.theme === "string" ? req.query.theme.toUpperCase() : undefined,
+  });
+  res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+  res.setHeader("Cache-Control", "public, max-age=300");
+  res.send(renderTrustBadgeSvg(payload));
 });

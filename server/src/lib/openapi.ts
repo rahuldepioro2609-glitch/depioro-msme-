@@ -1118,6 +1118,20 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Updated brand voice configuration" } },
         },
       },
+      "/ai/reviews/widget": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get embeddable review widget configuration, curated preview payload, and copy-ready HTML iframe, JS loader, SVG trust badge, and JSON feed snippets",
+          responses: { "200": { description: "Widget config, live payload, and embed snippets" } },
+        },
+        put: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update review widget layout, theme, rating filters, pinned reviews, and storefront social proof visibility (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated widget configuration and snippets" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],
@@ -1130,6 +1144,27 @@ export function buildOpenApiSpec(serverUrl: string) {
           tags: ["Public"],
           summary: "Submit a 1-5 star rating on a smart review funnel (redirects happy customers to Google or captures private recovery feedback)",
           responses: { "201": { description: "Funnel route decision and redirect URL or confirmation" } },
+        },
+      },
+      "/public/review-widget/{slug}": {
+        get: {
+          tags: ["Public"],
+          summary: "Public JSON review widget feed (summary rating, trust label, and curated reviews) for headless storefronts and apps",
+          responses: { "200": { description: "Curated review widget JSON payload" }, "404": { description: "Widget disabled or business not found" } },
+        },
+      },
+      "/public/review-widget/{slug}/embed": {
+        get: {
+          tags: ["Public"],
+          summary: "Public XSS-safe embeddable HTML review widget for iframes (Grid, Carousel, List, Compact Badge, Floating Pill)",
+          responses: { "200": { description: "Self-contained HTML widget" }, "404": { description: "Widget disabled or business not found" } },
+        },
+      },
+      "/public/review-widget/{slug}/badge.svg": {
+        get: {
+          tags: ["Public"],
+          summary: "Public SVG Google Review Trust Badge image for website footers, email signatures, and landing pages",
+          responses: { "200": { description: "SVG trust badge image" }, "404": { description: "Widget disabled or business not found" } },
         },
       },
       "/support/tickets": {
