@@ -114,6 +114,7 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P071** | Brand Kit & Content DNA Engine (Tone, Visual Identity, Offers & Audience Profiles) | Yes | Yes | Yes | Yes | Built zero-dependency `contentBrandDna.ts` + 4 unit tests (6 voice tones, 3 languages, 4 poster themes, hex color & `#hashtag` normalization, Indian MSME starter defaults, 0–100 completeness scorer & Grade `A+`–`D`, AI prompt memory compiler, caption brand-safety auditor); added `GET`/`PUT /ai/brand-dna` (`workspace.marketing.manage` RBAC + `CONTENT_BRAND_DNA_UPDATED` `AuditLog`) & `POST /ai/brand-dna/audit-copy` + OpenAPI 3.1; injected Brand DNA memory & copy audits into `POST /ai/posts/generate` & `POST /ai/posts/rewrite` (`ai.ts`); built `BrandDnaCard.tsx` mounted in `Studio.tsx`; 210/210 tests + full server/web/mobile builds passing. |
 | **P072** | Multi-Channel AI Copywriting Studio (GBP, IG/FB, WhatsApp, Local Ads & Micro-Blogs) | Yes | Yes | Yes | Yes | Built zero-dependency `multiChannelCopy.ts` + 4 unit tests (5 channel specs with length/hashtag/headline rules, Brand-DNA-aware `evaluateChannelCopy` scorer, multi-channel prompt compiler, offline Hinglish/Hindi/English fallback pack, Markdown copy-pack exporter); added `generateMultiChannelCopy` in `ai.ts`; added `GET /ai/copy-studio/meta`, `POST /ai/copy-studio/generate`, and `POST /ai/copy-studio/save-draft` (native routing to `GooglePost`, WhatsApp `Campaign`, or `SocialPost` + `workspace.marketing.manage` RBAC + `COPY_STUDIO_DRAFT_SAVED` `AuditLog`) + OpenAPI 3.1; built `MultiChannelCopyStudioCard.tsx` mounted in `Studio.tsx`; 214/214 tests + full server/web/mobile builds passing. |
+| **P073** | AI Visual Poster & Banner Template Studio (Multi-Aspect Branded Layouts & Product Cards) | Yes | Yes | Yes | Yes | Built zero-dependency `posterStudio.ts` + 4 unit tests (5 visual templates: Festive Arch, Product Spotlight, Flash Sale Bolt, Minimal Luxe, Local Trust Card; 5 aspect ratios: 1:1, 4:5, 9:16, 4:3, 16:9; Brand DNA color sync; XSS-escaped SVG & print/PDF HTML renderers; 1-click Product-to-Poster preset with MRP strikethrough & savings badge); added `GET /ai/poster-studio/catalog`, `POST /ai/poster-studio/render`, and `POST /ai/poster-studio/export` (strict CSP + `POSTER_STUDIO_EXPORTED` `AuditLog`) + OpenAPI 3.1; built `PosterTemplateStudioCard.tsx` (live SVG preview, PNG canvas download, SVG & Print/PDF export) mounted in `Studio.tsx`; 218/218 tests + full server/web/mobile builds passing. |
 
 ## Stage Overview (Stages 02–20)
 
@@ -125,7 +126,7 @@
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Complete (10/10) |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Complete (10/10) |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Complete (10/10) |
-| Stage 08 | P071–P080 | AI Content Studio | In Progress (2/10) |
+| Stage 08 | P071–P080 | AI Content Studio | In Progress (3/10) |
 | Stage 09 | P081–P090 | Social Media Publishing | Not Started |
 | Stage 10 | P091–P100 | WhatsApp & Communication Engine | Not Started |
 | Stage 11 | P101–P110 | CRM & Lead Management | Not Started |

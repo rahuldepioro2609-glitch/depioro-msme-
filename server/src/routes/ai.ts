@@ -23,6 +23,16 @@ import {
   COPY_GOALS,
   formatCopyPackMarkdown,
 } from "../lib/multiChannelCopy.js";
+import {
+  buildProductPosterPreset,
+  normalizePosterSpec,
+  POSTER_FORMAT_IDS,
+  POSTER_FORMATS,
+  POSTER_TEMPLATE_IDS,
+  POSTER_TEMPLATES,
+  renderPosterPrintHtml,
+  renderPosterSvg,
+} from "../lib/posterStudio.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
@@ -35,6 +45,7 @@ import { businessSnapshot } from "../services/insights.js";
 import { withAiCredits } from "../services/credits.js";
 import { storeImage } from "../services/images.js";
 import { publishSocialPost } from "../services/posts.js";
+import { links } from "../services/templates.js";
 
 export const aiRouter = Router();
 
@@ -324,6 +335,116 @@ aiRouter.post("/copy-studio/save-draft", requireWorkspacePermission("workspace.m
   });
 
   res.status(201).json({ ok: true, targetType, targetId, destinationLabel });
+});
+
+// ---------------------------------------------------------------- visual poster & banner studio (Phase 73)
+
+const posterSpecSchema = z.object({
+  templateId: z.enum(POSTER_TEMPLATE_IDS).optional(),
+  formatId: z.enum(POSTER_FORMAT_IDS).optional(),
+  primaryColor: z.string().trim().max(16).optional(),
+  secondaryColor: z.string().trim().max(16).optional(),
+  businessName: z.string().max(60).optional(),
+  city: z.string().max(40).optional(),
+  headline: z.string().max(70).optional(),
+  subtext: z.string().max(140).optional(),
+  badge: z.string().max(28).optional(),
+  ctaText: z.string().max(48).optional(),
+  phone: z.string().max(24).optional(),
+  storeUrl: z.string().max(80).optional(),
+  pricePaise: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  mrpPaise: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  productId: z.string().optional(),
+});
+
+aiRouter.get("/poster-studio/catalog", async (req, res) => {
+  const b = biz(req);
+  const [brandState, products] = await Promise.all([
+    loadWorkspaceBrandDna(b),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: { id: true, name: true, price: true, mrp: true, gstRate: true },
+    }),
+  ]);
+  const businessDefaults = { name: b.name, city: b.city, phone: b.phone, storeUrl: links.store(b) };
+  const defaultSpec = normalizePosterSpec({}, businessDefaults, brandState.dna);
+  res.json({
+    formats: POSTER_FORMAT_IDS.map((id) => POSTER_FORMATS[id]),
+    templates: POSTER_TEMPLATE_IDS.map((id) => POSTER_TEMPLATES[id]),
+    brandColors: { primaryColor: brandState.dna.primaryColor, secondaryColor: brandState.dna.secondaryColor },
+    defaultSpec,
+    defaultSvg: renderPosterSvg(defaultSpec),
+    products: products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+      mrp: p.mrp,
+    })),
+  });
+});
+
+aiRouter.post("/poster-studio/render", async (req, res) => {
+  const b = biz(req);
+  const body = posterSpecSchema.parse(req.body ?? {});
+  const brandState = await loadWorkspaceBrandDna(b);
+  const businessDefaults = { name: b.name, city: b.city, phone: b.phone, storeUrl: links.store(b) };
+
+  let spec = normalizePosterSpec(body, businessDefaults, brandState.dna);
+  if (body.productId) {
+    const p = await prisma.product.findFirst({
+      where: { id: body.productId, businessId: b.id },
+      select: { name: true, price: true, mrp: true, gstRate: true },
+    });
+    if (p) {
+      const price = b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price;
+      spec = buildProductPosterPreset({ name: p.name, price, mrp: p.mrp }, businessDefaults, brandState.dna);
+      if (body.formatId) spec = { ...spec, formatId: body.formatId };
+    }
+  }
+
+  res.json({
+    spec,
+    svg: renderPosterSvg(spec),
+    format: POSTER_FORMATS[spec.formatId],
+    template: POSTER_TEMPLATES[spec.templateId],
+  });
+});
+
+aiRouter.post("/poster-studio/export", async (req, res) => {
+  const b = biz(req);
+  const body = posterSpecSchema
+    .extend({ output: z.enum(["svg", "print-html"]).default("svg") })
+    .parse(req.body ?? {});
+  const brandState = await loadWorkspaceBrandDna(b);
+  const spec = normalizePosterSpec(
+    body,
+    { name: b.name, city: b.city, phone: b.phone, storeUrl: links.store(b) },
+    brandState.dna,
+  );
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "POSTER_STUDIO_EXPORTED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { templateId: spec.templateId, formatId: spec.formatId, output: body.output },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+  if (body.output === "print-html") {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="depioro-poster-${spec.formatId.toLowerCase()}.html"`);
+    return res.send(renderPosterPrintHtml(spec));
+  }
+  res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-poster-${spec.formatId.toLowerCase()}.svg"`);
+  return res.send(renderPosterSvg(spec));
 });
 
 // ---------------------------------------------------------------- posts

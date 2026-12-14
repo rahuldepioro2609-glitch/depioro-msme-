@@ -1246,6 +1246,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Draft saved to native destination" }, "403": { description: "Insufficient role" } },
         },
       },
+      "/ai/poster-studio/catalog": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get visual poster templates, multi-aspect formats (1:1, 4:5, 9:16, 4:3, 16:9), Brand DNA colors, default SVG preview, and catalog products for 1-click product cards",
+          responses: { "200": { description: "Poster studio catalog and default preview" } },
+        },
+      },
+      "/ai/poster-studio/render": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render an XSS-safe branded SVG poster for any template, aspect ratio, or catalog product preset",
+          responses: { "200": { description: "Normalized poster spec and SVG markup" } },
+        },
+      },
+      "/ai/poster-studio/export": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export a branded poster as crisp SVG or print/PDF-ready HTML with strict CSP headers",
+          responses: { "200": { description: "SVG or printable HTML poster download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],
