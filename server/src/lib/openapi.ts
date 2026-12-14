@@ -1562,6 +1562,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "ICS or CSV calendar file download" } },
         },
       },
+      "/meta-social/formats": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get multi-format social publishing specs (Single Image, 2-10 Slide Carousel, 3-90s Reel, First-Comment) and workspace format mix KPIs",
+          responses: { "200": { description: "Format specs, KPIs, and recent posts with attached format metadata" } },
+        },
+      },
+      "/meta-social/formats/validate": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dry-run validate a Carousel, Reel video metadata, or First-Comment configuration before saving",
+          responses: { "200": { description: "Validation status, errors, warnings, and normalized config" } },
+        },
+      },
+      "/meta-social/formats/{postId}": {
+        put: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Attach or update Carousel slides, Reel video metadata, and First-Comment scheduling on a draft or scheduled SocialPost (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated multi-format configuration" }, "400": { description: "Validation failed or post already published" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

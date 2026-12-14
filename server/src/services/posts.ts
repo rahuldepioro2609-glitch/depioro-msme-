@@ -1,5 +1,6 @@
 import { config } from "../config.js";
 import { prisma } from "../db.js";
+import { extractFormatConfig, type SocialFormatConfig } from "../lib/socialFormats.js";
 import {
   buildCombinedCaption,
   computeSocialRetryDecision,
@@ -8,12 +9,18 @@ import {
   selectChannelsToAttempt,
   type StoredSocialResults,
 } from "../lib/socialPublishQueue.js";
-import { publishPost, type ChannelResult, type SocialChannel } from "../providers/social.js";
+import {
+  publishFirstComment,
+  publishPost,
+  type ChannelResult,
+  type SocialChannel,
+} from "../providers/social.js";
 import { agentConfig } from "./contentAgent.js";
 
 /**
  * Publish a saved post to its target channels with:
- *  - Partial-success idempotency (never re-posts a channel that already succeeded)
+ *  - Multi-format publishing (SINGLE_IMAGE, CAROUSEL, REEL) & automatic First-Comment posting
+ *  - Partial-success idempotency (never re-posts a channel or first comment that already succeeded)
  *  - Exponential-backoff automatic retry scheduling (15m -> 60m -> 240m) on transient/rate-limit errors
  *  - Immediate failure + in-app alert on permanent auth/permission/media errors or exhausted retries
  */
@@ -28,6 +35,7 @@ export async function publishSocialPost(postId: string, opts?: { resetRetries?: 
   const priorObj =
     post.results && typeof post.results === "object" ? (post.results as StoredSocialResults) : {};
   const priorMeta = extractRetryMeta(priorObj);
+  const formatConfig: SocialFormatConfig = extractFormatConfig(priorObj);
   const currentRetryCount = opts?.resetRetries ? 0 : priorMeta.retryCount;
 
   const { toAttempt, alreadySucceeded } = selectChannelsToAttempt(requestedChannels, priorObj);
@@ -39,7 +47,11 @@ export async function publishSocialPost(postId: string, opts?: { resetRetries?: 
   }
 
   let runnable = [...toAttempt];
-  if (!imageUrl && runnable.includes("INSTAGRAM")) {
+  const hasFormatMedia =
+    (formatConfig.format === "CAROUSEL" && (formatConfig.carouselSlides?.length ?? 0) >= 2) ||
+    (formatConfig.format === "REEL" && Boolean(formatConfig.reel?.videoUrl));
+
+  if (!imageUrl && !hasFormatMedia && runnable.includes("INSTAGRAM")) {
     mergedResults.INSTAGRAM = {
       ok: false,
       skipped: true,
@@ -50,8 +62,29 @@ export async function publishSocialPost(postId: string, opts?: { resetRetries?: 
   }
 
   if (runnable.length > 0) {
-    const fresh = await publishPost(post.business, { caption, imageUrl }, runnable);
+    const fresh = await publishPost(post.business, { caption, imageUrl, formatConfig }, runnable);
     Object.assign(mergedResults, fresh);
+  }
+
+  // Post scheduled first comment on newly succeeded channels (idempotent: skip if already posted)
+  let updatedFormatConfig: SocialFormatConfig = formatConfig;
+  if (formatConfig.firstComment?.enabled && formatConfig.firstComment.text) {
+    const fc = formatConfig.firstComment;
+    const fcResults = { ...(fc.results ?? {}) };
+    for (const ch of requestedChannels) {
+      const chRes = mergedResults[ch];
+      if (!chRes?.ok || !chRes.ref) continue;
+      if (!fc.channels.includes(ch)) continue;
+      if (fcResults[ch]?.ok) continue;
+      fcResults[ch] = await publishFirstComment(post.business, ch, chRes.ref, fc.text);
+    }
+    updatedFormatConfig = {
+      ...formatConfig,
+      firstComment: {
+        ...fc,
+        results: fcResults,
+      },
+    };
   }
 
   const now = new Date();
@@ -62,7 +95,7 @@ export async function publishSocialPost(postId: string, opts?: { resetRetries?: 
     now,
   });
 
-  const storedPayload: StoredSocialResults = {
+  const storedPayload = {
     ...mergedResults,
     _meta: {
       retryCount: decision.nextRetryCount,
@@ -73,6 +106,9 @@ export async function publishSocialPost(postId: string, opts?: { resetRetries?: 
       reconnectRequired: decision.reconnectRequired,
       retrying: decision.retryScheduled,
     },
+    ...(updatedFormatConfig.format !== "SINGLE_IMAGE" || updatedFormatConfig.firstComment
+      ? { _format: updatedFormatConfig }
+      : {}),
   };
 
   const updated = await prisma.socialPost.update({

@@ -12,6 +12,7 @@ import { PosterTemplateStudioCard } from "../../components/PosterTemplateStudioC
 import { ReachOptimizerCard } from "../../components/ReachOptimizerCard";
 import { StoryboardStudioCard } from "../../components/StoryboardStudioCard";
 import { SocialCalendarCard } from "../../components/SocialCalendarCard";
+import { SocialMultiFormatCard } from "../../components/SocialMultiFormatCard";
 import { SocialPublishQueueCard } from "../../components/SocialPublishQueueCard";
 import { StudioExecutiveReportCard } from "../../components/StudioExecutiveReportCard";
 import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
@@ -96,6 +97,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
       <StudioExecutiveReportCard />
       <SocialPublishQueueCard />
       <SocialCalendarCard />
+      <SocialMultiFormatCard />
       <Card className="p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>

@@ -24,6 +24,11 @@ import {
   toIstDateAndTime,
 } from "../lib/socialCalendar.js";
 import {
+  SOCIAL_FORMAT_SPECS,
+  summarizeMultiFormatPosts,
+  validateSocialFormatConfig,
+} from "../lib/socialFormats.js";
+import {
   formatPublishQueueCsv,
   summarizeSocialPublishQueue,
   validateSocialPostPreflight,
@@ -698,4 +703,121 @@ metaRouter.get("/calendar/export", async (req, res) => {
   res.setHeader("Content-Type", "text/calendar; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-social-calendar-${view.month}.ics"`);
   return res.send(formatCalendarIcs(b.name, view));
+});
+
+// ---------------------------------------------------------------- multi-format social publishing: Carousels, Reels & First-Comment (Phase 84)
+
+const formatPayloadSchema = z.object({
+  format: z.enum(["SINGLE_IMAGE", "CAROUSEL", "REEL"]).default("SINGLE_IMAGE"),
+  carouselSlides: z
+    .array(
+      z.object({
+        imageUrl: z.string().max(2048),
+        altText: z.string().max(120).optional(),
+      }),
+    )
+    .max(12)
+    .optional(),
+  reel: z
+    .object({
+      videoUrl: z.string().max(2048),
+      coverUrl: z.string().max(2048).optional(),
+      durationSec: z.number().min(1).max(300).default(15),
+      shareToFeed: z.boolean().default(true),
+      audioName: z.string().max(80).optional(),
+    })
+    .optional(),
+  firstComment: z
+    .object({
+      enabled: z.boolean().default(false),
+      text: z.string().max(2500).default(""),
+      delayMinutes: z.number().int().min(0).max(120).default(0),
+      channels: z.array(z.enum(["FACEBOOK", "INSTAGRAM"])).default(["INSTAGRAM", "FACEBOOK"]),
+    })
+    .optional(),
+});
+
+metaRouter.get("/formats", async (req, res) => {
+  const b = biz(req);
+  const posts = await prisma.socialPost.findMany({
+    where: { businessId: b.id },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    select: {
+      id: true,
+      headline: true,
+      status: true,
+      channels: true,
+      imagePath: true,
+      scheduledAt: true,
+      results: true,
+    },
+  });
+
+  const summary = summarizeMultiFormatPosts(posts);
+  res.json({
+    specs: SOCIAL_FORMAT_SPECS,
+    ...summary,
+  });
+});
+
+metaRouter.post("/formats/validate", (req, res) => {
+  const parsed = formatPayloadSchema.parse(req.body ?? {});
+  const validation = validateSocialFormatConfig(parsed);
+  res.json(validation);
+});
+
+metaRouter.put("/formats/:postId", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const postId = param(req, "postId");
+  const existing = await prisma.socialPost.findFirst({ where: { id: postId, businessId: b.id } });
+  if (!existing) throw notFound("Post");
+  if (existing.status === "PUBLISHED") {
+    throw new HttpError(400, "Published posts cannot change media format.");
+  }
+
+  const parsed = formatPayloadSchema.parse(req.body ?? {});
+  const validation = validateSocialFormatConfig(parsed);
+  if (!validation.ok) {
+    throw new HttpError(400, validation.errors[0] ?? "Invalid social format configuration");
+  }
+
+  const priorResults =
+    existing.results && typeof existing.results === "object"
+      ? (existing.results as Record<string, unknown>)
+      : {};
+
+  const nextResults = {
+    ...priorResults,
+    _format: validation.normalized,
+  };
+
+  const updated = await prisma.socialPost.update({
+    where: { id: existing.id },
+    data: { results: nextResults as unknown as object },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_POST_FORMAT_UPDATED",
+      targetType: "SocialPost",
+      targetId: existing.id,
+      meta: {
+        format: validation.normalized.format,
+        slideCount: validation.normalized.carouselSlides?.length ?? 0,
+        hasReel: Boolean(validation.normalized.reel?.videoUrl),
+        firstCommentEnabled: Boolean(validation.normalized.firstComment?.enabled),
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: true,
+    postId: updated.id,
+    formatConfig: validation.normalized,
+    warnings: validation.warnings,
+  });
 });

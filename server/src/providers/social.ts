@@ -7,6 +7,13 @@ import {
   type MetaDiscoveredPage,
   type MetaErrorCode,
 } from "../lib/metaLifecycle.js";
+import {
+  buildIgCarouselPayloads,
+  buildIgReelPayload,
+  resolvePublicMediaUrl,
+  type FirstCommentResult,
+  type SocialFormatConfig,
+} from "../lib/socialFormats.js";
 
 /**
  * Facebook Page + Instagram publishing & Meta Graph OAuth through the Meta Graph API.
@@ -292,31 +299,130 @@ export async function listMetaPagesWithIg(
 
 export async function publishPost(
   b: Business,
-  post: { caption: string; imageUrl: string | null },
+  post: { caption: string; imageUrl: string | null; formatConfig?: SocialFormatConfig },
   channels: SocialChannel[],
 ): Promise<Record<string, ChannelResult>> {
   const results: Record<string, ChannelResult> = {};
   const { token } = decryptMetaToken(b.metaAccessToken);
+  const fmt = post.formatConfig?.format ?? "SINGLE_IMAGE";
 
   for (const ch of channels) {
     if (!socialLive(b) || !token) {
-      console.log(`\n[social:mock] ${ch} ← ${b.name}\n${post.caption}\n${post.imageUrl ?? "(no image)"}\n`);
-      results[ch] = { ok: true, provider: "mock", ref: `mock-${ch.toLowerCase()}-${Date.now()}` };
+      const formatLabel =
+        fmt === "CAROUSEL"
+          ? `CAROUSEL (${post.formatConfig?.carouselSlides?.length ?? 0} slides)`
+          : fmt === "REEL"
+            ? `REEL (${post.formatConfig?.reel?.durationSec ?? 0}s)`
+            : "SINGLE_IMAGE";
+      console.log(
+        `\n[social:mock] ${ch} [${formatLabel}] ← ${b.name}\n${post.caption}\n${post.imageUrl ?? "(no image)"}\n`,
+      );
+      results[ch] = {
+        ok: true,
+        provider: "mock",
+        ref: `mock-${ch.toLowerCase()}-${fmt.toLowerCase()}-${Date.now()}`,
+      };
       continue;
     }
     try {
       if (ch === "FACEBOOK") {
         if (!b.metaPageId) throw new Error("Facebook Page ID not set");
-        const data = post.imageUrl
-          ? await postForm(graph(`${b.metaPageId}/photos`), { url: post.imageUrl, caption: post.caption, access_token: token })
-          : await postForm(graph(`${b.metaPageId}/feed`), { message: post.caption, access_token: token });
-        results[ch] = { ok: true, provider: "meta", ref: data.post_id ?? data.id };
+
+        if (fmt === "CAROUSEL" && (post.formatConfig?.carouselSlides?.length ?? 0) >= 2) {
+          const mediaFbids: string[] = [];
+          for (const slide of post.formatConfig!.carouselSlides!) {
+            const uploaded = await postForm(graph(`${b.metaPageId}/photos`), {
+              url: resolvePublicMediaUrl(slide.imageUrl, config.publicApiUrl),
+              published: "false",
+              access_token: token,
+            });
+            if (uploaded.id) mediaFbids.push(uploaded.id);
+          }
+          const feedParams: Record<string, string> = {
+            message: post.caption,
+            access_token: token,
+          };
+          mediaFbids.forEach((fbid, idx) => {
+            feedParams[`attached_media[${idx}]`] = JSON.stringify({ media_fbid: fbid });
+          });
+          const data = await postForm(graph(`${b.metaPageId}/feed`), feedParams);
+          results[ch] = { ok: true, provider: "meta", ref: data.post_id ?? data.id };
+        } else if (fmt === "REEL" && post.formatConfig?.reel?.videoUrl) {
+          const data = await postForm(graph(`${b.metaPageId}/videos`), {
+            file_url: resolvePublicMediaUrl(post.formatConfig.reel.videoUrl, config.publicApiUrl),
+            description: post.caption,
+            access_token: token,
+          });
+          results[ch] = { ok: true, provider: "meta", ref: data.id };
+        } else {
+          const data = post.imageUrl
+            ? await postForm(graph(`${b.metaPageId}/photos`), {
+                url: post.imageUrl,
+                caption: post.caption,
+                access_token: token,
+              })
+            : await postForm(graph(`${b.metaPageId}/feed`), {
+                message: post.caption,
+                access_token: token,
+              });
+          results[ch] = { ok: true, provider: "meta", ref: data.post_id ?? data.id };
+        }
       } else {
         if (!b.metaIgUserId) throw new Error("Instagram account ID not set");
-        if (!post.imageUrl) throw new Error("Instagram posts need a poster image");
-        const media = await postForm(graph(`${b.metaIgUserId}/media`), { image_url: post.imageUrl, caption: post.caption, access_token: token });
-        const published = await postForm(graph(`${b.metaIgUserId}/media_publish`), { creation_id: media.id!, access_token: token });
-        results[ch] = { ok: true, provider: "meta", ref: published.id };
+
+        if (fmt === "CAROUSEL" && (post.formatConfig?.carouselSlides?.length ?? 0) >= 2) {
+          const { childrenParams, parentCaption } = buildIgCarouselPayloads(
+            post.formatConfig!.carouselSlides!,
+            post.caption,
+            config.publicApiUrl,
+          );
+          const childIds: string[] = [];
+          for (const child of childrenParams) {
+            const c = await postForm(graph(`${b.metaIgUserId}/media`), {
+              ...child,
+              access_token: token,
+            });
+            if (c.id) childIds.push(c.id);
+          }
+          const parent = await postForm(graph(`${b.metaIgUserId}/media`), {
+            media_type: "CAROUSEL",
+            children: childIds.join(","),
+            caption: parentCaption,
+            access_token: token,
+          });
+          const published = await postForm(graph(`${b.metaIgUserId}/media_publish`), {
+            creation_id: parent.id!,
+            access_token: token,
+          });
+          results[ch] = { ok: true, provider: "meta", ref: published.id };
+        } else if (fmt === "REEL" && post.formatConfig?.reel?.videoUrl) {
+          const reelParams = buildIgReelPayload(
+            post.formatConfig.reel,
+            post.caption,
+            config.publicApiUrl,
+          );
+          const container = await postForm(graph(`${b.metaIgUserId}/media`), {
+            ...reelParams,
+            access_token: token,
+          });
+          const published = await postForm(graph(`${b.metaIgUserId}/media_publish`), {
+            creation_id: container.id!,
+            access_token: token,
+          });
+          results[ch] = { ok: true, provider: "meta", ref: published.id };
+        } else {
+          if (!post.imageUrl) throw new Error("Instagram posts need a poster image");
+          const media = await postForm(graph(`${b.metaIgUserId}/media`), {
+            image_url: post.imageUrl,
+            caption: post.caption,
+            access_token: token,
+          });
+          const published = await postForm(graph(`${b.metaIgUserId}/media_publish`), {
+            creation_id: media.id!,
+            access_token: token,
+          });
+          results[ch] = { ok: true, provider: "meta", ref: published.id };
+        }
       }
     } catch (e) {
       const graphCode = e instanceof MetaGraphError ? e.graphCode : null;
@@ -331,4 +437,47 @@ export async function publishPost(
     }
   }
   return results;
+}
+
+/** Publishes a scheduled first comment onto a newly published Facebook or Instagram post. */
+export async function publishFirstComment(
+  b: Business,
+  channel: SocialChannel,
+  postRef: string,
+  commentText: string,
+): Promise<FirstCommentResult> {
+  const { token } = decryptMetaToken(b.metaAccessToken);
+  const nowIso = new Date().toISOString();
+
+  if (!socialLive(b) || !token) {
+    console.log(`\n[social:mock:comment] ${channel} (${postRef}) ← ${commentText}\n`);
+    return {
+      ok: true,
+      provider: "mock",
+      ref: `mock-comment-${channel.toLowerCase()}-${Date.now()}`,
+      postedAt: nowIso,
+    };
+  }
+
+  try {
+    const res = await postForm(graph(`${postRef}/comments`), {
+      message: commentText,
+      access_token: token,
+    });
+    return {
+      ok: true,
+      provider: "meta",
+      ref: res.id,
+      postedAt: nowIso,
+    };
+  } catch (e) {
+    const graphCode = e instanceof MetaGraphError ? e.graphCode : null;
+    const classified = classifyMetaError(e, graphCode);
+    return {
+      ok: false,
+      provider: "meta",
+      error: classified.message,
+      postedAt: nowIso,
+    };
+  }
 }
