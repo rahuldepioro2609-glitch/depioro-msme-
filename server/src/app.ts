@@ -8,6 +8,7 @@ import { activeAiProvider, config } from "./config.js";
 import { prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { getAuthSecurityPosture } from "./lib/authPosture.js";
+import { getContentStudioPosture } from "./lib/contentStudioPosture.js";
 import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
 import { getReputationPosture } from "./lib/reputationPosture.js";
@@ -163,6 +164,7 @@ export function createApp() {
         gbpPosture: getGbpEcosystemPosture(),
         localSeoPosture: getLocalSeoPosture(),
         reputationPosture: getReputationPosture(),
+        contentStudioPosture: getContentStudioPosture(),
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
