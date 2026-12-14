@@ -1270,6 +1270,44 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "SVG or printable HTML poster download" } },
         },
       },
+      "/ai/campaign-calendar/events": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "List workspace custom local campaign events and upcoming 90-day Indian festivals",
+          responses: { "200": { description: "Custom local events and upcoming festivals" } },
+        },
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Add a custom local business event (store anniversary, local fair, seasonal launch) to the campaign calendar (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Local event saved" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/ai/campaign-calendar/events/{eventId}": {
+        delete: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Remove a custom local business event from the campaign calendar (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Local event removed" } },
+        },
+      },
+      "/ai/campaign-calendar/plan": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Auto-plan a 14-60 day Brand-DNA-aligned multi-channel campaign calendar merging Indian festivals, teasers, custom local events, and catalog products",
+          responses: { "200": { description: "Generated campaign calendar plan with CSV and Markdown exports" } },
+        },
+      },
+      "/ai/campaign-calendar/queue-batch": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Batch-queue up to 15 planned campaign calendar items directly into native SocialPost, GooglePost, and WhatsApp Campaign drafts (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Batch queue counts" }, "403": { description: "Insufficient role" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

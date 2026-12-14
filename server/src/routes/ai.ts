@@ -24,6 +24,13 @@ import {
   formatCopyPackMarkdown,
 } from "../lib/multiChannelCopy.js";
 import {
+  CALENDAR_CADENCES,
+  formatCampaignPlanCsv,
+  formatCampaignPlanMarkdown,
+  generate30DayCampaignPlan,
+  normalizeLocalEvents,
+} from "../lib/campaignCalendar.js";
+import {
   buildProductPosterPreset,
   normalizePosterSpec,
   POSTER_FORMAT_IDS,
@@ -445,6 +452,216 @@ aiRouter.post("/poster-studio/export", async (req, res) => {
   res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-poster-${spec.formatId.toLowerCase()}.svg"`);
   return res.send(renderPosterSvg(spec));
+});
+
+// ---------------------------------------------------------------- festival & 30-day campaign calendar (Phase 74)
+
+const LOCAL_EVENTS_RULE_TYPE = "CONTENT_LOCAL_EVENTS";
+
+async function loadWorkspaceLocalEvents(businessId: string) {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: LOCAL_EVENTS_RULE_TYPE } },
+  });
+  const raw = rule?.config && typeof rule.config === "object" ? (rule.config as Record<string, unknown>).events : [];
+  return normalizeLocalEvents(raw);
+}
+
+aiRouter.get("/campaign-calendar/events", async (req, res) => {
+  const b = biz(req);
+  const customEvents = await loadWorkspaceLocalEvents(b.id);
+  res.json({
+    customEvents,
+    upcomingFestivals: upcomingFestivals(90),
+    cadences: CALENDAR_CADENCES,
+  });
+});
+
+aiRouter.post("/campaign-calendar/events", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date"),
+      name: z.string().trim().min(2).max(80),
+      idea: z.string().trim().max(160).optional(),
+      theme: z.enum(POSTER_THEMES).default("festive"),
+    })
+    .parse(req.body ?? {});
+
+  const existing = await loadWorkspaceLocalEvents(b.id);
+  const nextEvent = {
+    id: publicId(8),
+    date: body.date,
+    name: body.name,
+    idea: body.idea?.trim() || `Local promotion for ${body.name}`,
+    theme: body.theme,
+  };
+  const merged = normalizeLocalEvents([...existing, nextEvent]);
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: LOCAL_EVENTS_RULE_TYPE } },
+    create: { businessId: b.id, type: LOCAL_EVENTS_RULE_TYPE, enabled: true, config: { events: merged } as unknown as object },
+    update: { enabled: true, config: { events: merged } as unknown as object },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "CAMPAIGN_LOCAL_EVENT_ADDED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { date: nextEvent.date, name: nextEvent.name },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({ event: nextEvent, customEvents: merged });
+});
+
+aiRouter.delete("/campaign-calendar/events/:eventId", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const eventId = param(req, "eventId");
+  const existing = await loadWorkspaceLocalEvents(b.id);
+  const filtered = existing.filter((e) => e.id !== eventId);
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: LOCAL_EVENTS_RULE_TYPE } },
+    create: { businessId: b.id, type: LOCAL_EVENTS_RULE_TYPE, enabled: true, config: { events: filtered } as unknown as object },
+    update: { enabled: true, config: { events: filtered } as unknown as object },
+  });
+  res.json({ ok: true, customEvents: filtered });
+});
+
+aiRouter.post("/campaign-calendar/plan", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      days: z.number().int().min(14).max(60).default(30),
+      cadence: z.enum(CALENDAR_CADENCES).default("STANDARD"),
+      startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const [brandState, customEvents, products] = await Promise.all([
+    loadWorkspaceBrandDna(b),
+    loadWorkspaceLocalEvents(b.id),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      orderBy: { createdAt: "desc" },
+      take: 12,
+      select: { name: true, price: true, mrp: true, gstRate: true },
+    }),
+  ]);
+
+  const plan = generate30DayCampaignPlan({
+    business: { name: b.name, city: b.city, category: b.category, phone: b.phone, storeUrl: links.store(b) },
+    brandDna: brandState.dna,
+    days: body.days,
+    cadence: body.cadence,
+    startDate: body.startDate,
+    customEvents,
+    products: products.map((p) => ({
+      name: p.name,
+      price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+      mrp: p.mrp,
+    })),
+  });
+
+  res.json({
+    plan,
+    csv: formatCampaignPlanCsv(plan),
+    markdown: formatCampaignPlanMarkdown(b.name, plan),
+  });
+});
+
+aiRouter.post("/campaign-calendar/queue-batch", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      items: z
+        .array(
+          z.object({
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+            pillar: z.string().max(40),
+            title: z.string().trim().min(2).max(90),
+            occasion: z.string().trim().max(80),
+            recommendedChannel: z.enum(["INSTAGRAM_FACEBOOK", "GBP_UPDATE", "WHATSAPP_BROADCAST"]),
+            posterTheme: z.enum(POSTER_THEMES).default("festive"),
+            headline: z.string().trim().min(2).max(60),
+            captionBrief: z.string().trim().min(5).max(1500),
+            cta: z.string().trim().max(80).default(""),
+            hashtags: z.array(z.string().max(60)).max(12).default([]),
+          }),
+        )
+        .min(1)
+        .max(15),
+    })
+    .parse(req.body ?? {});
+
+  const brandState = await loadWorkspaceBrandDna(b);
+  const counts = { socialPosts: 0, googlePosts: 0, whatsappCampaigns: 0 };
+
+  await prisma.$transaction(async (tx) => {
+    for (const item of body.items) {
+      const scheduledAt = new Date(`${item.date}T10:00:00+05:30`);
+      if (item.recommendedChannel === "GBP_UPDATE") {
+        await tx.googlePost.create({
+          data: {
+            businessId: b.id,
+            summary: `${item.captionBrief}${item.cta ? ` ${item.cta}` : ""}`.slice(0, 1500),
+            keyword: item.occasion || null,
+            topicType: "STANDARD",
+            source: "MANUAL",
+            scheduledAt,
+          },
+        });
+        counts.googlePosts++;
+      } else if (item.recommendedChannel === "WHATSAPP_BROADCAST") {
+        await tx.campaign.create({
+          data: {
+            businessId: b.id,
+            name: item.title.slice(0, 80),
+            channel: "WHATSAPP",
+            message: `Namaste {name} ji,\n${item.captionBrief}${item.cta ? `\n${item.cta}` : ""}`.slice(0, 1000),
+            audience: "ALL",
+            status: "DRAFT",
+          },
+        });
+        counts.whatsappCampaigns++;
+      } else {
+        const socialKind = item.pillar === "FESTIVAL" ? "FESTIVAL" : item.pillar === "OFFER" ? "OFFER" : item.pillar === "PRODUCT_SPOTLIGHT" ? "PRODUCT" : "TIP";
+        await tx.socialPost.create({
+          data: {
+            businessId: b.id,
+            kind: socialKind,
+            occasion: item.occasion || item.title,
+            language: brandState.dna.preferredLanguage,
+            caption: `${item.captionBrief}${item.cta ? `\n\n${item.cta}` : ""}`.slice(0, 2200),
+            hashtags: item.hashtags,
+            headline: item.headline.slice(0, 60),
+            subtext: item.cta.slice(0, 140),
+            theme: item.posterTheme,
+            aiGenerated: true,
+            forDate: item.date,
+          },
+        });
+        counts.socialPosts++;
+      }
+    }
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "CAMPAIGN_CALENDAR_QUEUED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { total: body.items.length, ...counts },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({ ok: true, totalQueued: body.items.length, counts });
 });
 
 // ---------------------------------------------------------------- posts
