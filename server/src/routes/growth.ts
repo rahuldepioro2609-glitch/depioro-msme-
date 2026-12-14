@@ -42,6 +42,12 @@ import {
   summarizeRankHistory,
 } from "../lib/rankAlerts.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
+import {
+  buildLocalSeoExecutiveReport,
+  formatLocalSeoExecutiveReportMarkdown,
+  renderLocalSeoExecutiveReportHtml,
+  type WhiteLabelBrandingInput,
+} from "../lib/localSeoReport.js";
 import { buildLocalSeoActionPlan, formatSeoActionPlanMarkdown } from "../lib/seoActionPlan.js";
 import { findCompetitors, placesEnabled, rankForKeyword, type CompetitorRow } from "../providers/places.js";
 import { competitorInsights, keywordIdeas, reviewReplies, type Lang } from "../services/ai.js";
@@ -1092,6 +1098,296 @@ growthRouter.get("/local-seo/action-plan/export", async (req, res) => {
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${slug}-30day-local-seo-sprint.md"`);
   res.send(formatSeoActionPlanMarkdown(plan, b.name));
+});
+
+// ---------------------------------------------------------------- Local SEO Executive Report & White-Label Export
+
+const whiteLabelBrandingSchema = z.object({
+  agencyName: z.string().trim().max(80).nullable().optional(),
+  agencyTagline: z.string().trim().max(140).nullable().optional(),
+  agencyWebsite: z.string().trim().max(300).nullable().optional(),
+  accentColor: z.string().trim().max(20).nullable().optional(),
+  preparedFor: z.string().trim().max(80).nullable().optional(),
+  executiveNote: z.string().trim().max(500).nullable().optional(),
+  hideDepioroBranding: z.union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")]).optional(),
+});
+
+async function computeBusinessExecutiveReport(b: ReturnType<typeof biz>, branding?: WhiteLabelBrandingInput) {
+  const [
+    auditReport,
+    citationRows,
+    products,
+    faqs,
+    reviewAgg,
+    keywords,
+    recentHistory,
+    latestGeoGrid,
+    geoGridCount,
+    radarResult,
+    completedRows,
+  ] = await Promise.all([
+    computeBusinessLocalSeoAudit(b),
+    prisma.localCitation.findMany({ where: { businessId: b.id } }),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true, showInStore: true },
+      select: { name: true, description: true, price: true, gstRate: true, stock: true, imageUrl: true },
+      take: 12,
+    }),
+    prisma.googleQuestion.findMany({
+      where: { businessId: b.id, status: "PUBLISHED", answer: { not: null } },
+      select: { question: true, answer: true },
+      take: 10,
+    }),
+    prisma.googleReview.aggregate({ where: { businessId: b.id }, _count: { _all: true }, _avg: { rating: true } }),
+    prisma.keywordRank.findMany({
+      where: { businessId: b.id },
+      orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+      select: { keyword: true, rank: true, popularity: true },
+    }),
+    prisma.keywordRankHistory.findMany({
+      where: { businessId: b.id },
+      orderBy: { checkedAt: "desc" },
+      take: 30,
+    }),
+    prisma.geoGridScan.findFirst({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      select: { keyword: true, gridSize: true, solv: true, arp: true, top3Count: true, totalPoints: true },
+    }),
+    prisma.geoGridScan.count({ where: { businessId: b.id } }),
+    computeBusinessCompetitorRadar(b),
+    prisma.localSeoTask.findMany({ where: { businessId: b.id } }),
+  ]);
+
+  const storeUrl = `${config.webUrl}/s/${b.storeSlug}`;
+  const citations = buildBusinessCitationsPayload(b, citationRows);
+  const schema = buildLocalSeoSchemaBundle({
+    name: b.name,
+    category: b.googleCategory ?? b.category,
+    phone: b.phone,
+    email: b.email,
+    address: b.address,
+    city: b.city,
+    pincode: b.pincode,
+    description: b.description,
+    storeTagline: b.storeTagline,
+    storeUrl,
+    websiteUrl: b.websiteUrl,
+    logoUrl: b.logoUrl,
+    coverUrl: b.coverUrl,
+    lat: b.googleLat,
+    lng: b.googleLng,
+    googleMapsUrl: b.googleMapsUrl,
+    businessHours: b.businessHours,
+    socialLinks: (b.socialLinks as { instagram?: string | null; facebook?: string | null; youtube?: string | null } | null) ?? null,
+    rating: reviewAgg._avg.rating,
+    reviewCount: reviewAgg._count._all,
+    keywords: keywords.map((k) => k.keyword),
+    products: products.map((p) => ({
+      name: p.name,
+      description: p.description,
+      pricePaise: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+      inStock: p.stock == null || p.stock > 0,
+      imageUrl: p.imageUrl,
+    })),
+    faqs: faqs
+      .filter((f): f is { question: string; answer: string } => Boolean(f.answer))
+      .map((f) => ({ question: f.question, answer: f.answer })),
+  });
+
+  const historySummary = summarizeRankHistory(recentHistory);
+  const completedTasks: Record<string, string> = {};
+  for (const row of completedRows) {
+    completedTasks[row.taskKey] = row.completedAt.toISOString();
+  }
+
+  const actionPlan = buildLocalSeoActionPlan({
+    auditScore: auditReport.score,
+    failedAuditQuickWins: auditReport.quickWins.map((q) => ({
+      key: q.id,
+      label: q.label,
+      tip: q.tip,
+      pillar: q.pillar,
+    })),
+    citationHealthScore: citations.summary.healthScore,
+    citationNeedsFixCount: citations.summary.needsFixCount,
+    citationMissingCount: citations.summary.missingCount,
+    schemaScore: schema.audit.score,
+    missingSchemaKeys: schema.audit.checks.filter((c) => !c.passed).map((c) => c.key),
+    trackedKeywordsCount: keywords.length,
+    top3ExitsCount: historySummary.top3Exits,
+    rankDropsCount: historySummary.droppedCount,
+    hasGeoGridScan: Boolean(latestGeoGrid),
+    latestGeoGridSolv: latestGeoGrid?.solv ?? null,
+    reviewsNeededToBeatAvg: radarResult.radar.benchmarks.reviewsNeededToBeatAvg,
+    photosGapToAvg: radarResult.radar.benchmarks.photosGapToAvg,
+    completedTasks,
+  });
+
+  const rankedKws = keywords.filter((k) => k.rank != null);
+  const avgRank = rankedKws.length
+    ? Math.round((rankedKws.reduce((s, k) => s + (k.rank ?? 0), 0) / rankedKws.length) * 10) / 10
+    : null;
+
+  const yourEntity = radarResult.radar.entities.find((e) => e.isYou);
+  const topRivals = radarResult.radar.entities
+    .filter((e) => !e.isYou)
+    .slice(0, 5)
+    .map((e) => ({
+      name: e.name,
+      authorityScore: e.authorityScore,
+      rating: e.rating,
+      reviewCount: e.reviewCount,
+      threatLevel: e.threatLevel ?? "LOW",
+    }));
+
+  return buildLocalSeoExecutiveReport({
+    business: {
+      name: b.name,
+      category: b.googleCategory ?? b.category,
+      city: b.city,
+      address: b.address,
+      phone: b.phone,
+      websiteUrl: b.websiteUrl,
+      storeUrl,
+      googleMapsUrl: b.googleMapsUrl,
+    },
+    generatedAt: new Date().toISOString(),
+    audit: {
+      score: auditReport.score,
+      grade: auditReport.grade,
+      label: auditReport.label,
+      passedChecks: auditReport.passedChecks,
+      totalChecks: auditReport.totalChecks,
+      pillars: auditReport.pillars.map((p) => ({
+        id: p.id,
+        title: p.title,
+        score: p.score,
+        maxScore: p.maxScore,
+        passedCount: p.passedCount,
+        totalCount: p.totalCount,
+      })),
+      quickWins: auditReport.quickWins.map((q) => ({
+        label: q.label,
+        tip: q.tip,
+        maxPoints: q.maxPoints,
+      })),
+    },
+    citations: {
+      healthScore: citations.summary.healthScore,
+      verifiedCount: citations.summary.verifiedCount,
+      listedCount: citations.summary.listedCount,
+      needsFixCount: citations.summary.needsFixCount,
+      missingCount: citations.summary.missingCount,
+      totalDirectories: citations.summary.totalDirectories,
+    },
+    schema: {
+      score: schema.audit.score,
+      schemaType: schema.schemaType,
+      passedChecks: schema.audit.passedCount,
+      totalChecks: schema.audit.totalChecks,
+    },
+    geoGrid: latestGeoGrid
+      ? {
+          scansCount: geoGridCount,
+          latestKeyword: latestGeoGrid.keyword,
+          latestGridSize: latestGeoGrid.gridSize,
+          latestSolv: latestGeoGrid.solv,
+          latestArp: latestGeoGrid.arp,
+          top3Count: latestGeoGrid.top3Count,
+          totalPoints: latestGeoGrid.totalPoints,
+        }
+      : null,
+    keywords: {
+      total: keywords.length,
+      top3: keywords.filter((k) => k.rank != null && k.rank <= 3).length,
+      avgRank,
+      top3Exits: historySummary.top3Exits,
+      droppedCount: historySummary.droppedCount,
+      improvedCount: historySummary.improvedCount,
+      topKeywords: keywords.slice(0, 8).map((k) => ({
+        keyword: k.keyword,
+        rank: k.rank,
+        popularity: k.popularity,
+      })),
+    },
+    competitors: {
+      hasSnapshot: radarResult.hasSnapshot,
+      yourAuthority: yourEntity?.authorityScore ?? 0,
+      marketRank: radarResult.radar.you.marketRank,
+      totalEntities: radarResult.radar.entities.length,
+      yourSovPct: yourEntity?.sovPct ?? 0,
+      reviewsNeededToBeatAvg: radarResult.radar.benchmarks.reviewsNeededToBeatAvg,
+      photosGapToAvg: radarResult.radar.benchmarks.photosGapToAvg,
+      topRivals,
+    },
+    actionPlan: {
+      totalTasks: actionPlan.summary.totalTasks,
+      completedTasks: actionPlan.summary.completedTasks,
+      completionPct: actionPlan.summary.completionPct,
+      quickWinCount: actionPlan.summary.quadrantCounts.QUICK_WIN,
+      topPendingTasks: actionPlan.tasks
+        .filter((t) => !t.completed)
+        .slice(0, 8)
+        .map((t) => ({
+          title: t.title,
+          quadrant: t.quadrant,
+          week: t.sprintWeek,
+          impact: t.impact,
+          effort: t.effort,
+          category: t.category,
+        })),
+    },
+    branding,
+  });
+}
+
+growthRouter.get("/local-seo/executive-report", async (req, res) => {
+  const b = biz(req);
+  const branding = whiteLabelBrandingSchema.parse(req.query);
+  const report = await computeBusinessExecutiveReport(b, branding);
+  res.json({ report });
+});
+
+growthRouter.get("/local-seo/executive-report/export", async (req, res) => {
+  const b = biz(req);
+  const { format, ...branding } = whiteLabelBrandingSchema
+    .extend({ format: z.enum(["html", "md"]).default("html") })
+    .parse(req.query);
+  const report = await computeBusinessExecutiveReport(b, branding);
+  const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+  if (format === "md") {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${slug}-local-seo-executive-report.md"`);
+    res.send(formatLocalSeoExecutiveReportMarkdown(report));
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:;");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-local-seo-executive-report.html"`);
+  res.send(renderLocalSeoExecutiveReportHtml(report));
+});
+
+growthRouter.post("/local-seo/executive-report/export", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      format: z.enum(["html", "md"]).default("html"),
+      branding: whiteLabelBrandingSchema.optional(),
+    })
+    .parse(req.body ?? {});
+  const report = await computeBusinessExecutiveReport(b, body.branding);
+  const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+  if (body.format === "md") {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${slug}-local-seo-executive-report.md"`);
+    res.send(formatLocalSeoExecutiveReportMarkdown(report));
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:;");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-local-seo-executive-report.html"`);
+  res.send(renderLocalSeoExecutiveReportHtml(report));
 });
 
 // ---------------------------------------------------------------- daily WhatsApp report

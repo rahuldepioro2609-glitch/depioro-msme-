@@ -922,6 +922,28 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Markdown sprint download" } },
         },
       },
+      "/ai/local-seo/executive-report": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate a unified 6-engine Local SEO Executive Report with weighted health score, highlights, risks, and optional white-label branding",
+          responses: { "200": { description: "Executive Local SEO report payload" } },
+        },
+      },
+      "/ai/local-seo/executive-report/export": {
+        get: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download the white-label Local SEO Executive Report as print/PDF-ready HTML or Markdown",
+          responses: { "200": { description: "HTML or Markdown report download" } },
+        },
+        post: {
+          tags: ["Local SEO & AI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render and export a customized white-label Local SEO Executive Report (HTML/PDF-ready or Markdown) with custom agency branding and executive note",
+          responses: { "200": { description: "HTML or Markdown report download" } },
+        },
+      },
       "/ai/competitors": {
         get: {
           tags: ["Local SEO & AI"],

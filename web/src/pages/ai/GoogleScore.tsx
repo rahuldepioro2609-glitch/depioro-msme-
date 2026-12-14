@@ -5,6 +5,7 @@ import { LocalCitationsCard } from "../../components/LocalCitationsCard";
 import { LocalSchemaCard } from "../../components/LocalSchemaCard";
 import { LocalSeoActionPlanCard } from "../../components/LocalSeoActionPlanCard";
 import { LocalSeoAuditCard } from "../../components/LocalSeoAuditCard";
+import { LocalSeoExecutiveReportCard } from "../../components/LocalSeoExecutiveReportCard";
 import { ScoreGauge } from "../../components/ScoreGauge";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, Toggle, cx, errorText, useToast } from "../../components/ui";
@@ -44,6 +45,7 @@ export function GoogleTab({ status }: { status: AiStatus }) {
     return (
       <div className="space-y-4">
         <AuditSetup placesEnabled={data.placesEnabled} running={audit.isPending} onRun={(body) => audit.mutate(body)} onCancel={a ? () => setSetup(false) : undefined} />
+        <LocalSeoExecutiveReportCard />
         <LocalSeoAuditCard />
         <LocalSeoActionPlanCard />
         <LocalSchemaCard />
@@ -187,6 +189,8 @@ export function GoogleTab({ status }: { status: AiStatus }) {
           </div>
         </Card>
       )}
+
+      <LocalSeoExecutiveReportCard />
 
       <LocalSeoAuditCard />
 
