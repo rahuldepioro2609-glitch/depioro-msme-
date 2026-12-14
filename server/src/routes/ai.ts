@@ -68,6 +68,19 @@ import {
   REPURPOSE_TARGETS,
   REPURPOSE_TONES,
 } from "../lib/contentRepurposer.js";
+import {
+  appendContentVersion,
+  APPROVAL_STAGES,
+  APPROVER_MIN_ROLES,
+  buildApprovalQueueSummary,
+  canApproveWithRole,
+  canTransitionApprovalStage,
+  formatApprovalQueueCsv,
+  normalizeApprovalPolicy,
+  normalizeWorkflowStore,
+  type ApprovalStage,
+  type ApprovalWorkflowStore,
+} from "../lib/contentApproval.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
@@ -1212,6 +1225,248 @@ aiRouter.post("/repurpose/save-batch", requireWorkspacePermission("workspace.mar
   });
 
   res.status(201).json({ ok: true, totalSaved: body.items.length, counts });
+});
+
+// ---------------------------------------------------------------- content approval workflow & version history (Phase 78)
+
+const APPROVAL_WORKFLOW_RULE_TYPE = "CONTENT_APPROVAL_WORKFLOW";
+
+async function loadApprovalWorkflowStore(businessId: string): Promise<ApprovalWorkflowStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: APPROVAL_WORKFLOW_RULE_TYPE } },
+  });
+  return normalizeWorkflowStore(rule?.config);
+}
+
+async function saveApprovalWorkflowStore(businessId: string, store: ApprovalWorkflowStore) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: APPROVAL_WORKFLOW_RULE_TYPE } },
+    create: { businessId, type: APPROVAL_WORKFLOW_RULE_TYPE, enabled: true, config: store as unknown as object },
+    update: { enabled: true, config: store as unknown as object },
+  });
+}
+
+aiRouter.get("/approval-queue", async (req, res) => {
+  const b = biz(req);
+  const [store, posts] = await Promise.all([
+    loadApprovalWorkflowStore(b.id),
+    prisma.socialPost.findMany({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      take: 60,
+      select: {
+        id: true,
+        headline: true,
+        subtext: true,
+        caption: true,
+        hashtags: true,
+        occasion: true,
+        status: true,
+        language: true,
+        scheduledAt: true,
+        publishedAt: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+  const summary = buildApprovalQueueSummary(posts, store);
+  res.json({ policy: store.policy, summary });
+});
+
+aiRouter.put("/approval-queue/policy", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      enabled: z.boolean().optional(),
+      requireApprovalBeforePublish: z.boolean().optional(),
+      approverMinRole: z.enum(APPROVER_MIN_ROLES).optional(),
+      slaHours: z.number().int().min(4).max(168).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const store = await loadApprovalWorkflowStore(b.id);
+  const nextPolicy = normalizeApprovalPolicy({ ...store.policy, ...body });
+  store.policy = nextPolicy;
+  await saveApprovalWorkflowStore(b.id, store);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "CONTENT_APPROVAL_POLICY_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: nextPolicy as unknown as object,
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ policy: nextPolicy });
+});
+
+aiRouter.post("/approval-queue/:postId/transition", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const postId = param(req, "postId");
+  const body = z
+    .object({
+      stage: z.enum(APPROVAL_STAGES),
+      comment: optional(z.string().max(400)),
+    })
+    .parse(req.body ?? {});
+
+  const postRow = await prisma.socialPost.findFirst({ where: { id: postId, businessId: b.id } });
+  if (!postRow) throw notFound("Post");
+  if (postRow.status === "PUBLISHED") throw new HttpError(400, "Published posts cannot change approval stage");
+
+  const store = await loadApprovalWorkflowStore(b.id);
+  const existing = store.records[postId] ?? {
+    postId,
+    stage: (postRow.status === "SCHEDULED" ? "SCHEDULED" : "DRAFT") as ApprovalStage,
+    submittedAt: null,
+    reviewedAt: null,
+    reviewedBy: null,
+    comments: [],
+    versions: [],
+  };
+
+  if (!canTransitionApprovalStage(existing.stage, body.stage)) {
+    throw new HttpError(400, `Cannot move post directly from ${existing.stage} to ${body.stage}`);
+  }
+
+  const actorRole = (req as { workspaceRole?: string }).workspaceRole ?? "OWNER";
+  if ((body.stage === "APPROVED" || body.stage === "CHANGES_REQUESTED") && !canApproveWithRole(actorRole, store.policy.approverMinRole)) {
+    throw new HttpError(403, `Requires ${store.policy.approverMinRole} role or higher to approve or request changes`);
+  }
+
+  const nowIso = new Date().toISOString();
+  const actorLabel = actorRole ? `${actorRole.charAt(0)}${actorRole.slice(1).toLowerCase()}` : "Team";
+  const nextVersions = appendContentVersion(existing.versions, {
+    headline: postRow.headline,
+    subtext: postRow.subtext ?? "",
+    caption: postRow.caption,
+    hashtags: postRow.hashtags,
+    savedAt: nowIso,
+    savedBy: actorLabel,
+    note: body.comment?.trim() || `Stage moved to ${body.stage}`,
+  });
+
+  const nextComments = body.comment?.trim()
+    ? [
+        ...existing.comments,
+        { id: publicId(8), author: actorLabel, stage: body.stage, message: body.comment.trim(), createdAt: nowIso },
+      ].slice(-20)
+    : existing.comments;
+
+  const updatedRecord = {
+    postId,
+    stage: body.stage,
+    submittedAt: body.stage === "IN_REVIEW" ? nowIso : existing.submittedAt,
+    reviewedAt: body.stage === "APPROVED" || body.stage === "CHANGES_REQUESTED" ? nowIso : existing.reviewedAt,
+    reviewedBy: body.stage === "APPROVED" || body.stage === "CHANGES_REQUESTED" ? actorLabel : existing.reviewedBy,
+    comments: nextComments,
+    versions: nextVersions,
+  };
+
+  store.records[postId] = updatedRecord;
+  await saveApprovalWorkflowStore(b.id, store);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "CONTENT_APPROVAL_TRANSITION",
+      targetType: "SocialPost",
+      targetId: postId,
+      meta: { from: existing.stage, to: body.stage, version: nextVersions[nextVersions.length - 1]?.version ?? 1 },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, record: updatedRecord });
+});
+
+aiRouter.post("/approval-queue/:postId/restore/:version", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const postId = param(req, "postId");
+  const versionNum = Number(param(req, "version"));
+  if (!Number.isInteger(versionNum) || versionNum < 1) throw new HttpError(400, "Invalid version number");
+
+  const postRow = await prisma.socialPost.findFirst({ where: { id: postId, businessId: b.id } });
+  if (!postRow) throw notFound("Post");
+
+  const store = await loadApprovalWorkflowStore(b.id);
+  const existing = store.records[postId];
+  const target = existing?.versions.find((v) => v.version === versionNum);
+  if (!existing || !target) throw notFound("Content version");
+
+  const updatedPost = await prisma.socialPost.update({
+    where: { id: postId },
+    data: {
+      headline: target.headline,
+      subtext: target.subtext,
+      caption: target.caption,
+      hashtags: target.hashtags,
+    },
+  });
+
+  const actorRole = (req as { workspaceRole?: string }).workspaceRole ?? "OWNER";
+  const actorLabel = `${actorRole.charAt(0)}${actorRole.slice(1).toLowerCase()}`;
+  const nowIso = new Date().toISOString();
+  existing.versions = appendContentVersion(existing.versions, {
+    headline: target.headline,
+    subtext: target.subtext,
+    caption: target.caption,
+    hashtags: target.hashtags,
+    savedAt: nowIso,
+    savedBy: actorLabel,
+    note: `Restored from v${versionNum}`,
+  });
+  existing.stage = "DRAFT";
+  store.records[postId] = existing;
+  await saveApprovalWorkflowStore(b.id, store);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "CONTENT_VERSION_RESTORED",
+      targetType: "SocialPost",
+      targetId: postId,
+      meta: { restoredVersion: versionNum, newVersion: existing.versions[existing.versions.length - 1]?.version },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, post: updatedPost, record: existing });
+});
+
+aiRouter.get("/approval-queue/export", async (req, res) => {
+  const b = biz(req);
+  const [store, posts] = await Promise.all([
+    loadApprovalWorkflowStore(b.id),
+    prisma.socialPost.findMany({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        headline: true,
+        subtext: true,
+        caption: true,
+        hashtags: true,
+        occasion: true,
+        status: true,
+        language: true,
+        scheduledAt: true,
+        publishedAt: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+  const summary = buildApprovalQueueSummary(posts, store);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-content-approval-queue.csv"`);
+  return res.send(formatApprovalQueueCsv(summary));
 });
 
 // ---------------------------------------------------------------- posts

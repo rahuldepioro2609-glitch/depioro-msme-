@@ -1394,6 +1394,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Saved batch destination counts" }, "403": { description: "Insufficient role" } },
         },
       },
+      "/ai/approval-queue": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "List workspace content approval queue, SLA overdue counts, reviewer comments, and revision history for SocialPosts",
+          responses: { "200": { description: "Approval policy, queue KPIs, and enriched posts" } },
+        },
+      },
+      "/ai/approval-queue/policy": {
+        put: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update workspace content approval policy (SLA hours, minimum approver role, require approval toggle; requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated approval workflow policy" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/ai/approval-queue/{postId}/transition": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Transition a post across DRAFT, IN_REVIEW, CHANGES_REQUESTED, or APPROVED with reviewer comment, auto-version snapshot, and role-based approval check",
+          responses: { "200": { description: "Updated approval record and version snapshot" }, "400": { description: "Invalid stage transition" }, "403": { description: "Insufficient approver role" } },
+        },
+      },
+      "/ai/approval-queue/{postId}/restore/{version}": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Restore a previous content revision snapshot onto a SocialPost and record a rollback audit trail (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Restored post and updated revision history" }, "404": { description: "Version not found" } },
+        },
+      },
+      "/ai/approval-queue/export": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export the workspace content approval queue and SLA compliance status as formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],
