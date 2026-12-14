@@ -6,6 +6,7 @@ import { ColumnChart } from "../../components/ColumnChart";
 import { MultiPlatformReviewsCard } from "../../components/MultiPlatformReviewsCard";
 import { ReputationHealthCard } from "../../components/ReputationHealthCard";
 import { ReviewAutomationSlaCard } from "../../components/ReviewAutomationSlaCard";
+import { ReviewBenchmarkVelocityCard } from "../../components/ReviewBenchmarkVelocityCard";
 import { ReviewCampaignsCard } from "../../components/ReviewCampaignsCard";
 import { ReviewQrPosterModal } from "../../components/ReviewQrPoster";
 import { ReviewTemplatesCard } from "../../components/ReviewTemplatesCard";
@@ -64,7 +65,7 @@ export function ReviewsTab() {
     queryFn: () => api<ReviewsData>(`/ai/reviews${qs ? `?${qs}` : ""}`),
   });
   const refresh = () =>
-    ["ai-reviews", "ai-reviews-platforms", "ai-reviews-intelligence", "ai-overview"].forEach((k) =>
+    ["ai-reviews", "ai-reviews-platforms", "ai-reviews-benchmark", "ai-reviews-intelligence", "ai-overview"].forEach((k) =>
       qc.invalidateQueries({ queryKey: [k] }),
     );
 
@@ -101,6 +102,7 @@ export function ReviewsTab() {
   return (
     <div className="space-y-4">
       <MultiPlatformReviewsCard activePlatform={platformFilter} onSelectPlatform={setPlatformFilter} />
+      <ReviewBenchmarkVelocityCard />
       <ReputationHealthCard />
       <ReviewAutomationSlaCard />
       <ReviewCampaignsCard />

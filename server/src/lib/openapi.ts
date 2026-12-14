@@ -1154,6 +1154,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Import summary with imported count, skipped duplicates, and row errors" } },
         },
       },
+      "/ai/reviews/benchmark": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Compute 7d/30d/90d review velocity, 6-month trend series, reply speed, 5-star target projections, and Bayesian competitor review benchmarking leaderboard",
+          responses: { "200": { description: "Review velocity analytics and competitor benchmark report" } },
+        },
+      },
+      "/ai/reviews/benchmark/goal": {
+        put: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update monthly review velocity target and target star rating goal (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated velocity goal and recalculated benchmark report" } },
+        },
+      },
+      "/ai/reviews/benchmark/export": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download the competitor review benchmark leaderboard as formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

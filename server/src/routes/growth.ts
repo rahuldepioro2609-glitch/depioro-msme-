@@ -79,6 +79,12 @@ import {
   type ReviewPlatformId,
 } from "../lib/reviewAggregator.js";
 import {
+  benchmarkReviewsAgainstCompetitors,
+  computeReviewVelocity,
+  formatReviewBenchmarkCsv,
+  normalizeVelocityGoal,
+} from "../lib/reviewVelocity.js";
+import {
   buildReviewWidgetPayload,
   generateWidgetEmbedSnippets,
   normalizeReviewWidgetConfig,
@@ -1112,6 +1118,112 @@ growthRouter.post("/reviews/import", requireWorkspacePermission("workspace.marke
     errors,
     totalProcessed: parsedRows.length,
   });
+});
+
+// ---------------------------------------------------------------- competitor review benchmarking & review velocity analytics
+
+async function resolveBusinessReviewBenchmark(b: ReturnType<typeof biz>) {
+  const [reviews, snapshot, audit, goalRule] = await Promise.all([
+    prisma.googleReview.findMany({
+      where: { businessId: b.id },
+      select: {
+        rating: true,
+        replyStatus: true,
+        reviewedAt: true,
+        createdAt: true,
+        repliedAt: true,
+        source: true,
+      },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 1000,
+    }),
+    prisma.competitorSnapshot.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }),
+    prisma.googleAudit.findFirst({ where: { businessId: b.id }, orderBy: { createdAt: "desc" } }),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: "REVIEW_VELOCITY_GOAL" } },
+    }),
+  ]);
+
+  const goal = normalizeVelocityGoal(goalRule?.config);
+  const velocity = computeReviewVelocity(reviews, goal);
+
+  const auditProfile = audit?.profile as { name?: string; rating?: number | null; reviewCount?: number } | undefined;
+  const snapYou = snapshot?.you as { name?: string; rating?: number | null; reviewCount?: number } | undefined;
+  const you = {
+    name: snapYou?.name ?? auditProfile?.name ?? b.name,
+    rating: snapYou?.rating ?? auditProfile?.rating ?? velocity.currentAvgRating,
+    reviewCount: Math.max(snapYou?.reviewCount ?? auditProfile?.reviewCount ?? 0, velocity.totalReviews),
+    mapsUrl: b.googleMapsUrl,
+  };
+
+  const competitors = ((snapshot?.rows as unknown as CompetitorRow[] | undefined) ?? []).map((r) => ({
+    name: r.name,
+    rating: r.rating,
+    reviewCount: r.reviewCount,
+    distanceKm: r.distanceKm,
+    mapsUrl: r.mapsUrl,
+  }));
+
+  const benchmark = benchmarkReviewsAgainstCompetitors(you, competitors, velocity.velocityPerMonth);
+  return {
+    generatedAt: new Date().toISOString(),
+    goal,
+    velocity,
+    benchmark,
+    hasCompetitorSnapshot: Boolean(snapshot),
+    snapshotDate: snapshot?.createdAt ?? null,
+    sample: snapshot?.sample ?? false,
+  };
+}
+
+growthRouter.get("/reviews/benchmark", async (req, res) => {
+  res.json(await resolveBusinessReviewBenchmark(biz(req)));
+});
+
+growthRouter.put("/reviews/benchmark/goal", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      monthlyTarget: z.number().int().min(1).max(500).optional(),
+      targetRating: z.number().min(3.0).max(5.0).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const existing = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_VELOCITY_GOAL" } },
+  });
+  const goal = normalizeVelocityGoal({ ...(existing?.config as object | undefined), ...body });
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: "REVIEW_VELOCITY_GOAL" } },
+    update: { enabled: true, config: goal as object },
+    create: { businessId: b.id, type: "REVIEW_VELOCITY_GOAL", enabled: true, config: goal as object },
+  });
+
+  prisma.auditLog
+    .create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "REVIEW_VELOCITY_GOAL_UPDATED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: goal as object,
+        ip: req.ip,
+      },
+    })
+    .catch(() => {});
+
+  res.json(await resolveBusinessReviewBenchmark(b));
+});
+
+growthRouter.get("/reviews/benchmark/export", async (req, res) => {
+  const b = biz(req);
+  const data = await resolveBusinessReviewBenchmark(b);
+  const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-review-benchmark.csv"`);
+  res.send(formatReviewBenchmarkCsv(data.benchmark));
 });
 
 growthRouter.post("/reviews", async (req, res) => {
