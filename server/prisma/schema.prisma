@@ -268,7 +268,9 @@ model Business {
   posts          SocialPost[]
   audits         GoogleAudit[]
   aiChats        AiChatMessage[]
-  reviews            GoogleReview[]
+  reviews               GoogleReview[]
+  reviewCampaigns       ReviewCampaign[]
+  reviewFunnelResponses ReviewFunnelResponse[]
   keywords           KeywordRank[]
   keywordRankHistory KeywordRankHistory[]
   geoGridScans       GeoGridScan[]
@@ -643,6 +645,49 @@ model GoogleReview {
 
   @@unique([businessId, externalKey])
   @@index([businessId, replyStatus])
+}
+
+/// Review generation campaign with smart rating funnel (/r/:slug).
+model ReviewCampaign {
+  id                   String                 @id @default(cuid())
+  businessId           String
+  business             Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name                 String
+  slug                 String                 @unique
+  channel              String                 @default("WHATSAPP") // WHATSAPP | SMS | QR | LINK
+  minHappyStars        Int                    @default(4) // 3, 4, or 5
+  status               String                 @default("ACTIVE") // ACTIVE | PAUSED
+  customPrompt         String?
+  thankYouMessage      String?
+  sentCount            Int                    @default(0)
+  clicksCount          Int                    @default(0)
+  positiveCount        Int                    @default(0)
+  privateFeedbackCount Int                    @default(0)
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  responses            ReviewFunnelResponse[]
+
+  @@index([businessId, createdAt])
+}
+
+/// Customer rating & private recovery feedback captured via the smart review funnel.
+model ReviewFunnelResponse {
+  id            String          @id @default(cuid())
+  businessId    String
+  business      Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  campaignId    String?
+  campaign      ReviewCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  customerName  String?
+  customerPhone String?
+  rating        Int
+  routeTaken    String // GOOGLE_REDIRECT | PRIVATE_FEEDBACK
+  feedbackText  String?
+  resolved      Boolean         @default(false)
+  resolvedAt    DateTime?
+  createdAt     DateTime        @default(now())
+
+  @@index([businessId, resolved, createdAt])
+  @@index([campaignId, createdAt])
 }
 
 /// A search keyword and where the business ranks for it on Google Maps.

@@ -1006,6 +1006,64 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Execution counts and SLA summary" } },
         },
       },
+      "/ai/reviews/campaigns": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "List review generation campaigns, funnel conversion metrics, and private recovery feedback responses",
+          responses: { "200": { description: "Campaigns, funnel responses, and summary KPIs" } },
+        },
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a new review generation campaign with a smart rating funnel link (/r/:slug) (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Created review campaign" } },
+        },
+      },
+      "/ai/reviews/campaigns/{id}": {
+        patch: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update review campaign status, happy-star threshold, channel, or custom prompt (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated review campaign" } },
+        },
+        delete: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a review generation campaign (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Campaign deleted" } },
+        },
+      },
+      "/ai/reviews/campaigns/{id}/dispatch": {
+        post: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send WhatsApp review invites with the campaign's smart funnel link to recent customers (30-day deduplication, requires workspace.marketing.manage)",
+          responses: { "200": { description: "Dispatch count and funnel URL" } },
+        },
+      },
+      "/ai/reviews/funnel-responses/{id}/resolve": {
+        patch: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Mark a customer's private recovery feedback as resolved (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated feedback item" } },
+        },
+      },
+      "/public/review-funnel/{slug}": {
+        get: {
+          tags: ["Public"],
+          summary: "Fetch public smart review funnel branding, threshold, and prompt for /r/:slug",
+          responses: { "200": { description: "Funnel configuration" }, "404": { description: "Review link not found" } },
+        },
+      },
+      "/public/review-funnel/{slug}/submit": {
+        post: {
+          tags: ["Public"],
+          summary: "Submit a 1-5 star rating on a smart review funnel (redirects happy customers to Google or captures private recovery feedback)",
+          responses: { "201": { description: "Funnel route decision and redirect URL or confirmation" } },
+        },
+      },
       "/support/tickets": {
         get: {
           tags: ["Support"],

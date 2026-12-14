@@ -7,6 +7,8 @@ import { buildLocalSeoSchemaBundle } from "../lib/localSchema.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { evaluateInviteEligibility, hashInviteToken, maskInviteEmail } from "../lib/invites.js";
 import { normalizePhone } from "../lib/phone.js";
+import { evaluateFunnelRating } from "../lib/reviewFunnel.js";
+import { reviewLinkOf } from "../lib/reviewLink.js";
 import { onOrderPlaced } from "../services/automation.js";
 
 /** Unauthenticated endpoints used by customers: online store, shared bills and pay pages. */
@@ -234,5 +236,125 @@ publicRouter.get("/invites/:token", async (req, res) => {
     expiresAt: invite.expiresAt,
     valid: check.ok,
     message: check.ok ? null : check.message,
+  });
+});
+
+// ---------------------------------------------------------------- public smart review funnel
+
+publicRouter.get("/review-funnel/:slug", async (req, res) => {
+  const slug = param(req, "slug");
+  const campaign = await prisma.reviewCampaign.findUnique({
+    where: { slug },
+    include: {
+      business: {
+        select: {
+          id: true,
+          name: true,
+          category: true,
+          city: true,
+          logoUrl: true,
+          brandColor: true,
+          archivedAt: true,
+        },
+      },
+    },
+  });
+  if (!campaign || campaign.business.archivedAt) throw notFound("Review link");
+
+  if (campaign.status === "ACTIVE" && req.query.track !== "0") {
+    prisma.reviewCampaign
+      .update({ where: { id: campaign.id }, data: { clicksCount: { increment: 1 } } })
+      .catch(() => {});
+  }
+
+  res.json({
+    campaignId: campaign.id,
+    campaignName: campaign.name,
+    status: campaign.status,
+    minHappyStars: campaign.minHappyStars,
+    customPrompt: campaign.customPrompt,
+    thankYouMessage: campaign.thankYouMessage,
+    business: {
+      name: campaign.business.name,
+      category: campaign.business.category,
+      city: campaign.business.city,
+      logoUrl: campaign.business.logoUrl,
+      brandColor: campaign.business.brandColor,
+    },
+  });
+});
+
+const funnelSubmitSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  customerName: z.string().trim().max(80).optional(),
+  customerPhone: z.string().trim().max(20).optional(),
+  feedbackText: z.string().trim().max(1500).optional(),
+});
+
+publicRouter.post("/review-funnel/:slug/submit", async (req, res) => {
+  const slug = param(req, "slug");
+  const campaign = await prisma.reviewCampaign.findUnique({
+    where: { slug },
+    include: { business: true },
+  });
+  if (!campaign || campaign.business.archivedAt) throw notFound("Review link");
+  if (campaign.status !== "ACTIVE") {
+    throw new HttpError(400, "This feedback campaign is currently paused.");
+  }
+
+  const body = funnelSubmitSchema.parse(req.body ?? {});
+  const fallbackSearch = `https://www.google.com/search?q=${encodeURIComponent(`${campaign.business.name} ${campaign.business.city ?? ""}`.trim())}`;
+  const googleUrl = reviewLinkOf(campaign.business) ?? campaign.business.googleMapsUrl ?? fallbackSearch;
+  const evaluation = evaluateFunnelRating(body.rating, campaign.minHappyStars, googleUrl);
+
+  if (evaluation.requiresFeedback && (!body.feedbackText || body.feedbackText.trim().length < 4)) {
+    throw new HttpError(400, "Please share a short note so we can improve and follow up with you.");
+  }
+
+  const response = await prisma.$transaction(async (tx) => {
+    const created = await tx.reviewFunnelResponse.create({
+      data: {
+        businessId: campaign.businessId,
+        campaignId: campaign.id,
+        customerName: body.customerName || null,
+        customerPhone: body.customerPhone || null,
+        rating: evaluation.rating,
+        routeTaken: evaluation.routeTaken,
+        feedbackText: body.feedbackText || null,
+      },
+    });
+    await tx.reviewCampaign.update({
+      where: { id: campaign.id },
+      data:
+        evaluation.routeTaken === "GOOGLE_REDIRECT"
+          ? { positiveCount: { increment: 1 } }
+          : { privateFeedbackCount: { increment: 1 } },
+    });
+    return created;
+  });
+
+  if (evaluation.routeTaken === "PRIVATE_FEEDBACK") {
+    prisma.notification
+      .create({
+        data: {
+          businessId: campaign.businessId,
+          type: "WARNING",
+          title: `Private recovery feedback (${evaluation.rating}★) from ${body.customerName || "Customer"}`,
+          body: (body.feedbackText || "").slice(0, 160),
+          link: "/ai?tab=reviews",
+        },
+      })
+      .catch(() => {});
+  }
+
+  res.status(201).json({
+    id: response.id,
+    routeTaken: evaluation.routeTaken,
+    redirectUrl: evaluation.redirectUrl,
+    thankYouMessage:
+      campaign.thankYouMessage ||
+      (evaluation.routeTaken === "GOOGLE_REDIRECT"
+        ? "Thank you! Please tap below to share your rating on Google."
+        : "Thank you for your honest feedback. Our team will review this and reach out shortly."),
   });
 });

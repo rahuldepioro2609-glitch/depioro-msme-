@@ -42,7 +42,14 @@ import {
   summarizeRankHistory,
 } from "../lib/rankAlerts.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
+import {
+  buildCampaignSlug,
+  buildReviewRequestMessage,
+  computeCampaignFunnelMetrics,
+  REVIEW_CAMPAIGN_CHANNELS,
+} from "../lib/reviewFunnel.js";
 import { evaluateReputationHealth, formatReviewsIntelligenceCsv } from "../lib/reviewIntelligence.js";
+import { reviewLinkOf } from "../lib/reviewLink.js";
 import { evaluateEscalationSla, evaluateReviewRouting, normalizeReviewPolicy } from "../lib/reviewSla.js";
 import {
   buildLocalSeoExecutiveReport,
@@ -57,6 +64,7 @@ import { withAiCredits } from "../services/credits.js";
 import { buildDailyReport, sendDailyReport } from "../services/dailyReport.js";
 import { scoreLabel } from "../services/googleScore.js";
 import { runKeywordRankCheck } from "../services/rankTracker.js";
+import { sendWhatsApp } from "../services/notify.js";
 import { postReplyToGoogle, syncReviews } from "../services/reviews.js";
 import { gbpConnected } from "../providers/googleBusiness.js";
 import { sampleCompetitors } from "../services/sampleGoogle.js";
@@ -287,6 +295,193 @@ growthRouter.post("/reviews/automation/run", requireWorkspacePermission("workspa
   }
 
   res.json({ autoReplied, draftedForApproval, alertsCreated, sla });
+});
+
+// ---------------------------------------------------------------- review generation campaigns & smart funnel
+
+growthRouter.get("/reviews/campaigns", async (req, res) => {
+  const b = biz(req);
+  const { unresolved } = z
+    .object({ unresolved: z.enum(["true", "false"]).optional() })
+    .parse(req.query);
+
+  const [campaigns, responses, unresolvedCount] = await Promise.all([
+    prisma.reviewCampaign.findMany({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+    prisma.reviewFunnelResponse.findMany({
+      where: {
+        businessId: b.id,
+        ...(unresolved === "true" ? { routeTaken: "PRIVATE_FEEDBACK", resolved: false } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 40,
+      include: { campaign: { select: { id: true, name: true } } },
+    }),
+    prisma.reviewFunnelResponse.count({
+      where: { businessId: b.id, routeTaken: "PRIVATE_FEEDBACK", resolved: false },
+    }),
+  ]);
+
+  const enriched = campaigns.map((c) => ({
+    ...c,
+    funnelUrl: `${config.webUrl}/r/${c.slug}`,
+    metrics: computeCampaignFunnelMetrics(c),
+  }));
+
+  const summary = {
+    totalCampaigns: campaigns.length,
+    activeCampaigns: campaigns.filter((c) => c.status === "ACTIVE").length,
+    totalSent: campaigns.reduce((s, c) => s + c.sentCount, 0),
+    totalClicks: campaigns.reduce((s, c) => s + c.clicksCount, 0),
+    totalPositiveRedirects: campaigns.reduce((s, c) => s + c.positiveCount, 0),
+    totalPrivateFeedback: campaigns.reduce((s, c) => s + c.privateFeedbackCount, 0),
+    unresolvedFeedbackCount: unresolvedCount,
+  };
+
+  res.json({
+    campaigns: enriched,
+    responses,
+    summary,
+    googleReviewLink: reviewLinkOf(b) ?? b.googleMapsUrl ?? null,
+  });
+});
+
+growthRouter.post("/reviews/campaigns", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      name: z.string().trim().min(2).max(80),
+      channel: z.enum(REVIEW_CAMPAIGN_CHANNELS as [string, ...string[]]).default("WHATSAPP"),
+      minHappyStars: z.number().int().min(3).max(5).default(4),
+      customPrompt: z.string().trim().max(300).nullable().optional(),
+      thankYouMessage: z.string().trim().max(300).nullable().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const slug = buildCampaignSlug(b.name, body.name, publicId(4));
+  const created = await prisma.reviewCampaign.create({
+    data: {
+      businessId: b.id,
+      name: body.name,
+      slug,
+      channel: body.channel,
+      minHappyStars: body.minHappyStars,
+      customPrompt: body.customPrompt || null,
+      thankYouMessage: body.thankYouMessage || null,
+    },
+  });
+  res.status(201).json({
+    ...created,
+    funnelUrl: `${config.webUrl}/r/${created.slug}`,
+    metrics: computeCampaignFunnelMetrics(created),
+  });
+});
+
+growthRouter.patch("/reviews/campaigns/:id", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const existing = await prisma.reviewCampaign.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!existing) throw notFound("Review campaign");
+
+  const body = z
+    .object({
+      name: z.string().trim().min(2).max(80).optional(),
+      status: z.enum(["ACTIVE", "PAUSED"]).optional(),
+      channel: z.enum(REVIEW_CAMPAIGN_CHANNELS as [string, ...string[]]).optional(),
+      minHappyStars: z.number().int().min(3).max(5).optional(),
+      customPrompt: z.string().trim().max(300).nullable().optional(),
+      thankYouMessage: z.string().trim().max(300).nullable().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const updated = await prisma.reviewCampaign.update({
+    where: { id: existing.id },
+    data: body,
+  });
+  res.json({
+    ...updated,
+    funnelUrl: `${config.webUrl}/r/${updated.slug}`,
+    metrics: computeCampaignFunnelMetrics(updated),
+  });
+});
+
+growthRouter.delete("/reviews/campaigns/:id", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const existing = await prisma.reviewCampaign.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!existing) throw notFound("Review campaign");
+  await prisma.reviewCampaign.delete({ where: { id: existing.id } });
+  res.json({ ok: true });
+});
+
+growthRouter.post("/reviews/campaigns/:id/dispatch", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const campaign = await prisma.reviewCampaign.findFirst({ where: { id: param(req, "id"), businessId: b.id } });
+  if (!campaign) throw notFound("Review campaign");
+  if (campaign.status !== "ACTIVE") throw new HttpError(400, "Resume this campaign before sending review requests.");
+
+  const { limit } = z.object({ limit: z.number().int().min(1).max(25).default(5) }).parse(req.body ?? {});
+  const funnelUrl = `${config.webUrl}/r/${campaign.slug}`;
+
+  const asked = await prisma.messageLog.findMany({
+    where: { businessId: b.id, kind: "REVIEW_REQUEST", createdAt: { gte: new Date(Date.now() - 30 * 86400_000) } },
+    select: { customerId: true },
+  });
+  const skip = new Set(asked.map((m) => m.customerId).filter(Boolean) as string[]);
+
+  const [recentInvoices, contacts] = await Promise.all([
+    prisma.invoice.findMany({
+      where: { businessId: b.id, customerId: { not: null }, status: { not: "CANCELLED" } },
+      orderBy: { date: "desc" },
+      take: 100,
+      select: { customer: true },
+    }),
+    prisma.customer.findMany({ where: { businessId: b.id, phone: { not: null } }, orderBy: { createdAt: "desc" }, take: 200 }),
+  ]);
+
+  const seen = new Set<string>();
+  const targets = [...recentInvoices.map((r) => r.customer!), ...contacts]
+    .filter((c) => c.phone && !skip.has(c.id) && !seen.has(c.id) && seen.add(c.id))
+    .slice(0, limit);
+
+  if (!targets.length) {
+    throw new HttpError(400, "No eligible customers found (everyone recent was asked in the last 30 days).");
+  }
+
+  let sent = 0;
+  for (const c of targets) {
+    const body = buildReviewRequestMessage({
+      businessName: b.name,
+      customerName: c.name,
+      funnelUrl,
+      customPrompt: campaign.customPrompt,
+    });
+    const m = await sendWhatsApp({ business: b, to: c.phone!, body, kind: "REVIEW_REQUEST", customerId: c.id, automated: false });
+    if (m.status === "SENT") sent++;
+  }
+
+  if (sent > 0) {
+    await prisma.reviewCampaign.update({
+      where: { id: campaign.id },
+      data: { sentCount: { increment: sent } },
+    });
+  }
+
+  res.json({ sent, attempted: targets.length, funnelUrl });
+});
+
+growthRouter.patch("/reviews/funnel-responses/:id/resolve", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const existing = await prisma.reviewFunnelResponse.findFirst({
+    where: { id: param(req, "id"), businessId: b.id },
+  });
+  if (!existing) throw notFound("Funnel feedback");
+  const updated = await prisma.reviewFunnelResponse.update({
+    where: { id: existing.id },
+    data: { resolved: true, resolvedAt: new Date() },
+  });
+  res.json(updated);
 });
 
 growthRouter.post("/reviews/sync", async (req, res) => {
