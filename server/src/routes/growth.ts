@@ -42,6 +42,7 @@ import {
   summarizeRankHistory,
 } from "../lib/rankAlerts.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
+import { evaluateReputationHealth, formatReviewsIntelligenceCsv } from "../lib/reviewIntelligence.js";
 import {
   buildLocalSeoExecutiveReport,
   formatLocalSeoExecutiveReportMarkdown,
@@ -120,6 +121,33 @@ growthRouter.get("/reviews", async (req, res) => {
     canSync: gbpConnected(b) || (placesEnabled() && Boolean(b.googlePlaceId)),
     gbpConnected: gbpConnected(b),
   });
+});
+
+growthRouter.get("/reviews/intelligence", async (req, res) => {
+  const b = biz(req);
+  const reviews = await prisma.googleReview.findMany({
+    where: { businessId: b.id },
+    orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+    take: 500,
+  });
+  res.json({
+    generatedAt: new Date().toISOString(),
+    report: evaluateReputationHealth(reviews),
+  });
+});
+
+growthRouter.get("/reviews/export", async (req, res) => {
+  const b = biz(req);
+  const reviews = await prisma.googleReview.findMany({
+    where: { businessId: b.id },
+    orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+    take: 500,
+  });
+  const report = evaluateReputationHealth(reviews);
+  const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}-reviews-intelligence.csv"`);
+  res.send(formatReviewsIntelligenceCsv(report.analyzedReviews));
 });
 
 growthRouter.post("/reviews/sync", async (req, res) => {

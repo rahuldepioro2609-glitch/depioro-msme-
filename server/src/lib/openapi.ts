@@ -968,6 +968,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/ai/reviews/intelligence": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Compute 0-100 Reputation Health Score, English/Hinglish sentiment breakdown, star distribution, aspect topic tags, and urgent unreplied queue",
+          responses: { "200": { description: "Reputation intelligence report" } },
+        },
+      },
+      "/ai/reviews/export": {
+        get: {
+          tags: ["Reviews & Reputation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export tracked reviews with sentiment, urgency, and topic tags as formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/support/tickets": {
         get: {
           tags: ["Support"],

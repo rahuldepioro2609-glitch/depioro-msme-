@@ -3,6 +3,7 @@ import { Check, Copy, ExternalLink, MessageSquareReply, Plus, QrCode, RefreshCw,
 import { useState } from "react";
 import { Badge, Button, Card, ConfirmModal, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { ColumnChart } from "../../components/ColumnChart";
+import { ReputationHealthCard } from "../../components/ReputationHealthCard";
 import { ReviewQrPosterModal } from "../../components/ReviewQrPoster";
 import { api, del, post, put } from "../../lib/api";
 import { dateIN } from "../../lib/format";
@@ -67,6 +68,7 @@ export function ReviewsTab() {
 
   return (
     <div className="space-y-4">
+      <ReputationHealthCard />
       <ReviewsTrend onAsk={() => ask.mutate()} asking={ask.isPending} />
       <button onClick={() => setPoster(true)} className="bg-night-gradient flex w-full items-center gap-3 rounded-2xl p-4 text-left text-white shadow-sm">
         <span className="bg-brand-gradient flex size-11 shrink-0 items-center justify-center rounded-2xl text-ink-900">
