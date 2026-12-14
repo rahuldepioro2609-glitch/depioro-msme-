@@ -4,6 +4,7 @@ import { CalendarClock, Megaphone, MessageCircle, PhoneCall, Plus, Send, Trash2,
 import { useEffect, useState } from "react";
 import { PosterMaker } from "../components/PosterMaker";
 import { WhatsAppCloudCard } from "../components/WhatsAppCloudCard";
+import { WhatsAppComplianceCard } from "../components/WhatsAppComplianceCard";
 import { WhatsAppInboxCard } from "../components/WhatsAppInboxCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, errorText, useToast } from "../components/ui";
 import { api, del, post } from "../lib/api";
@@ -15,7 +16,7 @@ const STATUS_COLOR = { DRAFT: "gray", SCHEDULED: "blue", SENDING: "amber", SENT:
 const AUDIENCE_LABEL = { ALL: tr("All customers"), DUE: tr("Customers with dues"), TAG: tr("Tag"), SELECTED: tr("Selected") };
 
 export function MarketingPage() {
-  const [tab, setTab] = useState<"campaigns" | "inbox" | "cloud" | "poster">("campaigns");
+  const [tab, setTab] = useState<"campaigns" | "inbox" | "compliance" | "cloud" | "poster">("campaigns");
   const [creating, setCreating] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
@@ -53,6 +54,9 @@ export function MarketingPage() {
         <button onClick={() => setTab("inbox")} className={cx("rounded-lg px-4 py-1.5", tab === "inbox" ? "bg-white shadow-sm" : "text-slate-600")}>
           {tr("2-Way Inbox")}
         </button>
+        <button onClick={() => setTab("compliance")} className={cx("rounded-lg px-4 py-1.5", tab === "compliance" ? "bg-white shadow-sm" : "text-slate-600")}>
+          {tr("Segments & Compliance")}
+        </button>
         <button onClick={() => setTab("cloud")} className={cx("rounded-lg px-4 py-1.5", tab === "cloud" ? "bg-white shadow-sm" : "text-slate-600")}>
           {tr("Cloud API & Templates")}
         </button>
@@ -65,6 +69,8 @@ export function MarketingPage() {
         <PosterMaker />
       ) : tab === "inbox" ? (
         <WhatsAppInboxCard />
+      ) : tab === "compliance" ? (
+        <WhatsAppComplianceCard />
       ) : tab === "cloud" ? (
         <WhatsAppCloudCard />
       ) : isLoading ? (

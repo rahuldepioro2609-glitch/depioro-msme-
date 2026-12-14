@@ -1918,6 +1918,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/whatsapp/compliance": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get WhatsApp broadcast compliance policy (IST quiet hours, weekly frequency cap, batch pacing), live IST quiet-hours status, compliance score, and STOP/opt-out suppression registry",
+          responses: { "200": { description: "Compliance policy, live IST quiet hours, and opt-out registry" } },
+        },
+      },
+      "/whatsapp/compliance/policy": {
+        put: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update IST quiet hours, opt-out enforcement, weekly frequency cap, and batch pacing settings (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated compliance policy and score" } },
+        },
+      },
+      "/whatsapp/compliance/opt-outs": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Add a phone number to the workspace WhatsApp opt-out suppression registry (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Updated opt-out registry" } },
+        },
+      },
+      "/whatsapp/compliance/opt-outs/{phone}": {
+        delete: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Remove a phone number from the opt-out suppression registry (re-subscribe; requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated opt-out registry" }, "404": { description: "Entry not found" } },
+        },
+      },
+      "/whatsapp/compliance/segment-preview": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Evaluate a smart broadcast segment (ALL, DUE, TAG, HIGH_VALUE, NEW_30D, INACTIVE_60D) against live opt-out suppression, 7-day frequency caps, and IST batch pacing",
+          responses: { "200": { description: "Eligible count, suppression breakdown, pacing schedule, and sample recipients" } },
+        },
+      },
+      "/whatsapp/compliance/opt-outs/export": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export the WhatsApp opt-out suppression registry as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

@@ -29,6 +29,16 @@ import {
   type WhatsAppTemplateRegistryStore,
 } from "../lib/whatsappLifecycle.js";
 import {
+  applyConsentCommand,
+  computeComplianceScore,
+  evaluateBroadcastAudience,
+  formatOptOutRegistryCsv,
+  isInIstQuietHours,
+  normalizeComplianceStore,
+  WHATSAPP_COMPLIANCE_RULE_TYPE,
+  type WhatsAppComplianceStore,
+} from "../lib/whatsappBroadcastCompliance.js";
+import {
   appendOutboundMessage,
   buildDemoInboundMessages,
   draftWhatsAppSmartReply,
@@ -818,4 +828,244 @@ whatsappCloudRouter.get("/inbox/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-whatsapp-inbox.csv"');
   return res.send(formatWhatsAppInboxCsv(store.threads));
+});
+
+// ---------------------------------------------------------------- Smart Broadcast Segmentation, Opt-Out Compliance & IST Quiet Hours (Phase 93)
+
+async function loadComplianceStore(businessId: string): Promise<WhatsAppComplianceStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: WHATSAPP_COMPLIANCE_RULE_TYPE } },
+    select: { config: true },
+  });
+  return normalizeComplianceStore(rule?.config);
+}
+
+async function saveComplianceStore(businessId: string, store: WhatsAppComplianceStore): Promise<void> {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: WHATSAPP_COMPLIANCE_RULE_TYPE } },
+    create: {
+      businessId,
+      type: WHATSAPP_COMPLIANCE_RULE_TYPE,
+      enabled: true,
+      config: store as unknown as object,
+    },
+    update: {
+      config: store as unknown as object,
+    },
+  });
+}
+
+whatsappCloudRouter.get("/compliance", async (req, res) => {
+  const b = biz(req);
+  const store = await loadComplianceStore(b.id);
+  res.json({
+    policy: store.policy,
+    quietHours: isInIstQuietHours(store.policy),
+    complianceScore: computeComplianceScore(store.policy),
+    optOutCount: store.optOuts.length,
+    optOuts: store.optOuts,
+  });
+});
+
+whatsappCloudRouter.put("/compliance/policy", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const current = await loadComplianceStore(b.id);
+  const next = normalizeComplianceStore({ policy: { ...current.policy, ...(req.body ?? {}) }, optOuts: current.optOuts });
+  await saveComplianceStore(b.id, next);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_COMPLIANCE_POLICY_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        enforceOptOut: next.policy.enforceOptOut,
+        enforceQuietHoursIst: next.policy.enforceQuietHoursIst,
+        maxMessagesPerCustomerPerWeek: next.policy.maxMessagesPerCustomerPerWeek,
+        batchSize: next.policy.batchSize,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: true,
+    policy: next.policy,
+    quietHours: isInIstQuietHours(next.policy),
+    complianceScore: computeComplianceScore(next.policy),
+  });
+});
+
+whatsappCloudRouter.post("/compliance/opt-outs", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z.object({ phone: z.string().trim().min(8).max(20) }).parse(req.body ?? {});
+  const normalized = normalizePhone(body.phone);
+  if (!normalized) {
+    throw new HttpError(400, "Enter a valid 10-digit Indian phone number.");
+  }
+
+  const current = await loadComplianceStore(b.id);
+  const { store: next, changed } = applyConsentCommand(current, normalized, "STOP", "ADMIN");
+  if (changed) {
+    await saveComplianceStore(b.id, next);
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "WHATSAPP_CONTACT_SUPPRESSED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: { phone: normalized },
+        ip: req.ip ?? null,
+      },
+    });
+  }
+
+  res.status(201).json({ ok: true, added: changed, optOuts: next.optOuts });
+});
+
+whatsappCloudRouter.delete("/compliance/opt-outs/:phone", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const rawPhone = decodeURIComponent(param(req, "phone"));
+  const normalized = normalizePhone(rawPhone) ?? rawPhone;
+  const current = await loadComplianceStore(b.id);
+  const { store: next, changed } = applyConsentCommand(current, normalized, "START", "ADMIN");
+  if (!changed) throw notFound("Opt-out entry");
+
+  await saveComplianceStore(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_CONTACT_RESUBSCRIBED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { phone: normalized },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, optOuts: next.optOuts });
+});
+
+whatsappCloudRouter.post("/compliance/segment-preview", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      base: z.enum(["ALL", "DUE", "TAG", "HIGH_VALUE", "NEW_30D", "INACTIVE_60D"]).default("ALL"),
+      tag: z.string().trim().max(40).optional().nullable(),
+      minSpendPaise: z.number().int().min(0).max(100_000_000).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
+  const [store, rawCustomers, recentLogs, invoiceStats, orderStats] = await Promise.all([
+    loadComplianceStore(b.id),
+    prisma.customer.findMany({
+      where: { businessId: b.id },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        tags: true,
+        balance: true,
+        createdAt: true,
+      },
+      take: 1500,
+    }),
+    prisma.messageLog.groupBy({
+      by: ["to"],
+      where: {
+        businessId: b.id,
+        channel: "WHATSAPP",
+        kind: { not: "INBOUND" },
+        createdAt: { gte: sevenDaysAgo },
+      },
+      _count: { _all: true },
+    }),
+    prisma.invoice.groupBy({
+      by: ["customerId"],
+      where: {
+        businessId: b.id,
+        customerId: { not: null },
+        status: { not: "CANCELLED" },
+      },
+      _sum: { total: true },
+      _max: { date: true },
+    }),
+    prisma.order.groupBy({
+      by: ["customerPhone"],
+      where: {
+        businessId: b.id,
+        status: { not: "CANCELLED" },
+      },
+      _sum: { total: true },
+      _max: { createdAt: true },
+    }),
+  ]);
+
+  const invByCustomer = new Map<string, { spent: number; lastAt: Date | null }>();
+  for (const r of invoiceStats) {
+    if (r.customerId) {
+      invByCustomer.set(r.customerId, {
+        spent: r._sum.total ?? 0,
+        lastAt: r._max.date ?? null,
+      });
+    }
+  }
+  const ordByPhone = new Map<string, { spent: number; lastAt: Date | null }>();
+  for (const r of orderStats) {
+    const p = normalizePhone(r.customerPhone) ?? r.customerPhone;
+    const prev = ordByPhone.get(p);
+    const nextSpent = (prev?.spent ?? 0) + (r._sum.total ?? 0);
+    const nextAt =
+      prev?.lastAt && r._max.createdAt
+        ? prev.lastAt > r._max.createdAt
+          ? prev.lastAt
+          : r._max.createdAt
+        : (r._max.createdAt ?? prev?.lastAt ?? null);
+    ordByPhone.set(p, { spent: nextSpent, lastAt: nextAt });
+  }
+
+  const customers = rawCustomers.map((c) => {
+    const inv = invByCustomer.get(c.id);
+    const normPhone = c.phone ? (normalizePhone(c.phone) ?? c.phone) : null;
+    const ord = normPhone ? ordByPhone.get(normPhone) : undefined;
+    const totalSpent = Math.max(inv?.spent ?? 0, ord?.spent ?? 0);
+    const lastOrderAt =
+      inv?.lastAt && ord?.lastAt
+        ? inv.lastAt > ord.lastAt
+          ? inv.lastAt
+          : ord.lastAt
+        : (inv?.lastAt ?? ord?.lastAt ?? null);
+    return {
+      ...c,
+      totalSpent,
+      lastOrderAt,
+    };
+  });
+
+  const recentMessageCountsByPhone: Record<string, number> = {};
+  for (const row of recentLogs) {
+    recentMessageCountsByPhone[row.to] = row._count._all;
+  }
+
+  const evaluation = evaluateBroadcastAudience({
+    customers,
+    recentMessageCountsByPhone,
+    store,
+    filter: body,
+  });
+
+  res.json(evaluation);
+});
+
+whatsappCloudRouter.get("/compliance/opt-outs/export", async (req, res) => {
+  const b = biz(req);
+  const store = await loadComplianceStore(b.id);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-whatsapp-opt-outs.csv"');
+  return res.send(formatOptOutRegistryCsv(store.optOuts));
 });

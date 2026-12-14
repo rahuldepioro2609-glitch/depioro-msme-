@@ -7,6 +7,12 @@ import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import { normalizePhone } from "../lib/phone.js";
 import {
+  applyConsentCommand,
+  detectConsentCommand,
+  normalizeComplianceStore,
+  WHATSAPP_COMPLIANCE_RULE_TYPE,
+} from "../lib/whatsappBroadcastCompliance.js";
+import {
   normalizeWhatsAppInboxStore,
   upsertInboundMessage,
   WHATSAPP_INBOX_RULE_TYPE,
@@ -357,6 +363,31 @@ whatsappWebhookRouter.post("/", async (req, res) => {
           config: nextStore as unknown as object,
         },
       });
+
+      // Sync STOP / START consent commands directly into the Broadcast Opt-Out Registry
+      const consentCmd = detectConsentCommand(inMsg.body);
+      if (consentCmd) {
+        const compRule = await prisma.automationRule.findUnique({
+          where: { businessId_type: { businessId, type: WHATSAPP_COMPLIANCE_RULE_TYPE } },
+          select: { config: true },
+        });
+        const compStore = normalizeComplianceStore(compRule?.config);
+        const { store: nextComp, changed } = applyConsentCommand(compStore, normalized, consentCmd, "WEBHOOK");
+        if (changed) {
+          await prisma.automationRule.upsert({
+            where: { businessId_type: { businessId, type: WHATSAPP_COMPLIANCE_RULE_TYPE } },
+            create: {
+              businessId,
+              type: WHATSAPP_COMPLIANCE_RULE_TYPE,
+              enabled: true,
+              config: nextComp as unknown as object,
+            },
+            update: {
+              config: nextComp as unknown as object,
+            },
+          });
+        }
+      }
 
       await prisma.messageLog.create({
         data: {
