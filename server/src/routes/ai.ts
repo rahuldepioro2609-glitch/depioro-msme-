@@ -40,13 +40,24 @@ import {
   renderPosterPrintHtml,
   renderPosterSvg,
 } from "../lib/posterStudio.js";
+import {
+  formatStoryboardMarkdown,
+  HOOK_ANGLES,
+  normalizeAndEvaluateStoryboard,
+  REEL_DURATIONS,
+  renderHookTemplates,
+  renderStoryboardPrintHtml,
+  STORYBOARD_FORMAT_META,
+  STORYBOARD_FORMATS,
+  type ReelDurationSec,
+} from "../lib/storyboardStudio.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
 import { placesEnabled, searchPlaces } from "../providers/places.js";
 import { replyRate, syncGoogle } from "../services/reviews.js";
 import { socialLive } from "../providers/social.js";
-import { aiStatus, chatReply, generateMultiChannelCopy, generatePosts, googleAdvice, reviewReplies, rewritePost, type Lang } from "../services/ai.js";
+import { aiStatus, chatReply, generateMultiChannelCopy, generatePosts, generateStoryboard, googleAdvice, reviewReplies, rewritePost, type Lang } from "../services/ai.js";
 import { scoreProfile, type ProfileFacts } from "../services/googleScore.js";
 import { businessSnapshot } from "../services/insights.js";
 import { withAiCredits } from "../services/credits.js";
@@ -662,6 +673,212 @@ aiRouter.post("/campaign-calendar/queue-batch", requireWorkspacePermission("work
   });
 
   res.status(201).json({ ok: true, totalQueued: body.items.length, counts });
+});
+
+// ---------------------------------------------------------------- carousel & reel storyboard studio (Phase 75)
+
+aiRouter.get("/storyboard/meta", async (req, res) => {
+  const b = biz(req);
+  const [brandState, products] = await Promise.all([
+    loadWorkspaceBrandDna(b),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      orderBy: { createdAt: "desc" },
+      take: 15,
+      select: { id: true, name: true, price: true, mrp: true, gstRate: true },
+    }),
+  ]);
+  const topic = typeof req.query.topic === "string" ? req.query.topic : b.category ?? "local offers";
+  const resolvedLang = langOf(b, typeof req.query.language === "string" ? req.query.language : brandState.dna.preferredLanguage);
+  res.json({
+    formats: STORYBOARD_FORMATS.map((id) => STORYBOARD_FORMAT_META[id]),
+    hookAngles: HOOK_ANGLES,
+    durations: REEL_DURATIONS,
+    languages: CONTENT_LANGUAGES,
+    hooks: renderHookTemplates({ name: b.name, city: b.city, category: b.category }, topic, resolvedLang),
+    brandDna: {
+      configured: brandState.configured,
+      voiceTone: brandState.dna.voiceTone,
+      preferredLanguage: brandState.dna.preferredLanguage,
+      completeness: brandState.completeness,
+    },
+    products: products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+      mrp: p.mrp,
+    })),
+  });
+});
+
+aiRouter.post("/storyboard/generate", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      format: z.enum(STORYBOARD_FORMATS).default("IG_CAROUSEL"),
+      topic: z.string().trim().min(3).max(400),
+      hookAngle: z.enum(HOOK_ANGLES).optional(),
+      customHook: optional(z.string().max(180)),
+      slideCount: z.number().int().min(3).max(8).optional(),
+      durationSec: z.number().int().refine((v): v is ReelDurationSec => (REEL_DURATIONS as readonly number[]).includes(v), "Invalid duration").optional(),
+      language: lang.optional(),
+      productIds: z.array(z.string()).max(4).default([]),
+      useBrandDna: z.boolean().default(true),
+    })
+    .parse(req.body ?? {});
+
+  const [products, brandState] = await Promise.all([
+    body.productIds.length
+      ? prisma.product.findMany({
+          where: { businessId: b.id, id: { in: body.productIds } },
+          select: { name: true, price: true, mrp: true, gstRate: true },
+        })
+      : Promise.resolve([]),
+    loadWorkspaceBrandDna(b),
+  ]);
+
+  const resolvedLang = langOf(b, body.language ?? brandState.dna.preferredLanguage);
+  const storyboard = await withAiCredits(b.id, "AI_POST", () =>
+    generateStoryboard(
+      b,
+      {
+        format: body.format,
+        topic: body.topic,
+        hookAngle: body.hookAngle,
+        customHook: body.customHook,
+        slideCount: body.slideCount,
+        durationSec: body.durationSec,
+        language: resolvedLang,
+        products: products.map((p) => ({
+          name: p.name,
+          price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+          mrp: p.mrp,
+        })),
+      },
+      brandState.dna,
+      body.useBrandDna ? brandState.promptContext : null,
+    ),
+  );
+
+  res.json({
+    storyboardId: publicId(8),
+    storyboard,
+    mode: aiStatus().mode,
+    brandDnaApplied: body.useBrandDna,
+    markdown: formatStoryboardMarkdown(b.name, storyboard),
+  });
+});
+
+const storyboardExportSchema = z.object({
+  output: z.enum(["print-html", "markdown"]).default("print-html"),
+  language: lang.default("hinglish"),
+  targetDurationSec: z.number().int().nullable().optional(),
+  storyboard: z.object({
+    format: z.enum(STORYBOARD_FORMATS),
+    title: z.string().trim().min(1).max(120),
+    hook: z.string().trim().min(1).max(220),
+    audioMood: z.string().max(160).default(""),
+    caption: z.string().trim().min(1).max(2400),
+    cta: z.string().max(120).default(""),
+    hashtags: z.array(z.string().max(60)).max(15).default([]),
+    frames: z
+      .array(
+        z.object({
+          index: z.number().int().min(1).max(12),
+          role: z.enum(["HOOK", "VALUE", "PROOF", "PRODUCT", "CTA"]),
+          headline: z.string().max(90),
+          bodyText: z.string().max(320),
+          visualDirection: z.string().max(260),
+          onScreenText: z.string().max(90),
+          voiceover: z.string().max(360),
+          durationSec: z.number().int().min(2).max(30),
+        }),
+      )
+      .min(1)
+      .max(8),
+  }),
+});
+
+aiRouter.post("/storyboard/export", async (req, res) => {
+  const b = biz(req);
+  const body = storyboardExportSchema.parse(req.body ?? {});
+  const brandState = await loadWorkspaceBrandDna(b);
+  const targetDur = body.targetDurationSec && (REEL_DURATIONS as readonly number[]).includes(body.targetDurationSec)
+    ? (body.targetDurationSec as ReelDurationSec)
+    : null;
+  const evaluated = normalizeAndEvaluateStoryboard(body.storyboard, brandState.dna, body.language, targetDur);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "STORYBOARD_EXPORTED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { format: evaluated.format, frames: evaluated.frames.length, output: body.output },
+      ip: req.ip ?? null,
+    },
+  });
+
+  if (body.output === "markdown") {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="depioro-storyboard-${evaluated.format.toLowerCase()}.md"`);
+    return res.send(formatStoryboardMarkdown(b.name, evaluated));
+  }
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-storyboard-${evaluated.format.toLowerCase()}.html"`);
+  return res.send(renderStoryboardPrintHtml(b.name, evaluated, brandState.dna));
+});
+
+aiRouter.post("/storyboard/save-draft", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      format: z.enum(STORYBOARD_FORMATS),
+      title: z.string().trim().min(2).max(90),
+      hook: z.string().trim().min(2).max(180),
+      caption: z.string().trim().min(5).max(2200),
+      cta: z.string().trim().max(120).default(""),
+      hashtags: z.array(z.string().max(60)).max(15).default([]),
+      language: lang.default("hinglish"),
+      frameSummary: z.string().trim().max(600).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const brandState = await loadWorkspaceBrandDna(b);
+  const fullCaption = body.frameSummary
+    ? `${body.caption}\n\n---\n${body.frameSummary}`.slice(0, 2200)
+    : body.caption;
+
+  const created = await prisma.socialPost.create({
+    data: {
+      businessId: b.id,
+      kind: body.format === "REEL_SHORT" ? "PRODUCT" : "TIP",
+      occasion: body.title.slice(0, 80),
+      language: body.language,
+      caption: fullCaption,
+      hashtags: body.hashtags,
+      headline: body.hook.slice(0, 60),
+      subtext: body.cta.slice(0, 140),
+      theme: brandState.dna.posterTheme,
+      aiGenerated: true,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "STORYBOARD_DRAFT_SAVED",
+      targetType: "SocialPost",
+      targetId: created.id,
+      meta: { format: body.format, title: body.title },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({ ok: true, postId: created.id, destinationLabel: "Post Library (Draft)" });
 });
 
 // ---------------------------------------------------------------- posts

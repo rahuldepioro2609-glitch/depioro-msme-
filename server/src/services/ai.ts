@@ -15,6 +15,15 @@ import {
   type EvaluatedCopyVariant,
   type MultiChannelCopyRequest,
 } from "../lib/multiChannelCopy.js";
+import {
+  buildFallbackStoryboard,
+  buildStoryboardPrompt,
+  normalizeAndEvaluateStoryboard,
+  STORYBOARD_FORMATS,
+  type EvaluatedStoryboard,
+  type StoryboardDraft,
+  type StoryboardRequest,
+} from "../lib/storyboardStudio.js";
 import { links } from "./templates.js";
 
 /**
@@ -677,4 +686,71 @@ export async function generateMultiChannelCopy(
     (ch) => byChannel.get(ch) ?? fallbackByChannel.get(ch)!,
   );
   return normalizeAndEvaluateCopyPack(ordered, dna);
+}
+
+// =====================================================================
+// 7. AI Carousel & Short-Form Video / Reel Storyboard Studio (Phase 75)
+// =====================================================================
+
+const StoryboardOutput = z.object({
+  title: z.string().describe("Concise campaign storyboard title"),
+  hook: z.string().describe("Scroll-stopping opening hook line"),
+  audioMood: z.string().describe("Recommended background music mood or sound cue"),
+  caption: z.string().describe("Ready-to-post caption with call to action"),
+  cta: z.string().describe("Short primary CTA phrase"),
+  hashtags: z.array(z.string()).describe("5-8 local and niche hashtags including #"),
+  frames: z.array(
+    z.object({
+      index: z.number().int(),
+      role: z.enum(["HOOK", "VALUE", "PROOF", "PRODUCT", "CTA"]),
+      headline: z.string().describe("Slide or scene headline"),
+      bodyText: z.string().describe("1-2 short supporting lines"),
+      visualDirection: z.string().describe("Camera shot, B-roll, or slide layout cue"),
+      onScreenText: z.string().describe("Punchy on-screen text overlay (<= 8 words)"),
+      voiceover: z.string().describe("Spoken voiceover line for this scene"),
+      durationSec: z.number().int().min(2).max(25),
+    }),
+  ),
+});
+
+export async function generateStoryboard(
+  b: Business,
+  req: StoryboardRequest,
+  dna: ContentBrandDna,
+  brandDnaContext?: string | null,
+): Promise<EvaluatedStoryboard> {
+  const businessCtx = {
+    name: b.name,
+    city: b.city,
+    category: b.category,
+    phone: b.phone,
+    storeUrl: links.store(b),
+  };
+
+  if (!aiLive()) {
+    const fallback = buildFallbackStoryboard(businessCtx, req, dna);
+    return normalizeAndEvaluateStoryboard(fallback, dna, req.language, req.durationSec);
+  }
+
+  const out = await structured(b.id, StoryboardOutput, {
+    system:
+      "You are Depioro AI, a senior short-form video producer and carousel strategist for Indian local businesses. " +
+      "Create scroll-stopping hooks, realistic shoot directions a shop owner can film on a phone, and authentic voiceover timing. " +
+      "Never invent discounts, prices, or claims not given in the brief.",
+    prompt: buildStoryboardPrompt(businessCtx, req, brandDnaContext),
+    effort: "medium",
+  });
+
+  const draft: StoryboardDraft = {
+    format: STORYBOARD_FORMATS.includes(req.format) ? req.format : "IG_CAROUSEL",
+    title: out.title,
+    hook: out.hook,
+    audioMood: out.audioMood,
+    caption: out.caption,
+    cta: out.cta,
+    hashtags: out.hashtags,
+    frames: out.frames.length >= 3 ? out.frames : buildFallbackStoryboard(businessCtx, req, dna).frames,
+  };
+
+  return normalizeAndEvaluateStoryboard(draft, dna, req.language, req.durationSec);
 }

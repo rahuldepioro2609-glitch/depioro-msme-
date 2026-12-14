@@ -1308,6 +1308,38 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Batch queue counts" }, "403": { description: "Insufficient role" } },
         },
       },
+      "/ai/storyboard/meta": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Carousel & Reel/Short storyboard formats, hook angles, interpolated Indian MSME hook templates, durations, Brand DNA status, and active catalog products",
+          responses: { "200": { description: "Storyboard studio metadata and hook library" } },
+        },
+      },
+      "/ai/storyboard/generate": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate a Brand-DNA-aligned multi-slide Carousel, timecoded Reel/Short video script with voiceover pacing, or WhatsApp Status series",
+          responses: { "200": { description: "Evaluated storyboard with quality score, pacing diagnostics, and Markdown brief" }, "402": { description: "Insufficient AI credits" } },
+        },
+      },
+      "/ai/storyboard/export": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export a storyboard or Reel shoot sheet as XSS-safe print/PDF-ready HTML (with strict CSP) or Markdown",
+          responses: { "200": { description: "HTML or Markdown shoot sheet download" } },
+        },
+      },
+      "/ai/storyboard/save-draft": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save a generated Carousel or Reel script directly into the Post Library as a SocialPost draft (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Draft saved to Post Library" }, "403": { description: "Insufficient role" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],
