@@ -1498,6 +1498,38 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Disconnected Meta connection" } },
         },
       },
+      "/meta-social/queue": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "List multi-channel social publishing queue with pre-flight readiness scores, exponential-backoff retry states, and per-channel delivery outcomes",
+          responses: { "200": { description: "Publishing queue KPIs and enriched items" } },
+        },
+      },
+      "/meta-social/queue/{postId}/preflight": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run Facebook & Instagram pre-flight validation (caption length, hashtag budget, poster image requirement, and live credential checks)",
+          responses: { "200": { description: "Pre-flight validation score, errors, and warnings" } },
+        },
+      },
+      "/meta-social/queue/{postId}/retry": {
+        post: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Retry a failed or retrying social post immediately or re-queue it while skipping already-published channels (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Retry outcome and updated SocialPost" } },
+        },
+      },
+      "/meta-social/queue/export": {
+        get: {
+          tags: ["Social Media Publishing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export the social publishing queue and delivery diagnostics as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

@@ -1,32 +1,142 @@
 import { config } from "../config.js";
 import { prisma } from "../db.js";
+import {
+  buildCombinedCaption,
+  computeSocialRetryDecision,
+  DEFAULT_SOCIAL_MAX_RETRIES,
+  extractRetryMeta,
+  selectChannelsToAttempt,
+  type StoredSocialResults,
+} from "../lib/socialPublishQueue.js";
 import { publishPost, type ChannelResult, type SocialChannel } from "../providers/social.js";
 import { agentConfig } from "./contentAgent.js";
 
-/** Publish a saved post to its channels and record the results. */
-export async function publishSocialPost(postId: string) {
+/**
+ * Publish a saved post to its target channels with:
+ *  - Partial-success idempotency (never re-posts a channel that already succeeded)
+ *  - Exponential-backoff automatic retry scheduling (15m -> 60m -> 240m) on transient/rate-limit errors
+ *  - Immediate failure + in-app alert on permanent auth/permission/media errors or exhausted retries
+ */
+export async function publishSocialPost(postId: string, opts?: { resetRetries?: boolean }) {
   const post = await prisma.socialPost.findUniqueOrThrow({ where: { id: postId }, include: { business: true } });
-  const caption = [post.caption, post.hashtags.join(" ")].filter(Boolean).join("\n\n");
+  const caption = buildCombinedCaption(post.caption, post.hashtags);
   const imageUrl = post.imagePath ? `${config.publicApiUrl}${post.imagePath}` : null;
-  let channels = post.channels as SocialChannel[];
-  const results: Record<string, ChannelResult & { skipped?: boolean }> = {};
-  // Instagram can't post without an image; the poster is made when the owner opens/approves the post
-  if (!imageUrl && channels.includes("INSTAGRAM")) {
-    results.INSTAGRAM = { ok: false, skipped: true, provider: "-", error: "Skipped: no poster image yet" };
-    channels = channels.filter((c) => c !== "INSTAGRAM");
+  const requestedChannels = (post.channels as SocialChannel[]).filter(
+    (c): c is SocialChannel => c === "FACEBOOK" || c === "INSTAGRAM",
+  );
+
+  const priorObj =
+    post.results && typeof post.results === "object" ? (post.results as StoredSocialResults) : {};
+  const priorMeta = extractRetryMeta(priorObj);
+  const currentRetryCount = opts?.resetRetries ? 0 : priorMeta.retryCount;
+
+  const { toAttempt, alreadySucceeded } = selectChannelsToAttempt(requestedChannels, priorObj);
+  const mergedResults: Record<string, ChannelResult & { skipped?: boolean }> = {};
+
+  // Preserve previously succeeded channel refs so retries never double-post
+  for (const ch of alreadySucceeded) {
+    if (priorObj[ch]) mergedResults[ch] = priorObj[ch]!;
   }
-  Object.assign(results, channels.length ? await publishPost(post.business, { caption, imageUrl }, channels) : {});
-  const attempted = Object.values(results).filter((r) => !r.skipped);
-  const allOk = attempted.length > 0 && attempted.every((r) => r.ok);
-  return prisma.socialPost.update({
+
+  let runnable = [...toAttempt];
+  if (!imageUrl && runnable.includes("INSTAGRAM")) {
+    mergedResults.INSTAGRAM = {
+      ok: false,
+      skipped: true,
+      provider: "-",
+      error: "Skipped: no poster image yet",
+    };
+    runnable = runnable.filter((c) => c !== "INSTAGRAM");
+  }
+
+  if (runnable.length > 0) {
+    const fresh = await publishPost(post.business, { caption, imageUrl }, runnable);
+    Object.assign(mergedResults, fresh);
+  }
+
+  const now = new Date();
+  const decision = computeSocialRetryDecision({
+    results: mergedResults,
+    currentRetryCount,
+    maxRetries: DEFAULT_SOCIAL_MAX_RETRIES,
+    now,
+  });
+
+  const storedPayload: StoredSocialResults = {
+    ...mergedResults,
+    _meta: {
+      retryCount: decision.nextRetryCount,
+      maxRetries: DEFAULT_SOCIAL_MAX_RETRIES,
+      nextRetryAt: decision.nextRetryAt ? decision.nextRetryAt.toISOString() : null,
+      lastAttemptAt: now.toISOString(),
+      lastErrorCode: decision.lastErrorCode,
+      reconnectRequired: decision.reconnectRequired,
+      retrying: decision.retryScheduled,
+    },
+  };
+
+  const updated = await prisma.socialPost.update({
     where: { id: post.id },
     data: {
-      status: allOk ? "PUBLISHED" : "FAILED",
+      status: decision.finalStatus,
       approval: post.approval === "PENDING" ? "APPROVED" : post.approval,
-      publishedAt: allOk ? new Date() : null,
-      results: results as object,
+      publishedAt: decision.finalStatus === "PUBLISHED" ? now : null,
+      scheduledAt: decision.retryScheduled && decision.nextRetryAt ? decision.nextRetryAt : post.scheduledAt,
+      results: storedPayload as unknown as object,
     },
   });
+
+  if (decision.finalStatus === "FAILED") {
+    await prisma.notification.create({
+      data: {
+        businessId: post.businessId,
+        type: decision.reconnectRequired ? "ERROR" : "WARNING",
+        title: decision.reconnectRequired
+          ? "Meta reconnect required for social publishing"
+          : `Social post failed: ${post.headline.slice(0, 48)}`,
+        body: decision.reconnectRequired
+          ? "Your Facebook/Instagram token expired or lacks permissions. Reconnect in Marketing Settings and retry the post."
+          : `Publishing failed after ${decision.nextRetryCount}/${DEFAULT_SOCIAL_MAX_RETRIES} retries. Open AI Post to inspect and retry.`,
+        link: decision.reconnectRequired ? "/ai?tab=settings" : "/ai?tab=posts",
+      },
+    });
+  }
+
+  return updated;
+}
+
+/** Manually retry a failed or retrying post immediately or re-queue it into the scheduler. */
+export async function retrySocialPost(businessId: string, postId: string, mode: "now" | "requeue" = "now") {
+  const post = await prisma.socialPost.findFirst({ where: { id: postId, businessId } });
+  if (!post) return null;
+
+  if (mode === "requeue") {
+    const priorObj =
+      post.results && typeof post.results === "object" ? (post.results as StoredSocialResults) : {};
+    const nextAt = new Date(Date.now() + 2 * 60_000);
+    const nextResults: StoredSocialResults = {
+      ...priorObj,
+      _meta: {
+        retryCount: 0,
+        maxRetries: DEFAULT_SOCIAL_MAX_RETRIES,
+        nextRetryAt: nextAt.toISOString(),
+        lastAttemptAt: extractRetryMeta(priorObj).lastAttemptAt,
+        lastErrorCode: null,
+        reconnectRequired: false,
+        retrying: true,
+      },
+    };
+    return prisma.socialPost.update({
+      where: { id: post.id },
+      data: {
+        status: "SCHEDULED",
+        scheduledAt: nextAt,
+        results: nextResults as unknown as object,
+      },
+    });
+  }
+
+  return publishSocialPost(post.id, { resetRetries: true });
 }
 
 /** With auto-post on, an unreviewed agent post is approved this long before it goes out. */
@@ -54,7 +164,7 @@ export async function autoApproveDuePosts() {
   return approved;
 }
 
-/** Scheduled + agent posts whose time has come: publish approved ones, skip rejected / unapproved. */
+/** Scheduled + agent + backoff-retry posts whose time has come: publish approved ones, skip rejected / unapproved. */
 export async function publishDuePosts() {
   await autoApproveDuePosts();
   const due = await prisma.socialPost.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: new Date() } } });

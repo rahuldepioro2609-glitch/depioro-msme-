@@ -90,6 +90,7 @@ import {
   type ReportWindowDays,
 } from "../lib/contentAnalytics.js";
 import { encryptMetaToken } from "../lib/metaLifecycle.js";
+import { validateSocialPostPreflight } from "../lib/socialPublishQueue.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
@@ -1756,13 +1757,25 @@ aiRouter.post("/posts/:id/image", async (req, res) => {
   );
 });
 
-aiRouter.post("/posts/:id/publish", async (req, res) => {
+aiRouter.post("/posts/:id/publish", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
   const b = biz(req);
   const p = await findPost(b.id, param(req, "id"));
   const body = z
     .object({ channels: z.array(z.enum(["FACEBOOK", "INSTAGRAM"])).min(1, "Pick Facebook and/or Instagram"), scheduledAt: dateInput.optional().nullable() })
     .parse(req.body);
-  if (body.channels.includes("INSTAGRAM") && !p.imagePath) throw new HttpError(400, "Instagram needs a poster image. Save the poster first.");
+  const preflight = validateSocialPostPreflight({
+    channels: body.channels,
+    caption: p.caption,
+    hashtags: p.hashtags,
+    hasImage: Boolean(p.imagePath),
+    provider: config.social.provider,
+    hasMetaToken: Boolean(b.metaAccessToken),
+    hasPageId: Boolean(b.metaPageId),
+    hasIgUserId: Boolean(b.metaIgUserId),
+  });
+  if (!preflight.ok) {
+    throw new HttpError(400, preflight.errors[0] ?? "Post failed pre-flight channel validation");
+  }
   if (body.scheduledAt && body.scheduledAt.getTime() > Date.now() + 60_000) {
     return res.json(await prisma.socialPost.update({ where: { id: p.id }, data: { channels: body.channels, status: "SCHEDULED", scheduledAt: body.scheduledAt } }));
   }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
-import { HttpError } from "../lib/http.js";
+import { HttpError, notFound, param } from "../lib/http.js";
 import {
   computeMetaConnectionState,
   consumeMetaStateNonce,
@@ -14,6 +14,11 @@ import {
   META_REQUIRED_SCOPES,
   verifyMetaOAuthState,
 } from "../lib/metaLifecycle.js";
+import {
+  formatPublishQueueCsv,
+  summarizeSocialPublishQueue,
+  validateSocialPostPreflight,
+} from "../lib/socialPublishQueue.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { optional } from "../lib/validate.js";
@@ -24,6 +29,7 @@ import {
   metaOAuthConfigured,
   verifyMetaTokenHealth,
 } from "../providers/social.js";
+import { retrySocialPost } from "../services/posts.js";
 
 /**
  * Public Meta OAuth callback router (mounted at /api/meta-social before requireAuth).
@@ -276,4 +282,139 @@ metaRouter.post("/disconnect", requireWorkspacePermission("workspace.marketing.m
   });
 
   res.json({ ok: true, business: publicBusiness(updated) });
+});
+
+// ---------------------------------------------------------------- social publishing queue & retries (Phase 82)
+
+metaRouter.get("/queue", async (req, res) => {
+  const b = biz(req);
+  const posts = await prisma.socialPost.findMany({
+    where: { businessId: b.id },
+    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    take: 80,
+    select: {
+      id: true,
+      headline: true,
+      caption: true,
+      hashtags: true,
+      imagePath: true,
+      channels: true,
+      status: true,
+      approval: true,
+      scheduledAt: true,
+      publishedAt: true,
+      results: true,
+      createdAt: true,
+    },
+  });
+
+  const summary = summarizeSocialPublishQueue(posts, {
+    provider: config.social.provider,
+    hasMetaToken: Boolean(b.metaAccessToken),
+    hasPageId: Boolean(b.metaPageId),
+    hasIgUserId: Boolean(b.metaIgUserId),
+  });
+
+  res.json({
+    provider: config.social.provider,
+    ...summary,
+  });
+});
+
+metaRouter.post("/queue/:postId/preflight", async (req, res) => {
+  const b = biz(req);
+  const postId = param(req, "postId");
+  const post = await prisma.socialPost.findFirst({ where: { id: postId, businessId: b.id } });
+  if (!post) throw notFound("Post");
+
+  const body = z
+    .object({
+      channels: z.array(z.enum(["FACEBOOK", "INSTAGRAM"])).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const channels = body.channels?.length
+    ? body.channels
+    : (post.channels.filter((c) => c === "FACEBOOK" || c === "INSTAGRAM") as ("FACEBOOK" | "INSTAGRAM")[]);
+
+  const preflight = validateSocialPostPreflight({
+    channels: channels.length ? channels : ["FACEBOOK"],
+    caption: post.caption,
+    hashtags: post.hashtags,
+    hasImage: Boolean(post.imagePath),
+    provider: config.social.provider,
+    hasMetaToken: Boolean(b.metaAccessToken),
+    hasPageId: Boolean(b.metaPageId),
+    hasIgUserId: Boolean(b.metaIgUserId),
+  });
+
+  res.json({ postId: post.id, preflight });
+});
+
+metaRouter.post("/queue/:postId/retry", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const postId = param(req, "postId");
+  const body = z
+    .object({ mode: z.enum(["now", "requeue"]).default("now") })
+    .parse(req.body ?? {});
+
+  const existing = await prisma.socialPost.findFirst({ where: { id: postId, businessId: b.id } });
+  if (!existing) throw notFound("Post");
+  if (existing.status === "PUBLISHED") {
+    throw new HttpError(400, "Post is already published.");
+  }
+  if (!existing.channels.length) {
+    throw new HttpError(400, "Assign at least one channel before retrying.");
+  }
+
+  const updated = await retrySocialPost(b.id, postId, body.mode);
+  if (!updated) throw notFound("Post");
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "SOCIAL_POST_RETRIED",
+      targetType: "SocialPost",
+      targetId: postId,
+      meta: { mode: body.mode, status: updated.status },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, post: updated });
+});
+
+metaRouter.get("/queue/export", async (req, res) => {
+  const b = biz(req);
+  const posts = await prisma.socialPost.findMany({
+    where: { businessId: b.id },
+    orderBy: { createdAt: "desc" },
+    take: 150,
+    select: {
+      id: true,
+      headline: true,
+      caption: true,
+      hashtags: true,
+      imagePath: true,
+      channels: true,
+      status: true,
+      approval: true,
+      scheduledAt: true,
+      publishedAt: true,
+      results: true,
+      createdAt: true,
+    },
+  });
+
+  const summary = summarizeSocialPublishQueue(posts, {
+    provider: config.social.provider,
+    hasMetaToken: Boolean(b.metaAccessToken),
+    hasPageId: Boolean(b.metaPageId),
+    hasIgUserId: Boolean(b.metaIgUserId),
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-social-publish-queue.csv"');
+  return res.send(formatPublishQueueCsv(summary));
 });
