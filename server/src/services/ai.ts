@@ -24,6 +24,15 @@ import {
   type StoryboardDraft,
   type StoryboardRequest,
 } from "../lib/storyboardStudio.js";
+import {
+  buildFallbackRepurposedPack,
+  buildRepurposePrompt,
+  normalizeAndEvaluateRepurposedPack,
+  REPURPOSE_TARGETS,
+  type EvaluatedRepurposedItem,
+  type RepurposedDraftItem,
+  type RepurposeRequest,
+} from "../lib/contentRepurposer.js";
 import { links } from "./templates.js";
 
 /**
@@ -753,4 +762,62 @@ export async function generateStoryboard(
   };
 
   return normalizeAndEvaluateStoryboard(draft, dna, req.language, req.durationSec);
+}
+
+// =====================================================================
+// 8. 1-to-Many Content Repurposing Engine (Phase 77)
+// =====================================================================
+
+const RepurposeOutput = z.object({
+  items: z.array(
+    z.object({
+      target: z.enum(REPURPOSE_TARGETS),
+      headline: z.string().describe("Adapted headline within channel limit"),
+      body: z.string().describe("Channel-native adapted copy in target language & tone"),
+      cta: z.string().describe("Clear call to action"),
+      hashtags: z.array(z.string()).describe("Hashtags only when allowed by the channel; empty array otherwise"),
+    }),
+  ),
+});
+
+export async function repurposeContent(
+  b: Business,
+  req: RepurposeRequest,
+  dna: ContentBrandDna,
+  brandDnaContext?: string | null,
+): Promise<EvaluatedRepurposedItem[]> {
+  const businessCtx = {
+    name: b.name,
+    city: b.city,
+    category: b.category,
+    phone: b.phone,
+    storeUrl: links.store(b),
+  };
+
+  if (!aiLive()) {
+    const fallback = buildFallbackRepurposedPack(businessCtx, req, dna);
+    return normalizeAndEvaluateRepurposedPack(fallback, req.sourceText, dna);
+  }
+
+  const out = await structured(b.id, RepurposeOutput, {
+    system:
+      "You are Depioro AI, a senior content repurposing strategist for Indian local businesses. " +
+      "Adapt the source content accurately into each target channel, tone, and language while preserving all real prices and discounts without inventing new claims.",
+    prompt: buildRepurposePrompt(businessCtx, req, brandDnaContext),
+    effort: "medium",
+  });
+
+  const byTarget = new Map<string, RepurposedDraftItem>();
+  for (const item of out.items) {
+    if (req.targets.includes(item.target) && !byTarget.has(item.target)) {
+      byTarget.set(item.target, item);
+    }
+  }
+  const fallbackByTarget = new Map(
+    buildFallbackRepurposedPack(businessCtx, req, dna).map((i) => [i.target, i]),
+  );
+  const ordered: RepurposedDraftItem[] = req.targets.map(
+    (t) => byTarget.get(t) ?? fallbackByTarget.get(t)!,
+  );
+  return normalizeAndEvaluateRepurposedPack(ordered, req.sourceText, dna);
 }

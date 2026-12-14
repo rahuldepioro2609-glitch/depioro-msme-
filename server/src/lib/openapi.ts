@@ -1370,6 +1370,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Hashtag mix, reach audit, IST timing slots, and CSV export" } },
         },
       },
+      "/ai/repurpose/sources": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get supported repurposing source types, target formats, tone shifts, languages, and recent workspace SocialPosts, 4-5 star GoogleReviews, and Products for 1-click repurposing",
+          responses: { "200": { description: "Repurpose studio metadata and workspace source items" } },
+        },
+      },
+      "/ai/repurpose/generate": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Multiply a single post, customer review, product launch, or raw announcement into 1-6 channel-adapted, tone-shifted, multilingual assets with fidelity and Brand DNA scoring",
+          responses: { "200": { description: "Evaluated repurposed content pack and Markdown export" }, "402": { description: "Insufficient AI credits" } },
+        },
+      },
+      "/ai/repurpose/save-batch": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Atomically save 1-6 repurposed assets directly into their native destinations (GooglePost, WhatsApp Campaign, or SocialPost Library; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Saved batch destination counts" }, "403": { description: "Insufficient role" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

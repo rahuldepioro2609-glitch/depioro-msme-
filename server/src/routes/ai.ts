@@ -61,13 +61,20 @@ import {
   normalizeTag,
   OPTIMIZER_CHANNELS,
 } from "../lib/hashtagTimingOptimizer.js";
+import {
+  formatRepurposedPackMarkdown,
+  REPURPOSE_SOURCE_TYPES,
+  REPURPOSE_TARGET_SPECS,
+  REPURPOSE_TARGETS,
+  REPURPOSE_TONES,
+} from "../lib/contentRepurposer.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
 import { placesEnabled, searchPlaces } from "../providers/places.js";
 import { replyRate, syncGoogle } from "../services/reviews.js";
 import { socialLive } from "../providers/social.js";
-import { aiStatus, chatReply, generateMultiChannelCopy, generatePosts, generateStoryboard, googleAdvice, reviewReplies, rewritePost, type Lang } from "../services/ai.js";
+import { aiStatus, chatReply, generateMultiChannelCopy, generatePosts, generateStoryboard, googleAdvice, repurposeContent, reviewReplies, rewritePost, type Lang } from "../services/ai.js";
 import { scoreProfile, type ProfileFacts } from "../services/googleScore.js";
 import { businessSnapshot } from "../services/insights.js";
 import { withAiCredits } from "../services/credits.js";
@@ -1037,6 +1044,174 @@ aiRouter.post("/reach-optimizer/analyze", async (req, res) => {
     timing,
     csv: formatOptimizerCsv(mix, timing),
   });
+});
+
+// ---------------------------------------------------------------- 1-to-many content repurposing engine (Phase 77)
+
+aiRouter.get("/repurpose/sources", async (req, res) => {
+  const b = biz(req);
+  const [recentPosts, topReviews, products] = await Promise.all([
+    prisma.socialPost.findMany({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+      select: { id: true, occasion: true, headline: true, caption: true },
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId: b.id, rating: { gte: 4 }, text: { not: "" } },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+      select: { id: true, author: true, rating: true, text: true },
+    }),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { id: true, name: true, price: true, mrp: true, gstRate: true },
+    }),
+  ]);
+
+  res.json({
+    sourceTypes: REPURPOSE_SOURCE_TYPES,
+    targets: REPURPOSE_TARGETS.map((id) => REPURPOSE_TARGET_SPECS[id]),
+    tones: REPURPOSE_TONES,
+    languages: CONTENT_LANGUAGES,
+    recentPosts: recentPosts.map((p) => ({ id: p.id, title: p.occasion || p.headline, caption: p.caption })),
+    topReviews: topReviews.map((r) => ({ id: r.id, author: r.author, rating: r.rating, text: r.text })),
+    products: products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      price: b.gstin ? Math.round(p.price * (1 + p.gstRate / 100)) : p.price,
+      mrp: p.mrp,
+    })),
+  });
+});
+
+aiRouter.post("/repurpose/generate", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      sourceType: z.enum(REPURPOSE_SOURCE_TYPES).default("RAW_TEXT"),
+      sourceTitle: optional(z.string().max(100)),
+      sourceText: z.string().trim().min(10).max(3000),
+      targets: z.array(z.enum(REPURPOSE_TARGETS)).min(1).max(6).default(["GBP_UPDATE", "INSTAGRAM_CAROUSEL_CAPTION", "WHATSAPP_BROADCAST"]),
+      tone: z.enum(REPURPOSE_TONES).default("BRAND_DEFAULT"),
+      targetLanguage: lang.optional(),
+      useBrandDna: z.boolean().default(true),
+    })
+    .parse(req.body ?? {});
+
+  const brandState = await loadWorkspaceBrandDna(b);
+  const resolvedLang = langOf(b, body.targetLanguage ?? brandState.dna.preferredLanguage);
+  const uniqueTargets = [...new Set(body.targets)];
+
+  const items = await withAiCredits(b.id, "AI_POST", () =>
+    repurposeContent(
+      b,
+      {
+        sourceType: body.sourceType,
+        sourceTitle: body.sourceTitle,
+        sourceText: body.sourceText,
+        targets: uniqueTargets,
+        tone: body.tone,
+        targetLanguage: resolvedLang,
+      },
+      brandState.dna,
+      body.useBrandDna ? brandState.promptContext : null,
+    ),
+  );
+
+  res.json({
+    packId: publicId(8),
+    items,
+    mode: aiStatus().mode,
+    brandDnaApplied: body.useBrandDna,
+    markdown: formatRepurposedPackMarkdown(b.name, body.sourceTitle || body.sourceType, items),
+  });
+});
+
+aiRouter.post("/repurpose/save-batch", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      language: lang.default("hinglish"),
+      items: z
+        .array(
+          z.object({
+            target: z.enum(REPURPOSE_TARGETS),
+            headline: z.string().trim().max(90).default(""),
+            body: z.string().trim().min(5).max(2400),
+            cta: z.string().trim().max(90).default(""),
+            hashtags: z.array(z.string().max(60)).max(15).default([]),
+          }),
+        )
+        .min(1)
+        .max(6),
+    })
+    .parse(req.body ?? {});
+
+  const brandState = await loadWorkspaceBrandDna(b);
+  const counts = { socialPosts: 0, googlePosts: 0, whatsappCampaigns: 0 };
+
+  await prisma.$transaction(async (tx) => {
+    for (const item of body.items) {
+      if (item.target === "GBP_UPDATE") {
+        await tx.googlePost.create({
+          data: {
+            businessId: b.id,
+            summary: item.body.slice(0, 1500),
+            keyword: item.headline || null,
+            topicType: "STANDARD",
+            source: "MANUAL",
+            scheduledAt: new Date(Date.now() + 30 * 60_000),
+          },
+        });
+        counts.googlePosts++;
+      } else if (item.target === "WHATSAPP_BROADCAST") {
+        await tx.campaign.create({
+          data: {
+            businessId: b.id,
+            name: (item.headline || "Repurposed WhatsApp Broadcast").slice(0, 80),
+            channel: "WHATSAPP",
+            message: item.body.slice(0, 1000),
+            audience: "ALL",
+            status: "DRAFT",
+          },
+        });
+        counts.whatsappCampaigns++;
+      } else {
+        await tx.socialPost.create({
+          data: {
+            businessId: b.id,
+            kind: item.target === "META_LOCAL_AD" ? "OFFER" : "TIP",
+            occasion: (item.headline || item.target).slice(0, 80),
+            language: body.language,
+            caption: item.body.slice(0, 2200),
+            hashtags: item.hashtags,
+            headline: (item.headline || b.name).slice(0, 60),
+            subtext: item.cta.slice(0, 140),
+            theme: brandState.dna.posterTheme,
+            aiGenerated: true,
+          },
+        });
+        counts.socialPosts++;
+      }
+    }
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "CONTENT_REPURPOSED_SAVED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { total: body.items.length, ...counts },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({ ok: true, totalSaved: body.items.length, counts });
 });
 
 // ---------------------------------------------------------------- posts

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AgentQueue } from "../../components/AgentPosts";
 import { BrandDnaCard } from "../../components/BrandDnaCard";
 import { CampaignCalendarCard } from "../../components/CampaignCalendarCard";
+import { ContentRepurposerCard } from "../../components/ContentRepurposerCard";
 import { MultiChannelCopyStudioCard } from "../../components/MultiChannelCopyStudioCard";
 import { PosterTemplateStudioCard } from "../../components/PosterTemplateStudioCard";
 import { ReachOptimizerCard } from "../../components/ReachOptimizerCard";
@@ -86,6 +87,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
       <CampaignCalendarCard />
       <StoryboardStudioCard />
       <ReachOptimizerCard />
+      <ContentRepurposerCard />
       <Card className="p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
