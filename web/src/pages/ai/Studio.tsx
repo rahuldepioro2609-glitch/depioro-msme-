@@ -11,6 +11,7 @@ import { MultiChannelCopyStudioCard } from "../../components/MultiChannelCopyStu
 import { PosterTemplateStudioCard } from "../../components/PosterTemplateStudioCard";
 import { ReachOptimizerCard } from "../../components/ReachOptimizerCard";
 import { StoryboardStudioCard } from "../../components/StoryboardStudioCard";
+import { StudioExecutiveReportCard } from "../../components/StudioExecutiveReportCard";
 import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, Select, Spinner, Textarea, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post, put } from "../../lib/api";
 import { useBusiness } from "../../lib/auth";
@@ -90,6 +91,7 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
       <ReachOptimizerCard />
       <ContentRepurposerCard />
       <ContentApprovalQueueCard />
+      <StudioExecutiveReportCard />
       <Card className="p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>

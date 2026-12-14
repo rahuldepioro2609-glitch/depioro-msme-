@@ -1,6 +1,6 @@
 # DEPIORO AI — Master Phase Tracker
 
-> Last updated: 2026-12-14
+> Last updated: 2026-12-15
 > Rule: Never mark a phase `Verified` or `Production-Ready` without direct command/test evidence.
 
 ## Stage 01: Product Audit & Architecture (P001–P010)
@@ -120,6 +120,7 @@
 | **P076** | AI Hashtag, Local Keyword & Best-Time-to-Post Optimizer (Niche Tag Mixes, Reach Readiness & IST Peak Posting Slots) | Yes | Yes | Yes | Yes | Built zero-dependency `hashtagTimingOptimizer.ts` + 4 unit tests (4-tier hashtag pyramid: Hyperlocal/Niche/Branded/Campaign across 6 Indian MSME verticals; channel hashtag policies enforcing 0 hashtags on GBP; spam/banned-tag stripper; Reach Readiness 0–100 auditor; IST `Asia/Kolkata` vertical + gap-aware peak posting slot engine; saved hashtag set normalizer; formula-safe RFC-4180 CSV exporter); added `CONTENT_HASHTAG_SETS` `AutomationRule` storage, `GET`/`POST /ai/reach-optimizer/sets`, `DELETE /ai/reach-optimizer/sets/:setId`, and `POST /ai/reach-optimizer/analyze` (blending Brand DNA, `KeywordRank`, and 30d publish history + `workspace.marketing.manage` RBAC + `HASHTAG_SET_SAVED` `AuditLog`) + OpenAPI 3.1; built `ReachOptimizerCard.tsx` mounted in `Studio.tsx`; 230/230 tests + full server/web/mobile builds passing. |
 | **P077** | Content Repurposing & Cross-Channel Adaptation Engine (1-to-Many Content Multiplier, Tone Shifts & Multilingual Adaptation) | Yes | Yes | Yes | Yes | Built zero-dependency `contentRepurposer.ts` + 4 unit tests (4 source types: `SOCIAL_POST`, `CUSTOMER_REVIEW`, `PRODUCT_LAUNCH`, `RAW_TEXT`; 6 target formats: `GBP_UPDATE`, `INSTAGRAM_CAROUSEL_CAPTION`, `WHATSAPP_BROADCAST`, `REEL_HOOK_SCRIPT`, `META_LOCAL_AD`, `LINKEDIN_LOCAL_STORY`; 5 tone shifts; Hinglish/Hindi/English multilingual adaptation; price/discount fidelity preservation + Brand DNA compliance 0–100 scoring; Markdown pack exporter); added `repurposeContent` in `services/ai.ts`; added `GET /ai/repurpose/sources` (recent posts, 4★–5★ reviews, active products), `POST /ai/repurpose/generate`, and `POST /ai/repurpose/save-batch` (atomic multi-channel routing to `GooglePost`, WhatsApp `Campaign`, `SocialPost` + `workspace.marketing.manage` RBAC + `CONTENT_REPURPOSED_SAVED` `AuditLog`) + OpenAPI 3.1; built `ContentRepurposerCard.tsx` mounted in `Studio.tsx`; 234/234 tests + full server/web/mobile builds passing. |
 | **P078** | Content Approval Workflow, Version History & Team Collaboration Queue (Draft → Review → Approved → Scheduled Lifecycle & Audit Trail) | Yes | Yes | Yes | Yes | Built zero-dependency `contentApproval.ts` + 4 unit tests (6-stage transition state machine `DRAFT`→`IN_REVIEW`→`CHANGES_REQUESTED`/`APPROVED`→`SCHEDULED`→`PUBLISHED`, role-based approver threshold `MANAGER`/`ADMIN`/`OWNER`, SLA overdue detector, 10-version immutable snapshot ring buffer with field-level diffing, formula-safe RFC-4180 CSV export); added `CONTENT_APPROVAL_WORKFLOW` `AutomationRule` storage, `GET /ai/approval-queue`, `PUT /ai/approval-queue/policy`, `POST /ai/approval-queue/:postId/transition` (RBAC + approver role guard + auto-snapshot + `CONTENT_APPROVAL_TRANSITION` `AuditLog`), `POST /ai/approval-queue/:postId/restore/:version` (1-click rollback onto `SocialPost` + `CONTENT_VERSION_RESTORED` `AuditLog`), and `GET /ai/approval-queue/export` + OpenAPI 3.1; built `ContentApprovalQueueCard.tsx` mounted in `Studio.tsx`; 238/238 tests + full server/web/mobile builds passing. |
+| **P079** | Content Performance & Studio Executive Report (Cross-Channel Output Analytics, Content Mix Health & White-Label Export) | Yes | Yes | Yes | Yes | Built zero-dependency `contentAnalytics.ts` + 4 unit tests (7/30/90d cross-channel aggregation across `SocialPost`, `GooglePost`, WhatsApp `Campaign`, Brand DNA, Approval SLA, and Studio `AuditLog` events; 5-pillar 0–100 Studio Health Score & Grade `A`–`D`; content pillar & language mix; weekly velocity buckets; prioritized recommendations; formula-safe RFC-4180 CSV, Markdown, and XSS-escaped white-label printable HTML renderer); added `GET /ai/studio-report` & `POST /ai/studio-report/export` (strict CSP on HTML + `STUDIO_REPORT_EXPORTED` `AuditLog`) + OpenAPI 3.1; built `StudioExecutiveReportCard.tsx` mounted in `Studio.tsx`; 242/242 tests + full server/web/mobile builds passing. |
 
 ## Stage Overview (Stages 02–20)
 
@@ -131,7 +132,7 @@
 | Stage 05 | P041–P050 | Google Business Profile Ecosystem | Complete (10/10) |
 | Stage 06 | P051–P060 | Local SEO & Geo-Grid Intelligence | Complete (10/10) |
 | Stage 07 | P061–P070 | Reviews & Reputation Management | Complete (10/10) |
-| Stage 08 | P071–P080 | AI Content Studio | In Progress (8/10) |
+| Stage 08 | P071–P080 | AI Content Studio | In Progress (9/10) |
 | Stage 09 | P081–P090 | Social Media Publishing | Not Started |
 | Stage 10 | P091–P100 | WhatsApp & Communication Engine | Not Started |
 | Stage 11 | P101–P110 | CRM & Lead Management | Not Started |

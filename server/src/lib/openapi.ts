@@ -1434,6 +1434,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/ai/studio-report": {
+        get: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Compute cross-channel Content Studio Executive Report (7/30/90d output analytics, 5-pillar Studio Health Score, content mix balance, weekly velocity, and prioritized recommendations)",
+          responses: { "200": { description: "Studio executive report JSON and Markdown brief" } },
+        },
+      },
+      "/ai/studio-report/export": {
+        post: {
+          tags: ["AI Content Studio"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export a customized white-label Content Studio Executive Report as print/PDF-ready HTML (with strict CSP), formula-safe CSV, or Markdown",
+          responses: { "200": { description: "White-label report file download" } },
+        },
+      },
       "/public/review-funnel/{slug}": {
         get: {
           tags: ["Public"],

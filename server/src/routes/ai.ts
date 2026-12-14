@@ -81,6 +81,14 @@ import {
   type ApprovalStage,
   type ApprovalWorkflowStore,
 } from "../lib/contentApproval.js";
+import {
+  buildStudioExecutiveReport,
+  formatStudioReportCsv,
+  formatStudioReportMarkdown,
+  renderStudioReportPrintHtml,
+  REPORT_WINDOWS,
+  type ReportWindowDays,
+} from "../lib/contentAnalytics.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicBusiness } from "../lib/serialize.js";
 import { dateInput, optional } from "../lib/validate.js";
@@ -1467,6 +1475,150 @@ aiRouter.get("/approval-queue/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-content-approval-queue.csv"`);
   return res.send(formatApprovalQueueCsv(summary));
+});
+
+// ---------------------------------------------------------------- content performance & studio executive report (Phase 79)
+
+const STUDIO_AUDIT_ACTIONS = [
+  "CONTENT_BRAND_DNA_UPDATED",
+  "COPY_STUDIO_DRAFT_SAVED",
+  "POSTER_STUDIO_EXPORTED",
+  "CAMPAIGN_LOCAL_EVENT_ADDED",
+  "CAMPAIGN_CALENDAR_QUEUED",
+  "STORYBOARD_EXPORTED",
+  "STORYBOARD_DRAFT_SAVED",
+  "HASHTAG_SET_SAVED",
+  "CONTENT_REPURPOSED_SAVED",
+  "CONTENT_APPROVAL_TRANSITION",
+  "CONTENT_VERSION_RESTORED",
+];
+
+function parseReportWindow(raw: unknown): ReportWindowDays {
+  const n = Number(raw);
+  return (REPORT_WINDOWS as readonly number[]).includes(n) ? (n as ReportWindowDays) : 30;
+}
+
+async function computeStudioReportForBusiness(b: ReturnType<typeof biz>, windowDays: ReportWindowDays) {
+  const since = new Date(Date.now() - windowDays * 86_400_000);
+  const [brandState, workflowStore, socialPosts, googlePosts, whatsappCampaigns, auditEvents] = await Promise.all([
+    loadWorkspaceBrandDna(b),
+    loadApprovalWorkflowStore(b.id),
+    prisma.socialPost.findMany({
+      where: { businessId: b.id, createdAt: { gte: since } },
+      orderBy: { createdAt: "desc" },
+      take: 250,
+      select: {
+        id: true,
+        kind: true,
+        language: true,
+        caption: true,
+        hashtags: true,
+        headline: true,
+        subtext: true,
+        occasion: true,
+        status: true,
+        channels: true,
+        aiGenerated: true,
+        scheduledAt: true,
+        publishedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.googlePost.findMany({
+      where: { businessId: b.id, createdAt: { gte: since } },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: { id: true, status: true, topicType: true, createdAt: true, postedAt: true },
+    }),
+    prisma.campaign.findMany({
+      where: { businessId: b.id, channel: "WHATSAPP", createdAt: { gte: since } },
+      orderBy: { createdAt: "desc" },
+      take: 150,
+      select: { id: true, status: true, sentCount: true, failedCount: true, createdAt: true, sentAt: true },
+    }),
+    prisma.auditLog.findMany({
+      where: { businessId: b.id, action: { in: STUDIO_AUDIT_ACTIONS }, createdAt: { gte: since } },
+      orderBy: { createdAt: "desc" },
+      take: 300,
+      select: { action: true, createdAt: true },
+    }),
+  ]);
+
+  const approvalSummary = buildApprovalQueueSummary(socialPosts, workflowStore);
+  const report = buildStudioExecutiveReport({
+    business: { name: b.name, city: b.city, category: b.category },
+    windowDays,
+    socialPosts,
+    googlePosts,
+    whatsappCampaigns,
+    auditEvents,
+    brandDna: brandState.dna,
+    brandCompleteness: { score: brandState.completeness.score, grade: brandState.completeness.grade },
+    approvalSummary,
+    approvalSlaHours: workflowStore.policy.slaHours,
+  });
+
+  return { report, brandDna: brandState.dna };
+}
+
+aiRouter.get("/studio-report", async (req, res) => {
+  const b = biz(req);
+  const windowDays = parseReportWindow(req.query.days);
+  const { report } = await computeStudioReportForBusiness(b, windowDays);
+  res.json({
+    report,
+    windows: REPORT_WINDOWS,
+    markdown: formatStudioReportMarkdown(report),
+  });
+});
+
+aiRouter.post("/studio-report/export", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      days: z.number().int().optional(),
+      output: z.enum(["print-html", "csv", "markdown"]).default("print-html"),
+      agencyName: optional(z.string().max(80)),
+      preparedFor: optional(z.string().max(80)),
+      notes: optional(z.string().max(600)),
+    })
+    .parse(req.body ?? {});
+
+  const windowDays = parseReportWindow(body.days);
+  const { report, brandDna } = await computeStudioReportForBusiness(b, windowDays);
+  const opts = {
+    agencyName: body.agencyName,
+    preparedFor: body.preparedFor,
+    accentColor: brandDna.primaryColor,
+    notes: body.notes,
+  };
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "STUDIO_REPORT_EXPORTED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { windowDays, output: body.output, healthScore: report.health.score, whiteLabel: Boolean(body.agencyName) },
+      ip: req.ip ?? null,
+    },
+  });
+
+  if (body.output === "csv") {
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="depioro-studio-report-${windowDays}d.csv"`);
+    return res.send(formatStudioReportCsv(report));
+  }
+  if (body.output === "markdown") {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="depioro-studio-report-${windowDays}d.md"`);
+    return res.send(formatStudioReportMarkdown(report, opts));
+  }
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-studio-report-${windowDays}d.html"`);
+  return res.send(renderStudioReportPrintHtml(report, opts));
 });
 
 // ---------------------------------------------------------------- posts
