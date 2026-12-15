@@ -9,6 +9,7 @@ import { WhatsAppComplianceCard } from "../components/WhatsAppComplianceCard";
 import { WhatsAppInboxCard } from "../components/WhatsAppInboxCard";
 import { WhatsAppAnalyticsCard } from "../components/WhatsAppAnalyticsCard";
 import { WhatsAppCommerceCard } from "../components/WhatsAppCommerceCard";
+import { WhatsAppExecutiveReportCard } from "../components/WhatsAppExecutiveReportCard";
 import { WhatsAppFallbackCard } from "../components/WhatsAppFallbackCard";
 import { WhatsAppTriggersCard } from "../components/WhatsAppTriggersCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, errorText, useToast } from "../components/ui";
@@ -21,7 +22,7 @@ const STATUS_COLOR = { DRAFT: "gray", SCHEDULED: "blue", SENDING: "amber", SENT:
 const AUDIENCE_LABEL = { ALL: tr("All customers"), DUE: tr("Customers with dues"), TAG: tr("Tag"), SELECTED: tr("Selected") };
 
 export function MarketingPage() {
-  const [tab, setTab] = useState<"campaigns" | "inbox" | "chatbot" | "triggers" | "fallback" | "commerce" | "analytics" | "compliance" | "cloud" | "poster">("campaigns");
+  const [tab, setTab] = useState<"campaigns" | "inbox" | "chatbot" | "triggers" | "fallback" | "commerce" | "analytics" | "executive" | "compliance" | "cloud" | "poster">("campaigns");
   const [creating, setCreating] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
@@ -74,6 +75,9 @@ export function MarketingPage() {
         <button onClick={() => setTab("analytics")} className={cx("rounded-lg px-4 py-1.5", tab === "analytics" ? "bg-white shadow-sm" : "text-slate-600")}>
           {tr("Analytics & ROI")}
         </button>
+        <button onClick={() => setTab("executive")} className={cx("rounded-lg px-4 py-1.5", tab === "executive" ? "bg-white shadow-sm" : "text-slate-600")}>
+          {tr("Executive Report")}
+        </button>
         <button onClick={() => setTab("compliance")} className={cx("rounded-lg px-4 py-1.5", tab === "compliance" ? "bg-white shadow-sm" : "text-slate-600")}>
           {tr("Segments & Compliance")}
         </button>
@@ -99,6 +103,8 @@ export function MarketingPage() {
         <WhatsAppCommerceCard />
       ) : tab === "analytics" ? (
         <WhatsAppAnalyticsCard />
+      ) : tab === "executive" ? (
+        <WhatsAppExecutiveReportCard />
       ) : tab === "compliance" ? (
         <WhatsAppComplianceCard />
       ) : tab === "cloud" ? (

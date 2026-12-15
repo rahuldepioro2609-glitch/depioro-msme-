@@ -87,6 +87,12 @@ import {
   formatCommAnalyticsCsv,
 } from "../lib/communicationAnalytics.js";
 import {
+  buildCommExecutiveReport,
+  formatCommExecutiveReportMarkdown,
+  renderCommExecutiveReportHtml,
+  type CommReportBranding,
+} from "../lib/communicationExecutiveReport.js";
+import {
   buildProductWhatsAppCard,
   buildQuickOrderCartMessage,
   evaluateCatalogCommerceReadiness,
@@ -2612,4 +2618,152 @@ whatsappCloudRouter.get("/analytics/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-comm-analytics-${report.days}d.csv"`);
   return res.send(formatCommAnalyticsCsv(report));
+});
+
+// ---------------------------------------------------------------- Executive Communication Report & White-Label Export (Phase 99)
+
+async function buildBusinessCommExecutiveReport(
+  b: ReturnType<typeof biz>,
+  days: number,
+  branding?: Partial<CommReportBranding>,
+) {
+  const clampedDays = [7, 30, 90].includes(days) ? days : 30;
+  const [
+    cloudCfg,
+    registry,
+    inboxStore,
+    complianceStore,
+    chatbotStore,
+    transactionalStore,
+    fallbackPolicy,
+    commerceCfg,
+    products,
+    analytics,
+  ] = await Promise.all([
+    loadCloudConfig(b.id),
+    loadTemplateRegistry(b.id),
+    loadInboxStore(b.id),
+    loadComplianceStore(b.id),
+    loadChatbotStore(b.id),
+    loadTransactionalStore(b.id),
+    loadFallbackPolicy(b.id),
+    loadCommerceConfig(b.id),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      take: 200,
+      select: { id: true, name: true, description: true, price: true, stock: true, category: true },
+    }),
+    computeBusinessCommAnalytics(b.id, clampedDays),
+  ]);
+
+  const pubCloud = buildPublicConfig(cloudCfg);
+  const webhook = evaluateWebhookReadiness({
+    appSecretConfigured: Boolean(config.whatsapp.appSecret),
+    verifyTokenConfigured: Boolean(config.whatsapp.webhookVerifyToken),
+    publicApiUrl: config.publicApiUrl,
+  });
+  const tplSummary = summarizeTemplateRegistry(registry.templates);
+  const inboxSummary = summarizeWhatsAppInbox(inboxStore.threads);
+  const botSummary = summarizeChatbotStore(chatbotStore);
+  const trigSummary = summarizeTransactionalStore(transactionalStore);
+  const commerceReadiness = evaluateCatalogCommerceReadiness({
+    products,
+    config: commerceCfg,
+    businessPhone: b.phone,
+    storeSlug: b.storeSlug,
+  });
+
+  const repliedThreads = inboxStore.threads.filter((t) =>
+    t.messages.some((m) => m.direction === "OUTBOUND"),
+  ).length;
+
+  return buildCommExecutiveReport({
+    businessName: b.name,
+    city: b.city,
+    windowDays: clampedDays,
+    connectionState: pubCloud.connectionState,
+    tokenEncrypted: pubCloud.tokenEncryption === "ENCRYPTED",
+    webhookScore: webhook.score,
+    approvedTemplatesCount: tplSummary.approved,
+    totalTemplatesCount: tplSummary.total,
+    inboxTotalThreads: inboxSummary.kpis.totalThreads,
+    inboxOpenThreads: inboxSummary.kpis.openThreads,
+    inboxRepliedThreads: repliedThreads,
+    inboxActive24hWindows: inboxSummary.kpis.activeWindow24h,
+    complianceScore: computeComplianceScore(complianceStore.policy),
+    optOutCount: complianceStore.optOuts.length,
+    chatbotEnabled: chatbotStore.settings.enabled,
+    activeChatbotFlows: botSummary.enabledFlows,
+    activeTransactionalTriggers: trigSummary.enabledCount,
+    fallbackEnabled: fallbackPolicy.enabled,
+    fallbackMode: fallbackPolicy.mode,
+    commerceReadinessScore: commerceReadiness.score,
+    commerceUpiConfigured: Boolean(commerceCfg.upiId),
+    analytics,
+    branding,
+  });
+}
+
+whatsappCloudRouter.get("/executive-report", async (req, res) => {
+  const b = biz(req);
+  const days = Number(req.query.days) || 30;
+  const report = await buildBusinessCommExecutiveReport(b, days);
+  res.json(report);
+});
+
+whatsappCloudRouter.post("/executive-report/export", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      days: z.number().int().optional(),
+      format: z.enum(["html", "markdown"]).default("html"),
+      branding: z
+        .object({
+          agencyName: z.string().max(64).optional(),
+          accentColor: z.string().max(16).optional(),
+          executiveNote: z.string().max(400).optional(),
+          hideDepioroBranding: z.boolean().optional(),
+        })
+        .optional(),
+    })
+    .parse(req.body ?? {});
+
+  const report = await buildBusinessCommExecutiveReport(b, body.days ?? 30, body.branding);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "COMM_EXECUTIVE_REPORT_EXPORTED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        windowDays: report.windowDays,
+        format: body.format,
+        overallScore: report.overallScore,
+        whiteLabel: report.branding.hideDepioroBranding,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  if (body.format === "markdown") {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="depioro-comm-executive-report-${report.windowDays}d.md"`,
+    );
+    return res.send(formatCommExecutiveReportMarkdown(report));
+  }
+
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:;",
+  );
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="depioro-comm-executive-report-${report.windowDays}d.html"`,
+  );
+  return res.send(renderCommExecutiveReportHtml(report));
 });

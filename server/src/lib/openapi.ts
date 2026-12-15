@@ -2172,6 +2172,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/whatsapp/executive-report": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Synthesize all Stage 10 WhatsApp & Communication engines into a 5-pillar Executive Health Score (0-100), KPIs, channel/ROI tables, highlights, risks, and priority next actions",
+          responses: { "200": { description: "Executive communication report payload" } },
+        },
+      },
+      "/whatsapp/executive-report/export": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export a white-label Executive Communication Report as print/PDF-ready HTML (with strict CSP) or structured Markdown",
+          responses: { "200": { description: "HTML or Markdown executive report download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
