@@ -48,6 +48,17 @@ import {
   type WhatsAppChatbotStore,
 } from "../lib/whatsappChatbot.js";
 import {
+  evaluateTriggerDispatch,
+  formatTransactionalLogsCsv,
+  normalizeTransactionalStore,
+  renderTransactionalMessage,
+  summarizeTransactionalStore,
+  TRANSACTIONAL_TRIGGER_KEYS,
+  WHATSAPP_TRANSACTIONAL_RULE_TYPE,
+  type TransactionalTriggerKey,
+  type WhatsAppTransactionalStore,
+} from "../lib/whatsappTransactional.js";
+import {
   appendOutboundMessage,
   buildDemoInboundMessages,
   draftWhatsAppSmartReply,
@@ -1362,4 +1373,508 @@ whatsappCloudRouter.post("/chatbot/simulate", async (req, res) => {
   });
 
   res.json({ ok: true, result });
+});
+
+// ---------------------------------------------------------------- Transactional Automation Triggers (Phase 95)
+
+async function loadTransactionalStore(businessId: string): Promise<WhatsAppTransactionalStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: WHATSAPP_TRANSACTIONAL_RULE_TYPE } },
+    select: { config: true },
+  });
+  return normalizeTransactionalStore(rule?.config);
+}
+
+async function saveTransactionalStore(
+  businessId: string,
+  store: WhatsAppTransactionalStore,
+): Promise<void> {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: WHATSAPP_TRANSACTIONAL_RULE_TYPE } },
+    create: {
+      businessId,
+      type: WHATSAPP_TRANSACTIONAL_RULE_TYPE,
+      enabled: true,
+      config: store as unknown as object,
+    },
+    update: {
+      config: store as unknown as object,
+    },
+  });
+}
+
+function parseTriggerKey(raw: string): TransactionalTriggerKey {
+  const upper = raw.trim().toUpperCase() as TransactionalTriggerKey;
+  if (!TRANSACTIONAL_TRIGGER_KEYS.includes(upper)) {
+    throw new HttpError(400, `Unsupported transactional trigger key: ${raw}`);
+  }
+  return upper;
+}
+
+whatsappCloudRouter.get("/triggers", async (req, res) => {
+  const b = biz(req);
+  const since24h = new Date(Date.now() - 86_400_000);
+
+  const [store, compliance, dueCustomers, activeProducts, recentOrders24h, recentInvoices24h, recentLogs] = await Promise.all([
+    loadTransactionalStore(b.id),
+    loadComplianceStore(b.id),
+    prisma.customer.findMany({
+      where: { businessId: b.id, balance: { gt: 0 }, phone: { not: null } },
+      select: { id: true, balance: true },
+      take: 1000,
+    }),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      select: { id: true, stock: true, lowStockAt: true },
+      take: 1000,
+    }),
+    prisma.order.count({ where: { businessId: b.id, createdAt: { gte: since24h } } }),
+    prisma.invoice.count({ where: { businessId: b.id, date: { gte: since24h } } }),
+    prisma.messageLog.findMany({
+      where: {
+        businessId: b.id,
+        channel: "WHATSAPP",
+        kind: { startsWith: "TRANSACTIONAL_" },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      select: {
+        id: true,
+        kind: true,
+        to: true,
+        status: true,
+        provider: true,
+        body: true,
+        error: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const pendingKhataTotalPaise = dueCustomers.reduce((sum, c) => sum + c.balance, 0);
+  const lowStockCount = activeProducts.filter(
+    (p) => p.stock !== null && p.lowStockAt !== null && p.stock <= p.lowStockAt,
+  ).length;
+
+  res.json({
+    summary: summarizeTransactionalStore(store),
+    quietHours: isInIstQuietHours(compliance.policy),
+    candidates: {
+      pendingKhataCount: dueCustomers.length,
+      pendingKhataTotalPaise,
+      lowStockCount,
+      recentOrders24h,
+      recentInvoices24h,
+    },
+    defaultOwnerPhone: b.phone ?? null,
+    triggers: TRANSACTIONAL_TRIGGER_KEYS.map((k) => store.triggers[k]),
+    recentLogs,
+  });
+});
+
+whatsappCloudRouter.put("/triggers/:triggerKey", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const key = parseTriggerKey(param(req, "triggerKey"));
+  const body = z
+    .object({
+      enabled: z.boolean().optional(),
+      template: z.string().trim().min(5).max(1200).optional(),
+      respectQuietHours: z.boolean().optional(),
+      respectOptOut: z.boolean().optional(),
+      cooldownHours: z.number().int().min(0).max(720).optional(),
+      minAmountPaise: z.number().int().min(0).max(100_000_000).optional(),
+      ownerPhone: z.string().trim().max(20).optional().nullable(),
+    })
+    .parse(req.body ?? {});
+
+  const current = await loadTransactionalStore(b.id);
+  const prev = current.triggers[key];
+  const nextTrigger = {
+    ...prev,
+    ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+    ...(body.template !== undefined ? { template: body.template } : {}),
+    ...(body.respectQuietHours !== undefined ? { respectQuietHours: body.respectQuietHours } : {}),
+    ...(body.respectOptOut !== undefined ? { respectOptOut: prev.audience === "OWNER" ? false : body.respectOptOut } : {}),
+    ...(body.cooldownHours !== undefined ? { cooldownHours: body.cooldownHours } : {}),
+    ...(body.minAmountPaise !== undefined ? { minAmountPaise: body.minAmountPaise } : {}),
+    ...(body.ownerPhone !== undefined ? { ownerPhone: prev.audience === "OWNER" ? (body.ownerPhone || null) : null } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const next = normalizeTransactionalStore({
+    triggers: {
+      ...current.triggers,
+      [key]: nextTrigger,
+    },
+  });
+  await saveTransactionalStore(b.id, next);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_TRANSACTIONAL_TRIGGER_UPDATED",
+      targetType: "WhatsAppTransactionalTrigger",
+      targetId: key,
+      meta: {
+        enabled: next.triggers[key].enabled,
+        cooldownHours: next.triggers[key].cooldownHours,
+        minAmountPaise: next.triggers[key].minAmountPaise,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: true,
+    trigger: next.triggers[key],
+    summary: summarizeTransactionalStore(next),
+  });
+});
+
+whatsappCloudRouter.post("/triggers/:triggerKey/preview", async (req, res) => {
+  const b = biz(req);
+  const key = parseTriggerKey(param(req, "triggerKey"));
+  const body = z
+    .object({
+      template: z.string().trim().min(5).max(1200).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const [store, compliance] = await Promise.all([
+    loadTransactionalStore(b.id),
+    loadComplianceStore(b.id),
+  ]);
+  const rule = store.triggers[key];
+  const baseWeb = config.webUrl.replace(/\/$/, "");
+  const storeLink = b.storeSlug ? `${baseWeb}/s/${b.storeSlug}` : `${baseWeb}/s/shop`;
+
+  const renderedBody = renderTransactionalMessage(body.template ?? rule.template, {
+    name: "Ramesh Sharma",
+    business: b.name,
+    amountPaise: 125_000,
+    order_no: "ORD-1042",
+    invoice_no: "INV-2026-089",
+    status: "READY FOR PICKUP",
+    link: key === "INVOICE_ISSUED" ? `${baseWeb}/i/sample` : storeLink,
+    product: "Premium Basmati Rice 5kg",
+    stock: 2,
+    threshold: 5,
+  });
+
+  res.json({
+    ok: true,
+    renderedBody,
+    quietHours: isInIstQuietHours(compliance.policy),
+  });
+});
+
+whatsappCloudRouter.post("/triggers/:triggerKey/test", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const key = parseTriggerKey(param(req, "triggerKey"));
+  const body = z
+    .object({
+      phone: z.string().trim().min(8).max(20),
+      template: z.string().trim().min(5).max(1200).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const toE164 = normalizePhone(body.phone);
+  if (!toE164) {
+    throw new HttpError(400, "Enter a valid 10-digit Indian phone number (e.g. 9876543210).");
+  }
+
+  const [store, cfg] = await Promise.all([
+    loadTransactionalStore(b.id),
+    loadCloudConfig(b.id),
+  ]);
+  const rule = store.triggers[key];
+  const baseWeb = config.webUrl.replace(/\/$/, "");
+  const storeLink = b.storeSlug ? `${baseWeb}/s/${b.storeSlug}` : `${baseWeb}/s/shop`;
+
+  const renderedBody = renderTransactionalMessage(body.template ?? rule.template, {
+    name: "Test Customer",
+    business: b.name,
+    amountPaise: 75_000,
+    order_no: "ORD-TEST",
+    invoice_no: "INV-TEST",
+    status: "CONFIRMED",
+    link: storeLink,
+    product: "Sample Product",
+    stock: 2,
+    threshold: 5,
+  });
+
+  const { token } = decryptWhatsAppToken(cfg.encryptedAccessToken);
+  const sendResult = await sendWhatsAppTextMessage(toE164, renderedBody, {
+    accessToken: token ?? undefined,
+    phoneNumberId: cfg.phoneNumberId ?? undefined,
+    apiVersion: cfg.apiVersion,
+  });
+
+  await prisma.messageLog.create({
+    data: {
+      businessId: b.id,
+      channel: "WHATSAPP",
+      kind: `TRANSACTIONAL_${key}`,
+      provider: sendResult.provider,
+      to: toE164,
+      body: renderedBody,
+      status: sendResult.ok ? "SENT" : "FAILED",
+      providerRef: sendResult.ref ?? null,
+      error: sendResult.error ?? null,
+      automated: true,
+    },
+  });
+
+  if (sendResult.ok) {
+    const next = normalizeTransactionalStore({
+      triggers: {
+        ...store.triggers,
+        [key]: {
+          ...rule,
+          sentCount: rule.sentCount + 1,
+          lastTriggeredAt: new Date().toISOString(),
+        },
+      },
+    });
+    await saveTransactionalStore(b.id, next);
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_TRANSACTIONAL_TRIGGER_TESTED",
+      targetType: "WhatsAppTransactionalTrigger",
+      targetId: key,
+      meta: { to: toE164, ok: sendResult.ok, provider: sendResult.provider },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: sendResult.ok,
+    result: sendResult,
+    renderedBody,
+    waLink: waLink(toE164, renderedBody),
+  });
+});
+
+whatsappCloudRouter.post("/triggers/run-due", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const [store, compliance, cfg] = await Promise.all([
+    loadTransactionalStore(b.id),
+    loadComplianceStore(b.id),
+    loadCloudConfig(b.id),
+  ]);
+
+  const quiet = isInIstQuietHours(compliance.policy);
+  const optOutSet = new Set(compliance.optOuts.map((o) => normalizePhone(o.phone) ?? o.phone));
+  const { token } = decryptWhatsAppToken(cfg.encryptedAccessToken);
+  const creds = {
+    accessToken: token ?? undefined,
+    phoneNumberId: cfg.phoneNumberId ?? undefined,
+    apiVersion: cfg.apiVersion,
+  };
+  const baseWeb = config.webUrl.replace(/\/$/, "");
+  const now = new Date();
+
+  let khataSent = 0;
+  let khataSkipped = 0;
+  let lowStockSent = 0;
+  let lowStockSkipped = 0;
+
+  // 1) Khata Due Reminders
+  const khataRule = store.triggers.KHATA_DUE_REMINDER;
+  if (khataRule.enabled) {
+    const dueCustomers = await prisma.customer.findMany({
+      where: {
+        businessId: b.id,
+        balance: { gt: 0 },
+        phone: { not: null },
+      },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        balance: true,
+        publicId: true,
+        lastReminderAt: true,
+      },
+      take: 25,
+    });
+
+    for (const c of dueCustomers) {
+      const toE164 = c.phone ? normalizePhone(c.phone) : null;
+      if (!toE164) {
+        khataSkipped++;
+        continue;
+      }
+      const decision = evaluateTriggerDispatch({
+        trigger: khataRule,
+        isOptedOut: optOutSet.has(toE164),
+        inQuietHours: quiet.inQuietHours,
+        amountPaise: c.balance,
+        lastSentAt: c.lastReminderAt,
+        now,
+      });
+      if (!decision.allowed) {
+        khataSkipped++;
+        continue;
+      }
+
+      const rendered = renderTransactionalMessage(khataRule.template, {
+        name: c.name,
+        business: b.name,
+        amountPaise: c.balance,
+        link: `${baseWeb}/p/${c.publicId}`,
+      });
+      const sendResult = await sendWhatsAppTextMessage(toE164, rendered, creds);
+      await prisma.messageLog.create({
+        data: {
+          businessId: b.id,
+          customerId: c.id,
+          channel: "WHATSAPP",
+          kind: "TRANSACTIONAL_KHATA_DUE_REMINDER",
+          provider: sendResult.provider,
+          to: toE164,
+          body: rendered,
+          status: sendResult.ok ? "SENT" : "FAILED",
+          providerRef: sendResult.ref ?? null,
+          error: sendResult.error ?? null,
+          automated: true,
+        },
+      });
+      if (sendResult.ok) {
+        khataSent++;
+        await prisma.customer.update({
+          where: { id: c.id },
+          data: { lastReminderAt: now, remindersSent: { increment: 1 } },
+        });
+      } else {
+        khataSkipped++;
+      }
+    }
+  }
+
+  // 2) Low-Stock Owner Alerts
+  const stockRule = store.triggers.LOW_STOCK_OWNER_ALERT;
+  const ownerTarget = normalizePhone(stockRule.ownerPhone || b.phone || "");
+  if (stockRule.enabled && ownerTarget) {
+    const activeProducts = await prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      select: { id: true, name: true, stock: true, lowStockAt: true },
+      take: 200,
+    });
+    const lowItems = activeProducts
+      .filter((p): p is { id: string; name: string; stock: number; lowStockAt: number } => p.stock !== null && p.lowStockAt !== null && p.stock <= p.lowStockAt)
+      .slice(0, 10);
+    const decision = evaluateTriggerDispatch({
+      trigger: stockRule,
+      isOptedOut: false,
+      inQuietHours: quiet.inQuietHours,
+      lastSentAt: stockRule.lastTriggeredAt,
+      now,
+    });
+
+    if (!decision.allowed) {
+      lowStockSkipped += lowItems.length;
+    } else {
+      for (const item of lowItems) {
+        const rendered = renderTransactionalMessage(stockRule.template, {
+          business: b.name,
+          product: item.name,
+          stock: item.stock,
+          threshold: item.lowStockAt,
+        });
+        const sendResult = await sendWhatsAppTextMessage(ownerTarget, rendered, creds);
+        await prisma.messageLog.create({
+          data: {
+            businessId: b.id,
+            channel: "WHATSAPP",
+            kind: "TRANSACTIONAL_LOW_STOCK_OWNER_ALERT",
+            provider: sendResult.provider,
+            to: ownerTarget,
+            body: rendered,
+            status: sendResult.ok ? "SENT" : "FAILED",
+            providerRef: sendResult.ref ?? null,
+            error: sendResult.error ?? null,
+            automated: true,
+          },
+        });
+        if (sendResult.ok) {
+          lowStockSent++;
+        } else {
+          lowStockSkipped++;
+        }
+      }
+    }
+  }
+
+  if (khataSent > 0 || lowStockSent > 0) {
+    const nowIso = now.toISOString();
+    const next = normalizeTransactionalStore({
+      triggers: {
+        ...store.triggers,
+        KHATA_DUE_REMINDER: {
+          ...khataRule,
+          sentCount: khataRule.sentCount + khataSent,
+          lastTriggeredAt: khataSent > 0 ? nowIso : khataRule.lastTriggeredAt,
+        },
+        LOW_STOCK_OWNER_ALERT: {
+          ...stockRule,
+          sentCount: stockRule.sentCount + lowStockSent,
+          lastTriggeredAt: lowStockSent > 0 ? nowIso : stockRule.lastTriggeredAt,
+        },
+      },
+    });
+    await saveTransactionalStore(b.id, next);
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_TRANSACTIONAL_RUN_DUE_EXECUTED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { khataSent, khataSkipped, lowStockSent, lowStockSkipped },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: true,
+    khataSent,
+    khataSkipped,
+    lowStockSent,
+    lowStockSkipped,
+  });
+});
+
+whatsappCloudRouter.get("/triggers/logs/export", async (req, res) => {
+  const b = biz(req);
+  const rows = await prisma.messageLog.findMany({
+    where: {
+      businessId: b.id,
+      channel: "WHATSAPP",
+      kind: { startsWith: "TRANSACTIONAL_" },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+    select: {
+      createdAt: true,
+      kind: true,
+      to: true,
+      status: true,
+      provider: true,
+      body: true,
+      error: true,
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-whatsapp-transactional-logs.csv"');
+  return res.send(formatTransactionalLogsCsv(rows));
 });

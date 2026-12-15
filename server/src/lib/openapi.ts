@@ -2020,6 +2020,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Simulated match trigger, flow info, and rendered reply" } },
         },
       },
+      "/whatsapp/triggers": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get all 6 WhatsApp transactional automation triggers (Order Confirmed, Order Status, Invoice, Payment Receipt, Khata Due Reminder, Low-Stock Owner Alert), live candidate counts, IST quiet-hours status, and recent automated logs",
+          responses: { "200": { description: "Transactional triggers configuration, KPIs, candidates, and recent logs" } },
+        },
+      },
+      "/whatsapp/triggers/{triggerKey}": {
+        put: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update a transactional automation trigger's enabled flag, message template, IST quiet-hours guardrail, opt-out compliance, cooldown hours, minimum due threshold, or owner phone (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated trigger rule and summary KPIs" } },
+        },
+      },
+      "/whatsapp/triggers/{triggerKey}/preview": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dry-run render a transactional WhatsApp trigger template with sample Indian MSME tokens and INR formatting",
+          responses: { "200": { description: "Rendered preview text and live IST quiet-hours state" } },
+        },
+      },
+      "/whatsapp/triggers/{triggerKey}/test": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send a live or mock test transactional WhatsApp alert to an Indian phone number and log to MessageLog (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Delivery outcome, rendered message, and wa.me fallback link" } },
+        },
+      },
+      "/whatsapp/triggers/run-due": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Execute eligible Khata due reminders and low-stock owner alerts while enforcing STOP opt-out suppression, IST quiet hours, minimum amount thresholds, and cooldown windows (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Sent and skipped counts for Khata reminders and low-stock alerts" } },
+        },
+      },
+      "/whatsapp/triggers/logs/export": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export recent automated transactional WhatsApp alert logs as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
