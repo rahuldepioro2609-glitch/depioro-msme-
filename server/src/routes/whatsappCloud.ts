@@ -83,6 +83,10 @@ import {
   type FallbackRoutingPolicy,
 } from "../lib/communicationFallback.js";
 import {
+  buildCommunicationAnalyticsReport,
+  formatCommAnalyticsCsv,
+} from "../lib/communicationAnalytics.js";
+import {
   buildProductWhatsAppCard,
   buildQuickOrderCartMessage,
   evaluateCatalogCommerceReadiness,
@@ -2534,4 +2538,78 @@ whatsappCloudRouter.get("/commerce/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-whatsapp-commerce-catalog.csv"');
   return res.send(formatCommerceCatalogCsv(cards));
+});
+
+// ---------------------------------------------------------------- Communication Delivery Analytics & Broadcast ROI (Phase 98)
+
+async function computeBusinessCommAnalytics(businessId: string, days: number) {
+  const clampedDays = [7, 30, 90].includes(days) ? days : 30;
+  const since2x = new Date(Date.now() - clampedDays * 2 * 86_400_000);
+
+  const [policy, messages, campaigns, orders] = await Promise.all([
+    loadFallbackPolicy(businessId),
+    prisma.messageLog.findMany({
+      where: { businessId, createdAt: { gte: since2x } },
+      select: {
+        channel: true,
+        kind: true,
+        status: true,
+        to: true,
+        campaignId: true,
+        automated: true,
+        createdAt: true,
+      },
+      take: 5000,
+    }),
+    prisma.campaign.findMany({
+      where: { businessId },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+      select: {
+        id: true,
+        name: true,
+        channel: true,
+        status: true,
+        sentCount: true,
+        failedCount: true,
+        sentAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.order.findMany({
+      where: { businessId, createdAt: { gte: since2x } },
+      select: {
+        id: true,
+        customerPhone: true,
+        total: true,
+        status: true,
+        createdAt: true,
+      },
+      take: 3000,
+    }),
+  ]);
+
+  return buildCommunicationAnalyticsReport({
+    days: clampedDays,
+    messages,
+    campaigns,
+    orders,
+    costPaise: policy.costPaise,
+  });
+}
+
+whatsappCloudRouter.get("/analytics", async (req, res) => {
+  const b = biz(req);
+  const days = Number(req.query.days) || 30;
+  const report = await computeBusinessCommAnalytics(b.id, days);
+  res.json(report);
+});
+
+whatsappCloudRouter.get("/analytics/export", async (req, res) => {
+  const b = biz(req);
+  const days = Number(req.query.days) || 30;
+  const report = await computeBusinessCommAnalytics(b.id, days);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-comm-analytics-${report.days}d.csv"`);
+  return res.send(formatCommAnalyticsCsv(report));
 });

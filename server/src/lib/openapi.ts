@@ -2156,6 +2156,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/whatsapp/analytics": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get 7/30/90-day multi-channel delivery funnel, read/reply rates, IST daily volume, and broadcast campaign ROI attribution",
+          responses: { "200": { description: "Communication analytics and ROI report" } },
+        },
+      },
+      "/whatsapp/analytics/export": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export communication delivery analytics and campaign ROI attribution as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
