@@ -13,11 +13,22 @@ import {
   WHATSAPP_COMPLIANCE_RULE_TYPE,
 } from "../lib/whatsappBroadcastCompliance.js";
 import {
+  evaluateChatbotReply,
+  normalizeChatbotStore,
+  WHATSAPP_CHATBOT_RULE_TYPE,
+} from "../lib/whatsappChatbot.js";
+import {
+  appendOutboundMessage,
   normalizeWhatsAppInboxStore,
   upsertInboundMessage,
   WHATSAPP_INBOX_RULE_TYPE,
 } from "../lib/whatsappInbox.js";
-import { WHATSAPP_CLOUD_CONFIG_RULE_TYPE } from "../lib/whatsappLifecycle.js";
+import {
+  decryptWhatsAppToken,
+  normalizeWhatsAppCloudConfig,
+  WHATSAPP_CLOUD_CONFIG_RULE_TYPE,
+} from "../lib/whatsappLifecycle.js";
+import { sendWhatsAppTextMessage } from "../providers/whatsapp.js";
 
 export const whatsappWebhookRouter = Router();
 
@@ -258,6 +269,7 @@ whatsappWebhookRouter.post("/", async (req, res) => {
   let processed = 0;
   let duplicates = 0;
   let inboundIngested = 0;
+  let autoReplied = 0;
 
   for (const ev of events) {
     const eventId = `WA:${ev.id}:${ev.status}`;
@@ -342,7 +354,7 @@ whatsappWebhookRouter.post("/", async (req, res) => {
         select: { config: true },
       });
       const store = normalizeWhatsAppInboxStore(rule?.config);
-      const { store: nextStore } = upsertInboundMessage(store, {
+      const { store: nextStore, thread: updatedThread } = upsertInboundMessage(store, {
         phone: normalized,
         contactName: customer?.name ?? inMsg.contactName ?? normalized,
         customerId: customer?.id ?? null,
@@ -351,16 +363,18 @@ whatsappWebhookRouter.post("/", async (req, res) => {
         timestamp: inMsg.timestamp,
       });
 
+      let latestInboxStore = nextStore;
+
       await prisma.automationRule.upsert({
         where: { businessId_type: { businessId, type: WHATSAPP_INBOX_RULE_TYPE } },
         create: {
           businessId,
           type: WHATSAPP_INBOX_RULE_TYPE,
           enabled: true,
-          config: nextStore as unknown as object,
+          config: latestInboxStore as unknown as object,
         },
         update: {
-          config: nextStore as unknown as object,
+          config: latestInboxStore as unknown as object,
         },
       });
 
@@ -403,10 +417,108 @@ whatsappWebhookRouter.post("/", async (req, res) => {
         },
       });
       inboundIngested += 1;
+
+      // Automated Chatbot Flows, Keyword Auto-Responders & IST Away Rules (Phase 94)
+      if (!consentCmd && !updatedThread.optedOut) {
+        const [botRule, bizRow, cloudRule] = await Promise.all([
+          prisma.automationRule.findUnique({
+            where: { businessId_type: { businessId, type: WHATSAPP_CHATBOT_RULE_TYPE } },
+            select: { config: true },
+          }),
+          prisma.business.findUnique({
+            where: { id: businessId },
+            select: { name: true, storeSlug: true, address: true, phone: true },
+          }),
+          prisma.automationRule.findUnique({
+            where: { businessId_type: { businessId, type: WHATSAPP_CLOUD_CONFIG_RULE_TYPE } },
+            select: { config: true },
+          }),
+        ]);
+
+        const botStore = normalizeChatbotStore(botRule?.config);
+        const inboundCount = updatedThread.messages.filter((m) => m.direction === "INBOUND").length;
+        const storeUrl = bizRow?.storeSlug ? `${config.webUrl.replace(/\/$/, "")}/s/${bizRow.storeSlug}` : null;
+
+        const evalRes = evaluateChatbotReply({
+          store: botStore,
+          inboundText: inMsg.body,
+          isFirstInboundInThread: inboundCount <= 1,
+          businessName: bizRow?.name ?? "Our Store",
+          storeUrl,
+          address: bizRow?.address ?? null,
+          phone: bizRow?.phone ?? null,
+        });
+
+        if (evalRes.matched && evalRes.replyText) {
+          const cloudCfg = normalizeWhatsAppCloudConfig(cloudRule?.config);
+          const { token } = decryptWhatsAppToken(cloudCfg.encryptedAccessToken);
+          const sendRes = await sendWhatsAppTextMessage(normalized, evalRes.replyText, {
+            accessToken: token ?? undefined,
+            phoneNumberId: cloudCfg.phoneNumberId ?? undefined,
+            apiVersion: cloudCfg.apiVersion,
+          });
+
+          const outAppend = appendOutboundMessage(latestInboxStore, updatedThread.id, {
+            body: evalRes.replyText,
+            status: sendRes.ok ? "SENT" : "FAILED",
+            providerRef: sendRes.ref ?? null,
+          });
+          latestInboxStore = outAppend.store;
+
+          await prisma.automationRule.upsert({
+            where: { businessId_type: { businessId, type: WHATSAPP_INBOX_RULE_TYPE } },
+            create: {
+              businessId,
+              type: WHATSAPP_INBOX_RULE_TYPE,
+              enabled: true,
+              config: latestInboxStore as unknown as object,
+            },
+            update: {
+              config: latestInboxStore as unknown as object,
+            },
+          });
+
+          if (evalRes.flowId) {
+            const nextFlows = botStore.flows.map((f) =>
+              f.id === evalRes.flowId ? { ...f, hitCount: f.hitCount + 1 } : f,
+            );
+            await prisma.automationRule.upsert({
+              where: { businessId_type: { businessId, type: WHATSAPP_CHATBOT_RULE_TYPE } },
+              create: {
+                businessId,
+                type: WHATSAPP_CHATBOT_RULE_TYPE,
+                enabled: true,
+                config: { ...botStore, flows: nextFlows } as unknown as object,
+              },
+              update: {
+                config: { ...botStore, flows: nextFlows } as unknown as object,
+              },
+            });
+          }
+
+          await prisma.messageLog.create({
+            data: {
+              businessId,
+              customerId: customer?.id ?? null,
+              channel: "WHATSAPP",
+              kind: "CHATBOT_AUTO_REPLY",
+              provider: sendRes.provider,
+              to: normalized,
+              body: evalRes.replyText.slice(0, 2000),
+              status: sendRes.ok ? "SENT" : "FAILED",
+              providerRef: sendRes.ref ?? null,
+              error: sendRes.error ?? null,
+              automated: true,
+            },
+          });
+
+          if (sendRes.ok) autoReplied += 1;
+        }
+      }
     }
 
     processed += 1;
   }
 
-  res.json({ ok: true, processed, duplicates, inboundIngested });
+  res.json({ ok: true, processed, duplicates, inboundIngested, autoReplied });
 });

@@ -39,6 +39,15 @@ import {
   type WhatsAppComplianceStore,
 } from "../lib/whatsappBroadcastCompliance.js";
 import {
+  buildStarterChatbotFlows,
+  evaluateChatbotReply,
+  normalizeChatbotStore,
+  summarizeChatbotStore,
+  WHATSAPP_CHATBOT_RULE_TYPE,
+  type ChatbotFlowRule,
+  type WhatsAppChatbotStore,
+} from "../lib/whatsappChatbot.js";
+import {
   appendOutboundMessage,
   buildDemoInboundMessages,
   draftWhatsAppSmartReply,
@@ -1068,4 +1077,289 @@ whatsappCloudRouter.get("/compliance/opt-outs/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-whatsapp-opt-outs.csv"');
   return res.send(formatOptOutRegistryCsv(store.optOuts));
+});
+
+// ---------------------------------------------------------------- Automated Chatbot Flows, Keyword Auto-Responders & Away Rules (Phase 94)
+
+async function loadChatbotStore(businessId: string): Promise<WhatsAppChatbotStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: WHATSAPP_CHATBOT_RULE_TYPE } },
+    select: { config: true },
+  });
+  return normalizeChatbotStore(rule?.config);
+}
+
+async function saveChatbotStore(businessId: string, store: WhatsAppChatbotStore): Promise<void> {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: WHATSAPP_CHATBOT_RULE_TYPE } },
+    create: {
+      businessId,
+      type: WHATSAPP_CHATBOT_RULE_TYPE,
+      enabled: store.settings.enabled,
+      config: store as unknown as object,
+    },
+    update: {
+      enabled: store.settings.enabled,
+      config: store as unknown as object,
+    },
+  });
+}
+
+const chatbotFlowCreateSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  enabled: z.boolean().default(true),
+  keywords: z.array(z.string().trim().min(1).max(40)).min(1).max(15),
+  matchType: z.enum(["CONTAINS", "EXACT", "STARTS_WITH"]).default("CONTAINS"),
+  priority: z.number().int().min(1).max(100).default(50),
+  replyText: z.string().trim().min(5).max(1500),
+  includeStoreLink: z.boolean().default(false),
+  tagCustomer: z.string().trim().max(32).optional().nullable(),
+});
+
+whatsappCloudRouter.get("/chatbot", async (req, res) => {
+  const b = biz(req);
+  const store = await loadChatbotStore(b.id);
+  res.json({
+    summary: summarizeChatbotStore(store),
+    settings: store.settings,
+    flows: store.flows,
+  });
+});
+
+whatsappCloudRouter.put("/chatbot/settings", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const current = await loadChatbotStore(b.id);
+  const next = normalizeChatbotStore({
+    settings: { ...current.settings, ...(req.body ?? {}) },
+    flows: current.flows,
+  });
+  await saveChatbotStore(b.id, next);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_CHATBOT_SETTINGS_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        enabled: next.settings.enabled,
+        welcomeEnabled: next.settings.welcomeEnabled,
+        awayEnabled: next.settings.awayEnabled,
+        businessStartHourIst: next.settings.businessStartHourIst,
+        businessEndHourIst: next.settings.businessEndHourIst,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: true,
+    summary: summarizeChatbotStore(next),
+    settings: next.settings,
+  });
+});
+
+whatsappCloudRouter.post("/chatbot/flows", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = chatbotFlowCreateSchema.parse(req.body ?? {});
+  const current = await loadChatbotStore(b.id);
+  if (current.flows.length >= 30) {
+    throw new HttpError(400, "Maximum 30 chatbot flows reached. Delete an unused flow first.");
+  }
+
+  const created: ChatbotFlowRule = {
+    id: `flow-${Date.now().toString(36)}`,
+    name: body.name,
+    enabled: body.enabled,
+    keywords: Array.from(new Set(body.keywords.map((k) => k.toLowerCase()))),
+    matchType: body.matchType,
+    priority: body.priority,
+    replyText: body.replyText,
+    includeStoreLink: body.includeStoreLink,
+    tagCustomer: body.tagCustomer || null,
+    hitCount: 0,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const next = normalizeChatbotStore({
+    settings: current.settings,
+    flows: [created, ...current.flows],
+  });
+  await saveChatbotStore(b.id, next);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_CHATBOT_FLOW_CREATED",
+      targetType: "WhatsAppChatbotFlow",
+      targetId: created.id,
+      meta: { name: created.name, keywordsCount: created.keywords.length, priority: created.priority },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.status(201).json({
+    ok: true,
+    flow: created,
+    summary: summarizeChatbotStore(next),
+    flows: next.flows,
+  });
+});
+
+whatsappCloudRouter.post("/chatbot/flows/seed", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const current = await loadChatbotStore(b.id);
+  const existingIds = new Set(current.flows.map((f) => f.id));
+  const starters = buildStarterChatbotFlows(b.name).filter((f) => !existingIds.has(f.id));
+
+  let next = current;
+  if (starters.length > 0) {
+    next = normalizeChatbotStore({
+      settings: current.settings,
+      flows: [...starters, ...current.flows],
+    });
+    await saveChatbotStore(b.id, next);
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId ?? null,
+        businessId: b.id,
+        action: "WHATSAPP_CHATBOT_FLOWS_SEEDED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: { addedCount: starters.length },
+        ip: req.ip ?? null,
+      },
+    });
+  }
+
+  res.status(201).json({
+    ok: true,
+    addedCount: starters.length,
+    summary: summarizeChatbotStore(next),
+    flows: next.flows,
+  });
+});
+
+whatsappCloudRouter.patch("/chatbot/flows/:flowId", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const flowId = param(req, "flowId");
+  const body = z
+    .object({
+      name: z.string().trim().min(2).max(80).optional(),
+      enabled: z.boolean().optional(),
+      keywords: z.array(z.string().trim().min(1).max(40)).min(1).max(15).optional(),
+      matchType: z.enum(["CONTAINS", "EXACT", "STARTS_WITH"]).optional(),
+      priority: z.number().int().min(1).max(100).optional(),
+      replyText: z.string().trim().min(5).max(1500).optional(),
+      includeStoreLink: z.boolean().optional(),
+      tagCustomer: z.string().trim().max(32).optional().nullable(),
+    })
+    .parse(req.body ?? {});
+
+  const current = await loadChatbotStore(b.id);
+  const idx = current.flows.findIndex((f) => f.id === flowId);
+  if (idx === -1) throw notFound("Chatbot flow");
+
+  const prev = current.flows[idx];
+  const updated: ChatbotFlowRule = {
+    ...prev,
+    name: body.name ?? prev.name,
+    enabled: body.enabled ?? prev.enabled,
+    keywords: body.keywords ? Array.from(new Set(body.keywords.map((k) => k.toLowerCase()))) : prev.keywords,
+    matchType: body.matchType ?? prev.matchType,
+    priority: body.priority ?? prev.priority,
+    replyText: body.replyText ?? prev.replyText,
+    includeStoreLink: body.includeStoreLink ?? prev.includeStoreLink,
+    tagCustomer: body.tagCustomer !== undefined ? (body.tagCustomer || null) : prev.tagCustomer,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const nextFlows = [...current.flows];
+  nextFlows[idx] = updated;
+  const next = normalizeChatbotStore({ settings: current.settings, flows: nextFlows });
+  await saveChatbotStore(b.id, next);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_CHATBOT_FLOW_UPDATED",
+      targetType: "WhatsAppChatbotFlow",
+      targetId: flowId,
+      meta: { name: updated.name, enabled: updated.enabled },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: true,
+    flow: updated,
+    summary: summarizeChatbotStore(next),
+    flows: next.flows,
+  });
+});
+
+whatsappCloudRouter.delete("/chatbot/flows/:flowId", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const flowId = param(req, "flowId");
+  const current = await loadChatbotStore(b.id);
+  const target = current.flows.find((f) => f.id === flowId);
+  if (!target) throw notFound("Chatbot flow");
+
+  const next = normalizeChatbotStore({
+    settings: current.settings,
+    flows: current.flows.filter((f) => f.id !== flowId),
+  });
+  await saveChatbotStore(b.id, next);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_CHATBOT_FLOW_DELETED",
+      targetType: "WhatsAppChatbotFlow",
+      targetId: flowId,
+      meta: { name: target.name },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: true,
+    summary: summarizeChatbotStore(next),
+    flows: next.flows,
+  });
+});
+
+whatsappCloudRouter.post("/chatbot/simulate", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      message: z.string().trim().min(1).max(1000),
+      isFirstMessage: z.boolean().default(false),
+      simulateAfterHours: z.boolean().default(false),
+    })
+    .parse(req.body ?? {});
+
+  const store = await loadChatbotStore(b.id);
+  // 17:30 UTC = 23:00 IST (after-hours), 07:30 UTC = 13:00 IST (midday business hours)
+  const simulatedNow = body.simulateAfterHours
+    ? new Date("2026-06-01T17:30:00.000Z")
+    : new Date("2026-06-01T07:30:00.000Z");
+  const storeUrl = b.storeSlug ? `${config.webUrl.replace(/\/$/, "")}/s/${b.storeSlug}` : null;
+
+  const result = evaluateChatbotReply({
+    store,
+    inboundText: body.message,
+    isFirstInboundInThread: body.isFirstMessage,
+    businessName: b.name,
+    storeUrl,
+    address: b.address,
+    phone: b.phone,
+    now: simulatedNow,
+  });
+
+  res.json({ ok: true, result });
 });

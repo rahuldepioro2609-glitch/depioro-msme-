@@ -1966,6 +1966,60 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/whatsapp/chatbot": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get WhatsApp chatbot master settings, IST business hours, live open/away status, and prioritized keyword auto-responder flows",
+          responses: { "200": { description: "Chatbot summary, settings, and flows" } },
+        },
+      },
+      "/whatsapp/chatbot/settings": {
+        put: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update chatbot master toggle, welcome message, IST business hours, away message, and cooldown minutes (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated chatbot settings and summary" } },
+        },
+      },
+      "/whatsapp/chatbot/flows": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a prioritized keyword auto-responder flow with CONTAINS/EXACT/STARTS_WITH matching and dynamic store tokens (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Created chatbot flow and updated flow list" } },
+        },
+      },
+      "/whatsapp/chatbot/flows/seed": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Seed 4 curated Indian MSME WhatsApp chatbot flows (Catalog & Price, Order & Delivery, Timings & Address, Payment & UPI; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Seeded flow count and updated flow list" } },
+        },
+      },
+      "/whatsapp/chatbot/flows/{flowId}": {
+        patch: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update or toggle a WhatsApp chatbot keyword auto-responder flow (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated flow" }, "404": { description: "Flow not found" } },
+        },
+        delete: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a WhatsApp chatbot flow (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Flow deleted" }, "404": { description: "Flow not found" } },
+        },
+      },
+      "/whatsapp/chatbot/simulate": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dry-run test an inbound customer WhatsApp message against active keyword flows, IST away hours, and welcome rules",
+          responses: { "200": { description: "Simulated match trigger, flow info, and rendered reply" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

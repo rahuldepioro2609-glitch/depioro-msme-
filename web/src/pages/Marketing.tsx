@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Megaphone, MessageCircle, PhoneCall, Plus, Send, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PosterMaker } from "../components/PosterMaker";
+import { WhatsAppChatbotCard } from "../components/WhatsAppChatbotCard";
 import { WhatsAppCloudCard } from "../components/WhatsAppCloudCard";
 import { WhatsAppComplianceCard } from "../components/WhatsAppComplianceCard";
 import { WhatsAppInboxCard } from "../components/WhatsAppInboxCard";
@@ -16,7 +17,7 @@ const STATUS_COLOR = { DRAFT: "gray", SCHEDULED: "blue", SENDING: "amber", SENT:
 const AUDIENCE_LABEL = { ALL: tr("All customers"), DUE: tr("Customers with dues"), TAG: tr("Tag"), SELECTED: tr("Selected") };
 
 export function MarketingPage() {
-  const [tab, setTab] = useState<"campaigns" | "inbox" | "compliance" | "cloud" | "poster">("campaigns");
+  const [tab, setTab] = useState<"campaigns" | "inbox" | "chatbot" | "compliance" | "cloud" | "poster">("campaigns");
   const [creating, setCreating] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
@@ -54,6 +55,9 @@ export function MarketingPage() {
         <button onClick={() => setTab("inbox")} className={cx("rounded-lg px-4 py-1.5", tab === "inbox" ? "bg-white shadow-sm" : "text-slate-600")}>
           {tr("2-Way Inbox")}
         </button>
+        <button onClick={() => setTab("chatbot")} className={cx("rounded-lg px-4 py-1.5", tab === "chatbot" ? "bg-white shadow-sm" : "text-slate-600")}>
+          {tr("Chatbot & Auto-Replies")}
+        </button>
         <button onClick={() => setTab("compliance")} className={cx("rounded-lg px-4 py-1.5", tab === "compliance" ? "bg-white shadow-sm" : "text-slate-600")}>
           {tr("Segments & Compliance")}
         </button>
@@ -69,6 +73,8 @@ export function MarketingPage() {
         <PosterMaker />
       ) : tab === "inbox" ? (
         <WhatsAppInboxCard />
+      ) : tab === "chatbot" ? (
+        <WhatsAppChatbotCard />
       ) : tab === "compliance" ? (
         <WhatsAppComplianceCard />
       ) : tab === "cloud" ? (
