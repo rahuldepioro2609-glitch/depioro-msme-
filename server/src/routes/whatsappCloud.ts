@@ -71,6 +71,20 @@ import {
   type WhatsAppInboxStore,
 } from "../lib/whatsappInbox.js";
 import {
+  COMM_CHANNELS,
+  COMM_FALLBACK_RULE_TYPE,
+  executeMultiChannelDispatch,
+  formatFallbackLogsCsv,
+  normalizeFallbackPolicy,
+  resolveChannelExecutionPlan,
+  ROUTING_MODES,
+  summarizeChannelHealth,
+  type CommChannel,
+  type FallbackRoutingPolicy,
+} from "../lib/communicationFallback.js";
+import { sms } from "../providers/sms.js";
+import { voice } from "../providers/voice.js";
+import {
   sendWhatsAppTemplateMessage,
   sendWhatsAppTextMessage,
   verifyWhatsAppHealth,
@@ -1877,4 +1891,366 @@ whatsappCloudRouter.get("/triggers/logs/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-whatsapp-transactional-logs.csv"');
   return res.send(formatTransactionalLogsCsv(rows));
+});
+
+// ---------------------------------------------------------------- Multi-Channel Communication Fallback & Cost Routing (Phase 96)
+
+async function loadFallbackPolicy(businessId: string): Promise<FallbackRoutingPolicy> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: COMM_FALLBACK_RULE_TYPE } },
+    select: { config: true },
+  });
+  return normalizeFallbackPolicy(rule?.config);
+}
+
+async function saveFallbackPolicy(businessId: string, policy: FallbackRoutingPolicy): Promise<void> {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: COMM_FALLBACK_RULE_TYPE } },
+    create: {
+      businessId,
+      type: COMM_FALLBACK_RULE_TYPE,
+      enabled: policy.enabled,
+      config: policy as unknown as object,
+    },
+    update: {
+      enabled: policy.enabled,
+      config: policy as unknown as object,
+    },
+  });
+}
+
+whatsappCloudRouter.get("/fallback", async (req, res) => {
+  const b = biz(req);
+  const since30d = new Date(Date.now() - 30 * 86_400_000);
+
+  const [policy, compliance, groupedStats, recentFailed] = await Promise.all([
+    loadFallbackPolicy(b.id),
+    loadComplianceStore(b.id),
+    prisma.messageLog.groupBy({
+      by: ["channel", "status"],
+      where: {
+        businessId: b.id,
+        kind: { not: "INBOUND" },
+        createdAt: { gte: since30d },
+      },
+      _count: { _all: true },
+    }),
+    prisma.messageLog.findMany({
+      where: {
+        businessId: b.id,
+        status: "FAILED",
+        createdAt: { gte: since30d },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: {
+        id: true,
+        channel: true,
+        kind: true,
+        to: true,
+        body: true,
+        provider: true,
+        error: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const statRows = groupedStats.map((g) => ({
+    channel: g.channel,
+    status: g.status,
+    count: g._count._all,
+  }));
+
+  res.json({
+    policy,
+    quietHours: isInIstQuietHours(compliance.policy),
+    providers: {
+      whatsapp: config.whatsapp.provider,
+      sms: sms.name,
+      voice: voice.name,
+    },
+    health: summarizeChannelHealth(statRows, policy),
+    recentFailed,
+  });
+});
+
+whatsappCloudRouter.put("/fallback/policy", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      enabled: z.boolean().optional(),
+      mode: z.enum(ROUTING_MODES).optional(),
+      channelOrder: z.array(z.enum(COMM_CHANNELS)).min(1).max(3).optional(),
+      enabledChannels: z
+        .object({
+          WHATSAPP: z.boolean().optional(),
+          SMS: z.boolean().optional(),
+          CALL: z.boolean().optional(),
+        })
+        .optional(),
+      maxRetriesPerChannel: z.number().int().min(0).max(3).optional(),
+      retryBackoffSeconds: z.number().int().min(15).max(3600).optional(),
+      maxCostPerMessagePaise: z.number().int().min(0).max(50_000).optional(),
+      costPaise: z
+        .object({
+          WHATSAPP: z.number().int().min(0).max(10_000).optional(),
+          SMS: z.number().int().min(0).max(10_000).optional(),
+          CALL: z.number().int().min(0).max(10_000).optional(),
+        })
+        .optional(),
+      respectQuietHoursForVoice: z.boolean().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const current = await loadFallbackPolicy(b.id);
+  const next = normalizeFallbackPolicy({
+    ...current,
+    ...body,
+    enabledChannels: { ...current.enabledChannels, ...(body.enabledChannels ?? {}) },
+    costPaise: { ...current.costPaise, ...(body.costPaise ?? {}) },
+    updatedAt: new Date().toISOString(),
+  });
+  await saveFallbackPolicy(b.id, next);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "COMM_FALLBACK_POLICY_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        enabled: next.enabled,
+        mode: next.mode,
+        channelOrder: next.channelOrder,
+        maxRetriesPerChannel: next.maxRetriesPerChannel,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, policy: next });
+});
+
+whatsappCloudRouter.post("/fallback/simulate", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      isUrgent: z.boolean().default(false),
+      simulateQuietHours: z.boolean().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const [policy, compliance] = await Promise.all([
+    loadFallbackPolicy(b.id),
+    loadComplianceStore(b.id),
+  ]);
+  const inQuietHours =
+    body.simulateQuietHours !== undefined
+      ? body.simulateQuietHours
+      : isInIstQuietHours(compliance.policy).inQuietHours;
+
+  const plan = resolveChannelExecutionPlan({
+    policy,
+    isUrgent: body.isUrgent,
+    inQuietHours,
+  });
+
+  res.json({ ok: true, inQuietHours, plan });
+});
+
+whatsappCloudRouter.post("/fallback/test-dispatch", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      phone: z.string().trim().min(8).max(20),
+      message: z.string().trim().min(5).max(1200),
+      isUrgent: z.boolean().default(false),
+      simulateFailChannels: z.array(z.enum(COMM_CHANNELS)).max(3).default([]),
+    })
+    .parse(req.body ?? {});
+
+  const toE164 = normalizePhone(body.phone);
+  if (!toE164) {
+    throw new HttpError(400, "Enter a valid 10-digit Indian phone number (e.g. 9876543210).");
+  }
+
+  const [policy, compliance, cfg] = await Promise.all([
+    loadFallbackPolicy(b.id),
+    loadComplianceStore(b.id),
+    loadCloudConfig(b.id),
+  ]);
+  const quiet = isInIstQuietHours(compliance.policy);
+  const { token } = decryptWhatsAppToken(cfg.encryptedAccessToken);
+  const failSet = new Set<CommChannel>(body.simulateFailChannels);
+
+  const result = await executeMultiChannelDispatch({
+    toE164,
+    body: body.message,
+    policy,
+    isUrgent: body.isUrgent,
+    inQuietHours: quiet.inQuietHours,
+    senders: {
+      WHATSAPP: async (to, msg) => {
+        if (failSet.has("WHATSAPP")) {
+          return { ok: false, provider: config.whatsapp.provider, error: "Simulated WhatsApp outage" };
+        }
+        return sendWhatsAppTextMessage(to, msg, {
+          accessToken: token ?? undefined,
+          phoneNumberId: cfg.phoneNumberId ?? undefined,
+          apiVersion: cfg.apiVersion,
+        });
+      },
+      SMS: async (to, msg) => {
+        if (failSet.has("SMS")) {
+          return { ok: false, provider: sms.name, error: "Simulated SMS outage" };
+        }
+        return sms.send(to, msg);
+      },
+      CALL: async (to, msg) => {
+        if (failSet.has("CALL")) {
+          return { ok: false, provider: voice.name, error: "Simulated Voice outage" };
+        }
+        return voice.call(to, msg);
+      },
+    },
+  });
+
+  if (result.attempts.length > 0) {
+    await prisma.messageLog.createMany({
+      data: result.attempts.map((a) => ({
+        businessId: b.id,
+        channel: a.channel,
+        kind: result.fallbackTriggered ? "FALLBACK_TEST_CASCADE" : "FALLBACK_TEST",
+        provider: a.provider,
+        to: toE164,
+        body: body.message,
+        status: a.ok ? "SENT" : "FAILED",
+        providerRef: a.ref ?? null,
+        error: a.error ?? null,
+        automated: true,
+      })),
+    });
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "COMM_FALLBACK_TEST_DISPATCHED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        delivered: result.delivered,
+        finalChannel: result.finalChannel,
+        fallbackTriggered: result.fallbackTriggered,
+        attempts: result.attempts.length,
+        totalCostPaise: result.totalCostPaise,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: result.delivered, result });
+});
+
+whatsappCloudRouter.post("/fallback/retry/:logId", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const logId = param(req, "logId");
+  const existing = await prisma.messageLog.findFirst({
+    where: { id: logId, businessId: b.id },
+  });
+  if (!existing) throw notFound("MessageLog");
+
+  const toE164 = normalizePhone(existing.to) ?? existing.to;
+  const [policy, compliance, cfg] = await Promise.all([
+    loadFallbackPolicy(b.id),
+    loadComplianceStore(b.id),
+    loadCloudConfig(b.id),
+  ]);
+  const quiet = isInIstQuietHours(compliance.policy);
+  const { token } = decryptWhatsAppToken(cfg.encryptedAccessToken);
+
+  const result = await executeMultiChannelDispatch({
+    toE164,
+    body: existing.body,
+    policy,
+    isUrgent: false,
+    inQuietHours: quiet.inQuietHours,
+    senders: {
+      WHATSAPP: (to, msg) =>
+        sendWhatsAppTextMessage(to, msg, {
+          accessToken: token ?? undefined,
+          phoneNumberId: cfg.phoneNumberId ?? undefined,
+          apiVersion: cfg.apiVersion,
+        }),
+      SMS: (to, msg) => sms.send(to, msg),
+      CALL: (to, msg) => voice.call(to, msg),
+    },
+  });
+
+  if (result.attempts.length > 0) {
+    await prisma.messageLog.createMany({
+      data: result.attempts.map((a) => ({
+        businessId: b.id,
+        customerId: existing.customerId,
+        campaignId: existing.campaignId,
+        channel: a.channel,
+        kind: "FALLBACK_RETRY",
+        provider: a.provider,
+        to: toE164,
+        body: existing.body,
+        status: a.ok ? "SENT" : "FAILED",
+        providerRef: a.ref ?? null,
+        error: a.error ?? null,
+        automated: true,
+      })),
+    });
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "COMM_FALLBACK_RETRY_EXECUTED",
+      targetType: "MessageLog",
+      targetId: logId,
+      meta: {
+        delivered: result.delivered,
+        finalChannel: result.finalChannel,
+        fallbackTriggered: result.fallbackTriggered,
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: result.delivered, result });
+});
+
+whatsappCloudRouter.get("/fallback/export", async (req, res) => {
+  const b = biz(req);
+  const since30d = new Date(Date.now() - 30 * 86_400_000);
+  const rows = await prisma.messageLog.findMany({
+    where: {
+      businessId: b.id,
+      kind: { not: "INBOUND" },
+      createdAt: { gte: since30d },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 1000,
+    select: {
+      createdAt: true,
+      channel: true,
+      kind: true,
+      to: true,
+      status: true,
+      provider: true,
+      error: true,
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-multichannel-logs-30d.csv"');
+  return res.send(formatFallbackLogsCsv(rows));
 });

@@ -2068,6 +2068,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/whatsapp/fallback": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get multi-channel communication failover policy (WhatsApp -> SMS -> Voice Call), 30d channel delivery & spend health, IST quiet-hours status, and recent failed deliveries recovery queue",
+          responses: { "200": { description: "Fallback routing policy, 30d health stats, and failed queue" } },
+        },
+      },
+      "/whatsapp/fallback/policy": {
+        put: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update multi-channel routing mode (RELIABILITY_FIRST, COST_OPTIMIZED, URGENT_ESCALATION), channel order, retries, unit costs, budget cap, and IST quiet-hours voice protection (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated fallback routing policy" } },
+        },
+      },
+      "/whatsapp/fallback/simulate": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dry-run simulate the multi-channel execution plan and min/max cost estimate for a standard or urgent dispatch",
+          responses: { "200": { description: "Resolved channel steps, skipped reasons, and cost bounds" } },
+        },
+      },
+      "/whatsapp/fallback/test-dispatch": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Execute a live or simulated-outage multi-channel failover test across WhatsApp, SMS, and Voice Call and record delivery attempts in MessageLog (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Multi-channel dispatch result with per-attempt trace" } },
+        },
+      },
+      "/whatsapp/fallback/retry/{logId}": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Retry a failed MessageLog entry using the active WhatsApp -> SMS -> Voice Call failover cascade (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Recovery dispatch result" }, "404": { description: "Message log not found" } },
+        },
+      },
+      "/whatsapp/fallback/export": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export last 30 days of multi-channel (WhatsApp, SMS, Voice Call) communication logs as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
