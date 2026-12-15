@@ -82,6 +82,16 @@ import {
   type CommChannel,
   type FallbackRoutingPolicy,
 } from "../lib/communicationFallback.js";
+import {
+  buildProductWhatsAppCard,
+  buildQuickOrderCartMessage,
+  evaluateCatalogCommerceReadiness,
+  formatCommerceCatalogCsv,
+  isValidUpiVpa,
+  normalizeCommerceConfig,
+  WHATSAPP_COMMERCE_RULE_TYPE,
+  type WhatsAppCommerceConfig,
+} from "../lib/whatsappCommerce.js";
 import { sms } from "../providers/sms.js";
 import { voice } from "../providers/voice.js";
 import {
@@ -2253,4 +2263,275 @@ whatsappCloudRouter.get("/fallback/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-multichannel-logs-30d.csv"');
   return res.send(formatFallbackLogsCsv(rows));
+});
+
+// ---------------------------------------------------------------- WhatsApp Commerce & Catalog Links (Phase 97)
+
+async function loadCommerceConfig(businessId: string): Promise<WhatsAppCommerceConfig> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: WHATSAPP_COMMERCE_RULE_TYPE } },
+    select: { config: true },
+  });
+  return normalizeCommerceConfig(rule?.config);
+}
+
+async function saveCommerceConfig(businessId: string, cfg: WhatsAppCommerceConfig): Promise<void> {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: WHATSAPP_COMMERCE_RULE_TYPE } },
+    create: {
+      businessId,
+      type: WHATSAPP_COMMERCE_RULE_TYPE,
+      enabled: cfg.enabled,
+      config: cfg as unknown as object,
+    },
+    update: {
+      enabled: cfg.enabled,
+      config: cfg as unknown as object,
+    },
+  });
+}
+
+whatsappCloudRouter.get("/commerce", async (req, res) => {
+  const b = biz(req);
+  const [commerceCfg, products] = await Promise.all([
+    loadCommerceConfig(b.id),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      orderBy: { name: "asc" },
+      take: 100,
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        price: true,
+        stock: true,
+        category: true,
+      },
+    }),
+  ]);
+
+  const baseWeb = config.webUrl.replace(/\/$/, "");
+  const storeUrl = b.storeSlug ? `${baseWeb}/s/${b.storeSlug}` : null;
+
+  const cards = products.map((product) =>
+    buildProductWhatsAppCard({
+      product,
+      businessName: b.name,
+      businessPhone: b.phone,
+      storeUrl,
+      config: commerceCfg,
+    }),
+  );
+
+  const readiness = evaluateCatalogCommerceReadiness({
+    products,
+    config: commerceCfg,
+    businessPhone: b.phone,
+    storeSlug: b.storeSlug,
+  });
+
+  res.json({
+    config: commerceCfg,
+    defaultOrderPhone: b.phone ?? null,
+    storeUrl,
+    readiness,
+    cards,
+  });
+});
+
+whatsappCloudRouter.put("/commerce/config", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      enabled: z.boolean().optional(),
+      whatsappOrderPhone: z.string().trim().max(20).optional().nullable(),
+      upiId: z.string().trim().max(100).optional().nullable(),
+      upiPayeeName: z.string().trim().max(80).optional().nullable(),
+      catalogHeadline: z.string().trim().min(3).max(120).optional(),
+      defaultGreeting: z.string().trim().min(3).max(300).optional(),
+      includePriceInCard: z.boolean().optional(),
+      includeUpiInCart: z.boolean().optional(),
+      deliveryNote: z.string().trim().max(200).optional(),
+    })
+    .parse(req.body ?? {});
+
+  if (body.upiId && body.upiId.trim().length > 0 && !isValidUpiVpa(body.upiId)) {
+    throw new HttpError(400, "Enter a valid UPI ID (VPA), e.g. shopname@okhdfcbank.");
+  }
+
+  const current = await loadCommerceConfig(b.id);
+  const next = normalizeCommerceConfig({
+    ...current,
+    ...body,
+    updatedAt: new Date().toISOString(),
+  });
+  await saveCommerceConfig(b.id, next);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_COMMERCE_CONFIG_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        enabled: next.enabled,
+        hasOrderPhone: Boolean(next.whatsappOrderPhone),
+        hasUpiId: Boolean(next.upiId),
+      },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({ ok: true, config: next });
+});
+
+whatsappCloudRouter.post("/commerce/cart-link", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      items: z
+        .array(
+          z.object({
+            productId: z.string().trim().min(1),
+            quantity: z.number().int().min(1).max(999),
+          }),
+        )
+        .min(1)
+        .max(25),
+      customerName: z.string().trim().max(80).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const ids = Array.from(new Set(body.items.map((i) => i.productId)));
+  const [commerceCfg, products] = await Promise.all([
+    loadCommerceConfig(b.id),
+    prisma.product.findMany({
+      where: { businessId: b.id, id: { in: ids } },
+      select: { id: true, name: true, description: true, price: true, stock: true, category: true },
+    }),
+  ]);
+
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const cartItems = body.items
+    .map((i) => {
+      const product = byId.get(i.productId);
+      return product ? { product, quantity: i.quantity } : null;
+    })
+    .filter((x): x is { product: (typeof products)[number]; quantity: number } => Boolean(x));
+
+  if (cartItems.length === 0) {
+    throw new HttpError(400, "No valid workspace products matched the requested cart items.");
+  }
+
+  const baseWeb = config.webUrl.replace(/\/$/, "");
+  const storeUrl = b.storeSlug ? `${baseWeb}/s/${b.storeSlug}` : null;
+
+  const cart = buildQuickOrderCartMessage({
+    items: cartItems,
+    businessName: b.name,
+    businessPhone: b.phone,
+    storeUrl,
+    customerName: body.customerName,
+    config: commerceCfg,
+  });
+
+  res.json({ ok: true, cart });
+});
+
+whatsappCloudRouter.post("/commerce/send-card", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      phone: z.string().trim().min(8).max(20),
+      message: z.string().trim().min(5).max(2000),
+      kind: z.enum(["COMMERCE_PRODUCT_CARD", "COMMERCE_CART_LINK"]).default("COMMERCE_PRODUCT_CARD"),
+    })
+    .parse(req.body ?? {});
+
+  const toE164 = normalizePhone(body.phone);
+  if (!toE164) {
+    throw new HttpError(400, "Enter a valid 10-digit Indian phone number (e.g. 9876543210).");
+  }
+
+  const [commerceCfg, cloudCfg] = await Promise.all([
+    loadCommerceConfig(b.id),
+    loadCloudConfig(b.id),
+  ]);
+  const { token } = decryptWhatsAppToken(cloudCfg.encryptedAccessToken);
+
+  const sendResult = await sendWhatsAppTextMessage(toE164, body.message, {
+    accessToken: token ?? undefined,
+    phoneNumberId: cloudCfg.phoneNumberId ?? undefined,
+    apiVersion: cloudCfg.apiVersion,
+  });
+
+  await prisma.messageLog.create({
+    data: {
+      businessId: b.id,
+      channel: "WHATSAPP",
+      kind: body.kind,
+      provider: sendResult.provider,
+      to: toE164,
+      body: body.message,
+      status: sendResult.ok ? "SENT" : "FAILED",
+      providerRef: sendResult.ref ?? null,
+      error: sendResult.error ?? null,
+    },
+  });
+
+  if (sendResult.ok) {
+    await saveCommerceConfig(b.id, {
+      ...commerceCfg,
+      sharedCount: commerceCfg.sharedCount + 1,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId ?? null,
+      businessId: b.id,
+      action: "WHATSAPP_COMMERCE_SHARED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { kind: body.kind, to: toE164, ok: sendResult.ok, provider: sendResult.provider },
+      ip: req.ip ?? null,
+    },
+  });
+
+  res.json({
+    ok: sendResult.ok,
+    result: sendResult,
+    waLink: waLink(toE164, body.message),
+  });
+});
+
+whatsappCloudRouter.get("/commerce/export", async (req, res) => {
+  const b = biz(req);
+  const [commerceCfg, products] = await Promise.all([
+    loadCommerceConfig(b.id),
+    prisma.product.findMany({
+      where: { businessId: b.id, active: true },
+      orderBy: { name: "asc" },
+      take: 500,
+      select: { id: true, name: true, description: true, price: true, stock: true, category: true },
+    }),
+  ]);
+
+  const baseWeb = config.webUrl.replace(/\/$/, "");
+  const storeUrl = b.storeSlug ? `${baseWeb}/s/${b.storeSlug}` : null;
+  const cards = products.map((product) =>
+    buildProductWhatsAppCard({
+      product,
+      businessName: b.name,
+      businessPhone: b.phone,
+      storeUrl,
+      config: commerceCfg,
+    }),
+  );
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-whatsapp-commerce-catalog.csv"');
+  return res.send(formatCommerceCatalogCsv(cards));
 });

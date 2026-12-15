@@ -2116,6 +2116,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/whatsapp/commerce": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get WhatsApp Commerce settings, UPI VPA status, 0-100 Commerce Readiness audit, and Click-to-WhatsApp product cards for active catalog items",
+          responses: { "200": { description: "Commerce configuration, readiness score, and product cards" } },
+        },
+      },
+      "/whatsapp/commerce/config": {
+        put: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update WhatsApp order phone, merchant UPI VPA, payee name, delivery note, and card/cart display preferences (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated WhatsApp commerce configuration" } },
+        },
+      },
+      "/whatsapp/commerce/cart-link": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Build a multi-item WhatsApp quick-order cart message with exact INR totals, optional UPI deep-link (upi://pay), and wa.me share URL",
+          responses: { "200": { description: "Generated cart payload, total, UPI link, and WhatsApp share URLs" } },
+        },
+      },
+      "/whatsapp/commerce/send-card": {
+        post: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send a WhatsApp product card or quick-order cart/UPI payment link directly to a customer's Indian phone number and log to MessageLog (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Delivery result and wa.me fallback link" } },
+        },
+      },
+      "/whatsapp/commerce/export": {
+        get: {
+          tags: ["WhatsApp Cloud API"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export all active catalog products with Click-to-WhatsApp order links as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
