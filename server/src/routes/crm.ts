@@ -1,0 +1,630 @@
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../db.js";
+import { biz } from "../lib/auth.js";
+import {
+  CRM_ACTIVITY_TYPES,
+  CRM_LEAD_SOURCES,
+  CRM_LEAD_STATUSES,
+  CRM_LEAD_TEMPERATURES,
+  DEFAULT_CRM_PIPELINE_NAME,
+  DEFAULT_CRM_STAGES,
+  STARTER_CRM_TAGS,
+  computeInitialLeadScore,
+  formatCrmLeadsCsv,
+  normalizeCrmPhone,
+  normalizeCrmTags,
+  resolveLeadStatusFromStage,
+  slugifyStageName,
+  summarizeCrmPipeline,
+} from "../lib/crmFoundation.js";
+import { HttpError, notFound, param } from "../lib/http.js";
+import { requireWorkspacePermission } from "../lib/rbac.js";
+
+export const crmRouter = Router();
+
+/**
+ * Ensures the workspace has a default MSME Sales Pipeline, its 7 stages, and starter tags.
+ * Idempotent and safe under concurrent requests.
+ */
+async function ensureDefaultCrmSetup(businessId: string) {
+  let pipeline = await prisma.crmPipeline.findFirst({
+    where: { businessId, isDefault: true },
+    include: { stages: { orderBy: { position: "asc" } } },
+  });
+
+  if (!pipeline) {
+    pipeline = await prisma.crmPipeline.upsert({
+      where: { businessId_name: { businessId, name: DEFAULT_CRM_PIPELINE_NAME } },
+      create: {
+        businessId,
+        name: DEFAULT_CRM_PIPELINE_NAME,
+        isDefault: true,
+        stages: {
+          create: DEFAULT_CRM_STAGES.map((s) => ({
+            businessId,
+            name: s.name,
+            slug: s.slug,
+            position: s.position,
+            color: s.color,
+            winProbability: s.winProbability,
+            isWon: s.isWon,
+            isLost: s.isLost,
+          })),
+        },
+      },
+      update: { isDefault: true },
+      include: { stages: { orderBy: { position: "asc" } } },
+    });
+  }
+
+  if (pipeline.stages.length === 0) {
+    await prisma.crmPipelineStage.createMany({
+      data: DEFAULT_CRM_STAGES.map((s) => ({
+        pipelineId: pipeline!.id,
+        businessId,
+        name: s.name,
+        slug: s.slug,
+        position: s.position,
+        color: s.color,
+        winProbability: s.winProbability,
+        isWon: s.isWon,
+        isLost: s.isLost,
+      })),
+      skipDuplicates: true,
+    });
+    pipeline = await prisma.crmPipeline.findUniqueOrThrow({
+      where: { id: pipeline.id },
+      include: { stages: { orderBy: { position: "asc" } } },
+    });
+  }
+
+  const existingTagCount = await prisma.crmTag.count({ where: { businessId } });
+  if (existingTagCount === 0) {
+    await prisma.crmTag.createMany({
+      data: STARTER_CRM_TAGS.map((t) => ({
+        businessId,
+        name: t.name,
+        color: t.color,
+        description: t.description,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  return pipeline;
+}
+
+const createLeadSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  phone: z.string().trim().max(30).optional().nullable(),
+  email: z.string().trim().email().max(120).optional().nullable().or(z.literal("")),
+  company: z.string().trim().max(100).optional().nullable(),
+  source: z.enum(CRM_LEAD_SOURCES).default("MANUAL"),
+  temperature: z.enum(CRM_LEAD_TEMPERATURES).optional(),
+  stageId: z.string().trim().optional(),
+  estimatedValuePaise: z.number().int().min(0).max(1_000_000_000).default(0),
+  tags: z.array(z.string()).max(15).optional(),
+  notes: z.string().trim().max(1000).optional().nullable(),
+  nextFollowUpAt: z.string().datetime().optional().nullable(),
+  customerId: z.string().trim().optional().nullable(),
+});
+
+const updateLeadSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  phone: z.string().trim().max(30).optional().nullable(),
+  email: z.string().trim().email().max(120).optional().nullable().or(z.literal("")),
+  company: z.string().trim().max(100).optional().nullable(),
+  source: z.enum(CRM_LEAD_SOURCES).optional(),
+  temperature: z.enum(CRM_LEAD_TEMPERATURES).optional(),
+  stageId: z.string().trim().optional(),
+  estimatedValuePaise: z.number().int().min(0).max(1_000_000_000).optional(),
+  score: z.number().int().min(0).max(100).optional(),
+  tags: z.array(z.string()).max(15).optional(),
+  notes: z.string().trim().max(1000).optional().nullable(),
+  nextFollowUpAt: z.string().datetime().optional().nullable(),
+  lostReason: z.string().trim().max(300).optional().nullable(),
+});
+
+// GET /api/crm/bootstrap — full CRM foundation snapshot (pipeline, stages, tags, leads, KPI summary)
+crmRouter.get("/bootstrap", async (req, res) => {
+  const b = biz(req);
+  const pipeline = await ensureDefaultCrmSetup(b.id);
+  const [pipelines, tags, leads] = await Promise.all([
+    prisma.crmPipeline.findMany({
+      where: { businessId: b.id },
+      include: { stages: { orderBy: { position: "asc" } } },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    }),
+    prisma.crmTag.findMany({ where: { businessId: b.id }, orderBy: { name: "asc" } }),
+    prisma.crmLead.findMany({
+      where: { businessId: b.id, pipelineId: pipeline.id },
+      include: {
+        stage: true,
+        customer: { select: { id: true, name: true, phone: true, balance: true } },
+        _count: { select: { activities: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 300,
+    }),
+  ]);
+
+  const summary = summarizeCrmPipeline(pipeline.stages, leads);
+  res.json({
+    activePipeline: pipeline,
+    pipelines,
+    tags,
+    leads,
+    summary,
+    sources: CRM_LEAD_SOURCES,
+    temperatures: CRM_LEAD_TEMPERATURES,
+    activityTypes: CRM_ACTIVITY_TYPES,
+  });
+});
+
+// GET /api/crm/leads — filtered lead list
+crmRouter.get("/leads", async (req, res) => {
+  const b = biz(req);
+  const { q, stageId, status, temperature, source, tag } = z
+    .object({
+      q: z.string().optional(),
+      stageId: z.string().optional(),
+      status: z.enum(CRM_LEAD_STATUSES).optional(),
+      temperature: z.enum(CRM_LEAD_TEMPERATURES).optional(),
+      source: z.enum(CRM_LEAD_SOURCES).optional(),
+      tag: z.string().optional(),
+    })
+    .parse(req.query);
+
+  const leads = await prisma.crmLead.findMany({
+    where: {
+      businessId: b.id,
+      ...(stageId ? { stageId } : {}),
+      ...(status ? { status } : {}),
+      ...(temperature ? { temperature } : {}),
+      ...(source ? { source } : {}),
+      ...(tag ? { tags: { has: tag.trim().toLowerCase() } } : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q } },
+              { email: { contains: q, mode: "insensitive" } },
+              { company: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    include: {
+      stage: true,
+      customer: { select: { id: true, name: true, phone: true, balance: true } },
+      _count: { select: { activities: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 300,
+  });
+
+  res.json({ leads });
+});
+
+// GET /api/crm/leads/export — OWASP formula-safe CSV export
+crmRouter.get("/leads/export", async (req, res) => {
+  const b = biz(req);
+  const leads = await prisma.crmLead.findMany({
+    where: { businessId: b.id },
+    include: { stage: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 1000,
+  });
+
+  const csv = formatCrmLeadsCsv(
+    leads.map((l) => ({
+      name: l.name,
+      phone: l.phone,
+      email: l.email,
+      company: l.company,
+      stageName: l.stage.name,
+      status: l.status,
+      temperature: l.temperature,
+      score: l.score,
+      estimatedValuePaise: l.estimatedValuePaise,
+      source: l.source,
+      tags: l.tags,
+      createdAt: l.createdAt,
+    })),
+  );
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "CRM_LEADS_EXPORTED",
+      targetType: "CrmLead",
+      meta: { count: leads.length },
+      ip: req.ip,
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-leads.csv"');
+  res.send(csv);
+});
+
+// POST /api/crm/leads — create a new lead with auto-scoring, customer match, activity log & audit trail
+crmRouter.post("/leads", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+  const b = biz(req);
+  const data = createLeadSchema.parse(req.body);
+  const pipeline = await ensureDefaultCrmSetup(b.id);
+
+  const stage = data.stageId
+    ? pipeline.stages.find((s) => s.id === data.stageId)
+    : pipeline.stages[0];
+  if (!stage) throw new HttpError(400, "Invalid pipeline stage for this workspace");
+
+  const phone = normalizeCrmPhone(data.phone);
+  if (data.phone && data.phone.trim() && !phone) {
+    throw new HttpError(400, "Enter a valid 10-digit Indian mobile number or E.164 phone");
+  }
+
+  const email = data.email && data.email.trim() ? data.email.trim().toLowerCase() : null;
+  const tags = normalizeCrmTags(data.tags);
+  const scored = computeInitialLeadScore({
+    phone,
+    email,
+    company: data.company,
+    estimatedValuePaise: data.estimatedValuePaise,
+    source: data.source,
+    tags,
+    notes: data.notes,
+  });
+
+  let linkedCustomerId: string | null = null;
+  if (data.customerId) {
+    const cust = await prisma.customer.findFirst({ where: { id: data.customerId, businessId: b.id } });
+    if (!cust) throw new HttpError(400, "Linked customer not found in this workspace");
+    linkedCustomerId = cust.id;
+  } else if (phone) {
+    const matched = await prisma.customer.findFirst({ where: { businessId: b.id, phone } });
+    if (matched) linkedCustomerId = matched.id;
+  }
+
+  const status = resolveLeadStatusFromStage(stage);
+  const now = new Date();
+
+  const lead = await prisma.$transaction(async (tx) => {
+    const created = await tx.crmLead.create({
+      data: {
+        businessId: b.id,
+        pipelineId: pipeline.id,
+        stageId: stage.id,
+        customerId: linkedCustomerId,
+        name: data.name,
+        phone,
+        email,
+        company: data.company?.trim() || null,
+        source: data.source,
+        status,
+        temperature: data.temperature ?? scored.temperature,
+        estimatedValuePaise: data.estimatedValuePaise,
+        score: scored.score,
+        tags,
+        notes: data.notes?.trim() || null,
+        nextFollowUpAt: data.nextFollowUpAt ? new Date(data.nextFollowUpAt) : null,
+        wonAt: status === "WON" ? now : null,
+        lostAt: status === "LOST" ? now : null,
+      },
+      include: {
+        stage: true,
+        customer: { select: { id: true, name: true, phone: true, balance: true } },
+        _count: { select: { activities: true } },
+      },
+    });
+
+    await tx.crmLeadActivity.create({
+      data: {
+        businessId: b.id,
+        leadId: created.id,
+        actorId: req.userId,
+        type: "SYSTEM",
+        title: `Lead created in "${stage.name}"`,
+        body: `Source: ${data.source} · Score ${scored.score}/100`,
+      },
+    });
+
+    return created;
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "CRM_LEAD_CREATED",
+      targetType: "CrmLead",
+      targetId: lead.id,
+      meta: { name: lead.name, source: lead.source, stage: stage.name, valuePaise: lead.estimatedValuePaise },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({ lead });
+});
+
+// GET /api/crm/leads/:id — full lead detail + activity timeline
+crmRouter.get("/leads/:id", async (req, res) => {
+  const b = biz(req);
+  const id = param(req, "id");
+  const lead = await prisma.crmLead.findFirst({
+    where: { id, businessId: b.id },
+    include: {
+      stage: true,
+      pipeline: { include: { stages: { orderBy: { position: "asc" } } } },
+      customer: { select: { id: true, name: true, phone: true, balance: true } },
+      activities: { orderBy: { createdAt: "desc" }, take: 50 },
+    },
+  });
+  if (!lead) throw notFound("Lead");
+  res.json({ lead });
+});
+
+// PATCH /api/crm/leads/:id — update lead or move pipeline stage
+crmRouter.patch("/leads/:id", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+  const b = biz(req);
+  const id = param(req, "id");
+  const existing = await prisma.crmLead.findFirst({
+    where: { id, businessId: b.id },
+    include: { stage: true },
+  });
+  if (!existing) throw notFound("Lead");
+
+  const data = updateLeadSchema.parse(req.body);
+  let nextStage = existing.stage;
+  if (data.stageId && data.stageId !== existing.stageId) {
+    const target = await prisma.crmPipelineStage.findFirst({
+      where: { id: data.stageId, businessId: b.id, pipelineId: existing.pipelineId },
+    });
+    if (!target) throw new HttpError(400, "Target stage not found in this pipeline");
+    nextStage = target;
+  }
+
+  const phone = data.phone !== undefined ? normalizeCrmPhone(data.phone) : existing.phone;
+  if (data.phone && data.phone.trim() && !phone) {
+    throw new HttpError(400, "Enter a valid 10-digit Indian mobile number or E.164 phone");
+  }
+  const email =
+    data.email !== undefined
+      ? data.email && data.email.trim()
+        ? data.email.trim().toLowerCase()
+        : null
+      : existing.email;
+
+  const status = resolveLeadStatusFromStage(nextStage);
+  const now = new Date();
+  const stageChanged = nextStage.id !== existing.stageId;
+
+  const lead = await prisma.$transaction(async (tx) => {
+    const updated = await tx.crmLead.update({
+      where: { id: existing.id },
+      data: {
+        ...(data.name !== undefined ? { name: data.name } : {}),
+        ...(data.phone !== undefined ? { phone } : {}),
+        ...(data.email !== undefined ? { email } : {}),
+        ...(data.company !== undefined ? { company: data.company?.trim() || null } : {}),
+        ...(data.source !== undefined ? { source: data.source } : {}),
+        ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
+        ...(data.estimatedValuePaise !== undefined ? { estimatedValuePaise: data.estimatedValuePaise } : {}),
+        ...(data.score !== undefined ? { score: data.score } : {}),
+        ...(data.tags !== undefined ? { tags: normalizeCrmTags(data.tags) } : {}),
+        ...(data.notes !== undefined ? { notes: data.notes?.trim() || null } : {}),
+        ...(data.nextFollowUpAt !== undefined
+          ? { nextFollowUpAt: data.nextFollowUpAt ? new Date(data.nextFollowUpAt) : null }
+          : {}),
+        ...(data.lostReason !== undefined ? { lostReason: data.lostReason?.trim() || null } : {}),
+        stageId: nextStage.id,
+        status,
+        wonAt: status === "WON" ? existing.wonAt ?? now : null,
+        lostAt: status === "LOST" ? existing.lostAt ?? now : null,
+      },
+      include: {
+        stage: true,
+        customer: { select: { id: true, name: true, phone: true, balance: true } },
+        _count: { select: { activities: true } },
+      },
+    });
+
+    if (stageChanged) {
+      await tx.crmLeadActivity.create({
+        data: {
+          businessId: b.id,
+          leadId: existing.id,
+          actorId: req.userId,
+          type: "STAGE_CHANGE",
+          title: `Moved from "${existing.stage.name}" to "${nextStage.name}"`,
+          body: data.lostReason ? `Reason: ${data.lostReason}` : null,
+          meta: { fromStageId: existing.stageId, toStageId: nextStage.id, status },
+        },
+      });
+    }
+
+    return updated;
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: stageChanged ? "CRM_LEAD_STAGE_CHANGED" : "CRM_LEAD_UPDATED",
+      targetType: "CrmLead",
+      targetId: lead.id,
+      meta: { stage: nextStage.name, status },
+      ip: req.ip,
+    },
+  });
+
+  res.json({ lead });
+});
+
+// DELETE /api/crm/leads/:id
+crmRouter.delete("/leads/:id", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+  const b = biz(req);
+  const id = param(req, "id");
+  const existing = await prisma.crmLead.findFirst({ where: { id, businessId: b.id } });
+  if (!existing) throw notFound("Lead");
+
+  await prisma.crmLead.delete({ where: { id: existing.id } });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "CRM_LEAD_DELETED",
+      targetType: "CrmLead",
+      targetId: id,
+      meta: { name: existing.name },
+      ip: req.ip,
+    },
+  });
+
+  res.json({ ok: true });
+});
+
+// POST /api/crm/leads/:id/activities — log a note, call, WhatsApp touchpoint, email, or task
+crmRouter.post(
+  "/leads/:id/activities",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const id = param(req, "id");
+    const lead = await prisma.crmLead.findFirst({ where: { id, businessId: b.id } });
+    if (!lead) throw notFound("Lead");
+
+    const data = z
+      .object({
+        type: z.enum(["NOTE", "CALL", "WHATSAPP", "EMAIL", "TASK"]).default("NOTE"),
+        title: z.string().trim().min(1).max(160),
+        body: z.string().trim().max(1500).optional().nullable(),
+      })
+      .parse(req.body);
+
+    const activity = await prisma.$transaction(async (tx) => {
+      const created = await tx.crmLeadActivity.create({
+        data: {
+          businessId: b.id,
+          leadId: lead.id,
+          actorId: req.userId,
+          type: data.type,
+          title: data.title,
+          body: data.body?.trim() || null,
+        },
+      });
+      if (data.type === "CALL" || data.type === "WHATSAPP" || data.type === "EMAIL") {
+        await tx.crmLead.update({
+          where: { id: lead.id },
+          data: { lastContactedAt: new Date() },
+        });
+      }
+      return created;
+    });
+
+    res.status(201).json({ activity });
+  },
+);
+
+// POST /api/crm/pipelines/:pipelineId/stages — add a custom stage to a pipeline
+crmRouter.post(
+  "/pipelines/:pipelineId/stages",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const pipelineId = param(req, "pipelineId");
+    const pipeline = await prisma.crmPipeline.findFirst({
+      where: { id: pipelineId, businessId: b.id },
+      include: { stages: { orderBy: { position: "asc" } } },
+    });
+    if (!pipeline) throw notFound("Pipeline");
+
+    const data = z
+      .object({
+        name: z.string().trim().min(1).max(50),
+        color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#6366F1"),
+        winProbability: z.number().int().min(0).max(100).default(50),
+      })
+      .parse(req.body);
+
+    const slug = slugifyStageName(data.name);
+    if (pipeline.stages.some((s) => s.slug === slug)) {
+      throw new HttpError(409, `A stage named "${data.name}" already exists`);
+    }
+
+    const maxPos = pipeline.stages.reduce((m, s) => Math.max(m, s.position), 0);
+    const stage = await prisma.crmPipelineStage.create({
+      data: {
+        pipelineId: pipeline.id,
+        businessId: b.id,
+        name: data.name,
+        slug,
+        position: maxPos + 1,
+        color: data.color,
+        winProbability: data.winProbability,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_STAGE_CREATED",
+        targetType: "CrmPipelineStage",
+        targetId: stage.id,
+        meta: { name: stage.name, pipelineId },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({ stage });
+});
+
+// GET /api/crm/tags & POST /api/crm/tags & DELETE /api/crm/tags/:tagId
+crmRouter.get("/tags", async (req, res) => {
+  const b = biz(req);
+  await ensureDefaultCrmSetup(b.id);
+  const tags = await prisma.crmTag.findMany({ where: { businessId: b.id }, orderBy: { name: "asc" } });
+  res.json({ tags });
+});
+
+crmRouter.post("/tags", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+  const b = biz(req);
+  const data = z
+    .object({
+      name: z.string().trim().min(1).max(32),
+      color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#7657F6"),
+      description: z.string().trim().max(120).optional().nullable(),
+    })
+    .parse(req.body);
+
+  const normalized = normalizeCrmTags([data.name])[0];
+  if (!normalized) throw new HttpError(400, "Invalid tag name");
+
+  const tag = await prisma.crmTag.upsert({
+    where: { businessId_name: { businessId: b.id, name: normalized } },
+    create: {
+      businessId: b.id,
+      name: normalized,
+      color: data.color,
+      description: data.description?.trim() || null,
+    },
+    update: {
+      color: data.color,
+      description: data.description?.trim() || null,
+    },
+  });
+
+  res.status(201).json({ tag });
+});
+
+crmRouter.delete("/tags/:tagId", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+  const b = biz(req);
+  const tagId = param(req, "tagId");
+  const existing = await prisma.crmTag.findFirst({ where: { id: tagId, businessId: b.id } });
+  if (!existing) throw notFound("CRM Tag");
+  await prisma.crmTag.delete({ where: { id: existing.id } });
+  res.json({ ok: true });
+});

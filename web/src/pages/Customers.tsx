@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Megaphone, Pencil, Trash2, Upload, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { CrmFoundationCard } from "../components/CrmFoundationCard";
 import { DataTable, type DataTableColumn } from "../components/DataTable";
-import { Badge, Button, Field, Input, Modal, PageHeader, Textarea, errorText, useToast } from "../components/ui";
+import { Badge, Button, Field, Input, Modal, PageHeader, Tabs, Textarea, errorText, useToast } from "../components/ui";
 import { api, del, post, put } from "../lib/api";
 import { aiHref } from "../lib/features";
 import { initials, prettyPhone, timeAgo } from "../lib/format";
@@ -12,6 +13,7 @@ import type { Customer } from "../lib/types";
 
 /** Contact list for WhatsApp marketing and review requests (no udhaar / khata). */
 export function CustomersPage() {
+  const [tab, setTab] = useState<"customers" | "crm">("customers");
   const [q, setQ] = useState("");
   const [tag, setTag] = useState("");
   const [editing, setEditing] = useState<Customer | "new" | null>(null);
@@ -120,60 +122,83 @@ export function CustomersPage() {
   return (
     <>
       <PageHeader
-        title={tr("Customers")}
-        subtitle={tr("{n} contacts · {w} on WhatsApp. Use them for offers, festival wishes and review requests.", { n: data?.customers.length ?? 0, w: withPhone ?? 0 })}
+        title={tab === "crm" ? tr("CRM & Lead Pipeline") : tr("Customers")}
+        subtitle={
+          tab === "crm"
+            ? tr("Track inquiries, deal values, stages, tags, and follow-up activities across your MSME sales pipeline.")
+            : tr("{n} contacts · {w} on WhatsApp. Use them for offers, festival wishes and review requests.", { n: data?.customers.length ?? 0, w: withPhone ?? 0 })
+        }
         actions={
-          <>
-            <Button variant="secondary" onClick={() => setImporting(true)}>
-              <Upload className="size-4" /> {tr("Import")}
-            </Button>
-            <Button onClick={() => setEditing("new")}>
-              <UserPlus className="size-4" /> {tr("Add customer")}
-            </Button>
-          </>
+          tab === "customers" ? (
+            <>
+              <Button variant="secondary" onClick={() => setImporting(true)}>
+                <Upload className="size-4" /> {tr("Import")}
+              </Button>
+              <Button onClick={() => setEditing("new")}>
+                <UserPlus className="size-4" /> {tr("Add customer")}
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
-        <Link to="/marketing" className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-200">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-[#25D366]/15 text-[#128C7E]">
-            <Megaphone className="size-5" />
-          </span>
-          <span>
-            <span className="block text-sm font-semibold">{tr("Send a WhatsApp offer")}</span>
-            <span className="block text-xs text-slate-500">{tr("To all customers or a tag, with AI-written messages")}</span>
-          </span>
-        </Link>
-        <Link to={aiHref("reviews")} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-200">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-            <MessageCircle className="size-5" />
-          </span>
-          <span>
-            <span className="block text-sm font-semibold">{tr("Ask for Google reviews")}</span>
-            <span className="block text-xs text-slate-500">{tr("WhatsApp your recent customers a review link")}</span>
-          </span>
-        </Link>
+      <div className="mb-4">
+        <Tabs
+          value={tab}
+          onChange={(v) => setTab(v as "customers" | "crm")}
+          items={[
+            { id: "customers", label: tr("Customers") },
+            { id: "crm", label: tr("CRM & Leads") },
+          ]}
+        />
       </div>
 
-      <DataTable
-        rows={list}
-        rowKey={(c) => c.id}
-        columns={columns}
-        loading={isLoading}
-        searchValue={q}
-        onSearchChange={setQ}
-        searchPlaceholder={tr("Search name or mobile")}
-        filters={filterItems}
-        activeFilter={tag}
-        onFilterChange={setTag}
-        exportFilename="depioro-customers.csv"
-        emptyIcon={<Users className="size-6" />}
-        emptyTitle={q || tag ? tr("No customer found") : tr("Add your customers")}
-        emptyText={tr("Add customers with their WhatsApp number to send them offers, festival wishes and review requests.")}
-        emptyAction={<Button onClick={() => setImporting(true)}>{tr("Import contacts")}</Button>}
-      />
-      {editing && <ContactModal customer={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
-      {importing && <ImportModal onClose={() => setImporting(false)} />}
+      {tab === "crm" ? (
+        <CrmFoundationCard />
+      ) : (
+        <>
+          <div className="mb-4 grid gap-3 sm:grid-cols-2">
+            <Link to="/marketing" className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-200">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-[#25D366]/15 text-[#128C7E]">
+                <Megaphone className="size-5" />
+              </span>
+              <span>
+                <span className="block text-sm font-semibold">{tr("Send a WhatsApp offer")}</span>
+                <span className="block text-xs text-slate-500">{tr("To all customers or a tag, with AI-written messages")}</span>
+              </span>
+            </Link>
+            <Link to={aiHref("reviews")} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-200">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <MessageCircle className="size-5" />
+              </span>
+              <span>
+                <span className="block text-sm font-semibold">{tr("Ask for Google reviews")}</span>
+                <span className="block text-xs text-slate-500">{tr("WhatsApp your recent customers a review link")}</span>
+              </span>
+            </Link>
+          </div>
+
+          <DataTable
+            rows={list}
+            rowKey={(c) => c.id}
+            columns={columns}
+            loading={isLoading}
+            searchValue={q}
+            onSearchChange={setQ}
+            searchPlaceholder={tr("Search name or mobile")}
+            filters={filterItems}
+            activeFilter={tag}
+            onFilterChange={setTag}
+            exportFilename="depioro-customers.csv"
+            emptyIcon={<Users className="size-6" />}
+            emptyTitle={q || tag ? tr("No customer found") : tr("Add your customers")}
+            emptyText={tr("Add customers with their WhatsApp number to send them offers, festival wishes and review requests.")}
+            emptyAction={<Button onClick={() => setImporting(true)}>{tr("Import contacts")}</Button>}
+          />
+          {editing && <ContactModal customer={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+          {importing && <ImportModal onClose={() => setImporting(false)} />}
+        </>
+      )}
     </>
   );
 }

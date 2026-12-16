@@ -292,6 +292,11 @@ model Business {
   invites        WorkspaceInvite[]
   apiKeys        WorkspaceApiKey[]
   webhooks       WorkspaceWebhook[]
+  crmPipelines   CrmPipeline[]
+  crmStages      CrmPipelineStage[]
+  crmLeads       CrmLead[]
+  crmActivities  CrmLeadActivity[]
+  crmTags        CrmTag[]
 
   @@index([ownerId])
   @@index([ownerId, archivedAt])
@@ -319,6 +324,7 @@ model Customer {
   entries  LedgerEntry[]
   invoices Invoice[]
   messages MessageLog[]
+  crmLeads CrmLead[]
 
   @@index([businessId, name])
 }
@@ -1118,5 +1124,109 @@ model AuditLog {
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
+  @@index([businessId, createdAt])
+}
+
+// ---------- Stage 11: CRM & Lead Management ----------
+
+model CrmPipeline {
+  id         String             @id @default(cuid())
+  businessId String
+  business   Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  isDefault  Boolean            @default(false)
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  stages     CrmPipelineStage[]
+  leads      CrmLead[]
+
+  @@unique([businessId, name])
+  @@index([businessId, isDefault])
+}
+
+model CrmPipelineStage {
+  id             String      @id @default(cuid())
+  pipelineId     String
+  pipeline       CrmPipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  businessId     String
+  business       Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name           String
+  slug           String
+  position       Int
+  color          String      @default("#6366F1")
+  winProbability Int         @default(10)
+  isWon          Boolean     @default(false)
+  isLost         Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  leads          CrmLead[]
+
+  @@unique([pipelineId, slug])
+  @@index([businessId, position])
+}
+
+model CrmLead {
+  id                  String            @id @default(cuid())
+  businessId          String
+  business            Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  pipelineId          String
+  pipeline            CrmPipeline       @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  stageId             String
+  stage               CrmPipelineStage  @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  customerId          String?
+  customer            Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  name                String
+  phone               String?
+  email               String?
+  company             String?
+  source              String            @default("MANUAL") // MANUAL | WHATSAPP | WEB_STORE | GBP | SOCIAL | REFERRAL | WALK_IN | IMPORT
+  status              String            @default("OPEN") // OPEN | WON | LOST
+  temperature         String            @default("WARM") // HOT | WARM | COLD
+  estimatedValuePaise Int               @default(0)
+  score               Int               @default(50)
+  tags                String[]          @default([])
+  assignedToId        String?
+  notes               String?
+  lastContactedAt     DateTime?
+  nextFollowUpAt      DateTime?
+  wonAt               DateTime?
+  lostAt              DateTime?
+  lostReason          String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  activities          CrmLeadActivity[]
+
+  @@index([businessId, status, updatedAt])
+  @@index([businessId, stageId, updatedAt])
+  @@index([businessId, phone])
+}
+
+model CrmLeadActivity {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  leadId     String
+  lead       CrmLead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  actorId    String?
+  type       String   @default("NOTE") // NOTE | CALL | WHATSAPP | EMAIL | STAGE_CHANGE | TASK | SYSTEM
+  title      String
+  body       String?
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  @@index([leadId, createdAt])
+  @@index([businessId, createdAt])
+}
+
+model CrmTag {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String
+  color       String   @default("#7657F6")
+  description String?
+  createdAt   DateTime @default(now())
+
+  @@unique([businessId, name])
   @@index([businessId, createdAt])
 }

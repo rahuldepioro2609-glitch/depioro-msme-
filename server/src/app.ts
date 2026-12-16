@@ -33,6 +33,7 @@ import { aiRouter } from "./routes/ai.js";
 import { authRouter } from "./routes/auth.js";
 import { billingRouter, billingWebhookRouter } from "./routes/billing.js";
 import { businessRouter } from "./routes/business.js";
+import { crmRouter } from "./routes/crm.js";
 import { customersRouter } from "./routes/customers.js";
 import { googlePublicRouter, googleRouter } from "./routes/googleConnect.js";
 import { metaPublicRouter, metaRouter } from "./routes/metaConnect.js";
@@ -218,6 +219,7 @@ export function createApp() {
   app.use("/api/google", ...authed, googleRouter);
   app.use("/api/meta-social", ...authed, metaRouter);
   app.use("/api/whatsapp", ...authed, whatsappCloudRouter);
+  app.use("/api/crm", ...authed, crmRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

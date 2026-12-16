@@ -2188,6 +2188,94 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "HTML or Markdown executive report download" } },
         },
       },
+      "/crm/bootstrap": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Bootstrap default 7-stage MSME Sales Pipeline and starter tags, returning pipelines, stages, tags, leads, and weighted forecast KPIs",
+          responses: { "200": { description: "CRM bootstrap snapshot" } },
+        },
+      },
+      "/crm/leads": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "List and filter workspace CRM leads by stage, status, temperature, source, tag, or search query",
+          responses: { "200": { description: "Filtered CRM leads list" } },
+        },
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a CRM lead with automatic 0-100 scoring, customer phone matching, initial activity log, and audit trail (requires workspace.operations.write)",
+          responses: { "201": { description: "Created CRM lead" }, "403": { description: "Insufficient role" } },
+        },
+      },
+      "/crm/leads/export": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export workspace CRM leads as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
+      "/crm/leads/{id}": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get full CRM lead detail including pipeline stages, linked customer, and activity timeline",
+          responses: { "200": { description: "CRM lead detail" }, "404": { description: "Lead not found" } },
+        },
+        patch: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update CRM lead fields or transition pipeline stage with automatic WON/LOST status and activity logging (requires workspace.operations.write)",
+          responses: { "200": { description: "Updated CRM lead" } },
+        },
+        delete: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a CRM lead with audit logging (requires workspace.operations.write)",
+          responses: { "200": { description: "Lead deleted" } },
+        },
+      },
+      "/crm/leads/{id}/activities": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Log a NOTE, CALL, WHATSAPP, EMAIL, or TASK activity on a CRM lead (requires workspace.operations.write)",
+          responses: { "201": { description: "Created lead activity" } },
+        },
+      },
+      "/crm/pipelines/{pipelineId}/stages": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Add a custom stage to a CRM pipeline (requires workspace.operations.write)",
+          responses: { "201": { description: "Created pipeline stage" } },
+        },
+      },
+      "/crm/tags": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "List workspace CRM tags",
+          responses: { "200": { description: "CRM tags list" } },
+        },
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create or update a workspace CRM tag (requires workspace.operations.write)",
+          responses: { "201": { description: "Saved CRM tag" } },
+        },
+      },
+      "/crm/tags/{tagId}": {
+        delete: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a workspace CRM tag (requires workspace.operations.write)",
+          responses: { "200": { description: "Tag deleted" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
