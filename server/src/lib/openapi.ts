@@ -2246,12 +2246,44 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Created lead activity" } },
         },
       },
+      "/crm/board": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Visual Kanban Deal Pipeline columns and filtered/sorted List View leads with per-stage totals, weighted forecast, and overdue follow-up counts",
+          responses: { "200": { description: "Kanban columns, filtered leads, and summary KPIs" } },
+        },
+      },
+      "/crm/leads/bulk-move": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Atomically move up to 50 selected CRM leads to a target pipeline stage with WON/LOST status sync, activity logs, and audit trail (requires workspace.operations.write)",
+          responses: { "200": { description: "Moved and skipped counts" }, "400": { description: "Invalid stage or lead IDs" } },
+        },
+      },
       "/crm/pipelines/{pipelineId}/stages": {
         post: {
           tags: ["CRM & Leads"],
           security: [{ bearerAuth: [] }],
           summary: "Add a custom stage to a CRM pipeline (requires workspace.operations.write)",
           responses: { "201": { description: "Created pipeline stage" } },
+        },
+      },
+      "/crm/pipelines/{pipelineId}/stages/reorder": {
+        put: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Atomically reorder stages in a CRM pipeline (requires workspace.operations.write)",
+          responses: { "200": { description: "Reordered pipeline stages" } },
+        },
+      },
+      "/crm/pipelines/{pipelineId}/stages/{stageId}": {
+        patch: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update a CRM pipeline stage name, color, or win probability (requires workspace.operations.write)",
+          responses: { "200": { description: "Updated pipeline stage" } },
         },
       },
       "/crm/tags": {

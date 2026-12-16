@@ -18,6 +18,13 @@ import {
   slugifyStageName,
   summarizeCrmPipeline,
 } from "../lib/crmFoundation.js";
+import {
+  CRM_LEAD_SORT_OPTIONS,
+  buildKanbanBoard,
+  buildStageReorderPlan,
+  filterAndSortLeads,
+  validateBulkStageMove,
+} from "../lib/crmPipelineBoard.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 
@@ -581,6 +588,258 @@ crmRouter.post(
 
     res.status(201).json({ stage });
 });
+
+// GET /api/crm/board — Visual Kanban Deal Pipeline & List View snapshot with filtering & sorting
+crmRouter.get("/board", async (req, res) => {
+  const b = biz(req);
+  const query = z
+    .object({
+      pipelineId: z.string().optional(),
+      q: z.string().optional(),
+      stageId: z.string().optional(),
+      status: z.enum(CRM_LEAD_STATUSES).optional(),
+      temperature: z.enum(CRM_LEAD_TEMPERATURES).optional(),
+      source: z.enum(CRM_LEAD_SOURCES).optional(),
+      tag: z.string().optional(),
+      sortBy: z.enum(CRM_LEAD_SORT_OPTIONS).default("UPDATED_DESC"),
+    })
+    .parse(req.query);
+
+  const defaultPipeline = await ensureDefaultCrmSetup(b.id);
+  const pipeline = query.pipelineId
+    ? await prisma.crmPipeline.findFirst({
+        where: { id: query.pipelineId, businessId: b.id },
+        include: { stages: { orderBy: { position: "asc" } } },
+      })
+    : defaultPipeline;
+
+  if (!pipeline) throw notFound("Pipeline");
+
+  const rawLeads = await prisma.crmLead.findMany({
+    where: { businessId: b.id, pipelineId: pipeline.id },
+    include: {
+      stage: true,
+      customer: { select: { id: true, name: true, phone: true, balance: true } },
+      _count: { select: { activities: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 500,
+  });
+
+  const filteredLeads = filterAndSortLeads(rawLeads, {
+    q: query.q,
+    stageId: query.stageId,
+    status: query.status,
+    temperature: query.temperature,
+    source: query.source,
+    tag: query.tag,
+    sortBy: query.sortBy,
+  });
+
+  const columns = buildKanbanBoard(pipeline.stages, filteredLeads);
+  const summary = summarizeCrmPipeline(pipeline.stages, filteredLeads);
+
+  res.json({
+    pipeline,
+    columns,
+    leads: filteredLeads,
+    summary,
+    sortOptions: CRM_LEAD_SORT_OPTIONS,
+  });
+});
+
+// POST /api/crm/leads/bulk-move — atomically move up to 50 leads to a target stage
+crmRouter.post(
+  "/leads/bulk-move",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const data = z
+      .object({
+        leadIds: z.array(z.string().trim().min(1)).min(1).max(50),
+        stageId: z.string().trim().min(1),
+        lostReason: z.string().trim().max(300).optional().nullable(),
+      })
+      .parse(req.body);
+
+    const targetStage = await prisma.crmPipelineStage.findFirst({
+      where: { id: data.stageId, businessId: b.id },
+    });
+    if (!targetStage) throw new HttpError(400, "Target stage not found in this workspace");
+
+    const existingLeads = await prisma.crmLead.findMany({
+      where: { id: { in: data.leadIds }, businessId: b.id },
+      include: { stage: { select: { name: true } } },
+    });
+
+    let plan;
+    try {
+      plan = validateBulkStageMove(
+        data.leadIds,
+        targetStage,
+        existingLeads.map((l) => ({ id: l.id, stageId: l.stageId, pipelineId: l.pipelineId })),
+        targetStage.pipelineId,
+      );
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : "Invalid bulk move request");
+    }
+
+    const now = new Date();
+    const existingById = new Map(existingLeads.map((l) => [l.id, l]));
+
+    if (plan.changedLeadIds.length > 0) {
+      await prisma.$transaction(async (tx) => {
+        await tx.crmLead.updateMany({
+          where: { id: { in: plan.changedLeadIds }, businessId: b.id },
+          data: {
+            stageId: targetStage.id,
+            status: plan.targetStatus,
+            ...(plan.targetStatus === "WON" ? { wonAt: now, lostAt: null } : {}),
+            ...(plan.targetStatus === "LOST"
+              ? { lostAt: now, wonAt: null, ...(data.lostReason ? { lostReason: data.lostReason } : {}) }
+              : {}),
+            ...(plan.targetStatus === "OPEN" ? { wonAt: null, lostAt: null } : {}),
+          },
+        });
+
+        await tx.crmLeadActivity.createMany({
+          data: plan.changedLeadIds.map((leadId) => {
+            const prev = existingById.get(leadId);
+            return {
+              businessId: b.id,
+              leadId,
+              actorId: req.userId,
+              type: "STAGE_CHANGE",
+              title: `Bulk moved from "${prev?.stage.name ?? "Previous"}" to "${targetStage.name}"`,
+              body: data.lostReason ? `Reason: ${data.lostReason}` : null,
+              meta: { toStageId: targetStage.id, status: plan.targetStatus, bulk: true },
+            };
+          }),
+        });
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: b.id,
+          action: "CRM_LEADS_BULK_MOVED",
+          targetType: "CrmLead",
+          meta: {
+            count: plan.changedLeadIds.length,
+            stageId: targetStage.id,
+            stageName: targetStage.name,
+            status: plan.targetStatus,
+          },
+          ip: req.ip,
+        },
+      });
+    }
+
+    res.json({
+      movedCount: plan.changedLeadIds.length,
+      skippedCount: plan.skippedAlreadyInTarget,
+      targetStageId: targetStage.id,
+      targetStatus: plan.targetStatus,
+    });
+  },
+);
+
+// PUT /api/crm/pipelines/:pipelineId/stages/reorder — reorder pipeline columns atomically
+crmRouter.put(
+  "/pipelines/:pipelineId/stages/reorder",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const pipelineId = param(req, "pipelineId");
+    const pipeline = await prisma.crmPipeline.findFirst({
+      where: { id: pipelineId, businessId: b.id },
+      include: { stages: { orderBy: { position: "asc" } } },
+    });
+    if (!pipeline) throw notFound("Pipeline");
+
+    const data = z.object({ orderedStageIds: z.array(z.string().trim().min(1)).min(1) }).parse(req.body);
+
+    let plan;
+    try {
+      plan = buildStageReorderPlan(pipeline.stages, data.orderedStageIds);
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : "Invalid stage order");
+    }
+
+    await prisma.$transaction(
+      plan.map((item) =>
+        prisma.crmPipelineStage.update({
+          where: { id: item.id },
+          data: { position: item.position },
+        }),
+      ),
+    );
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_STAGES_REORDERED",
+        targetType: "CrmPipeline",
+        targetId: pipeline.id,
+        meta: { orderedStageIds: data.orderedStageIds },
+        ip: req.ip,
+      },
+    });
+
+    const stages = await prisma.crmPipelineStage.findMany({
+      where: { pipelineId: pipeline.id, businessId: b.id },
+      orderBy: { position: "asc" },
+    });
+    res.json({ stages });
+  },
+);
+
+// PATCH /api/crm/pipelines/:pipelineId/stages/:stageId — update stage name, color, or winProbability
+crmRouter.patch(
+  "/pipelines/:pipelineId/stages/:stageId",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const pipelineId = param(req, "pipelineId");
+    const stageId = param(req, "stageId");
+    const existing = await prisma.crmPipelineStage.findFirst({
+      where: { id: stageId, pipelineId, businessId: b.id },
+    });
+    if (!existing) throw notFound("Pipeline Stage");
+
+    const data = z
+      .object({
+        name: z.string().trim().min(1).max(50).optional(),
+        color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+        winProbability: z.number().int().min(0).max(100).optional(),
+      })
+      .parse(req.body);
+
+    const stage = await prisma.crmPipelineStage.update({
+      where: { id: existing.id },
+      data: {
+        ...(data.name !== undefined ? { name: data.name, slug: slugifyStageName(data.name) } : {}),
+        ...(data.color !== undefined ? { color: data.color } : {}),
+        ...(data.winProbability !== undefined ? { winProbability: data.winProbability } : {}),
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_STAGE_UPDATED",
+        targetType: "CrmPipelineStage",
+        targetId: stage.id,
+        meta: { name: stage.name, winProbability: stage.winProbability },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ stage });
+  },
+);
 
 // GET /api/crm/tags & POST /api/crm/tags & DELETE /api/crm/tags/:tagId
 crmRouter.get("/tags", async (req, res) => {
