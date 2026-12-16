@@ -2308,6 +2308,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Tag deleted" } },
         },
       },
+      "/crm/contacts/{id}/360": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Unified Contact 360 Profile merging Customer master record, linked CRM deals, Invoices, Store Orders, Khata entries, WhatsApp/SMS/Call messages, Relationship Health Score, and chronological timeline",
+          responses: { "200": { description: "Unified Contact 360 profile and timeline" }, "404": { description: "Contact not found" } },
+        },
+      },
+      "/crm/contacts/{id}/360/export": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export a Contact 360 unified chronological timeline as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" }, "404": { description: "Contact not found" } },
+        },
+      },
+      "/crm/leads/{id}/link-customer": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Link a CRM lead to a matching Customer by phone or create a new Customer record atomically (requires workspace.operations.write)",
+          responses: { "200": { description: "Linked Customer and updated CrmLead" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

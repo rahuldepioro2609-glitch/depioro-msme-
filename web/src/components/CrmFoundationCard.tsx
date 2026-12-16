@@ -23,6 +23,7 @@ import { useState } from "react";
 import { api, del, patch, post, put } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
+import { Contact360Panel } from "./Contact360Panel";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Textarea, errorText, useToast } from "./ui";
 
 interface CrmStage {
@@ -1095,6 +1096,7 @@ function LeadDetailModal({
   onClose: () => void;
 }) {
   const toast = useToast();
+  const [modalTab, setModalTab] = useState<"activities" | "360">("activities");
   const [actType, setActType] = useState("NOTE");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -1136,56 +1138,90 @@ function LeadDetailModal({
           </Select>
         </div>
 
-        {canWrite && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              addActivity.mutate();
-            }}
-            className="space-y-2 rounded-xl border border-slate-200 p-3"
+        {/* Activities | 360° Profile Tabs */}
+        <div className="flex gap-1 border-b border-slate-200 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setModalTab("activities")}
+            className={`-mb-px border-b-2 px-3 py-2 transition ${
+              modalTab === "activities"
+                ? "border-brand-600 text-brand-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
           >
-            <div className="flex gap-2">
-              <Select value={actType} onChange={(e) => setActType(e.target.value)} className="w-32 text-xs">
-                <option value="NOTE">NOTE</option>
-                <option value="CALL">CALL</option>
-                <option value="WHATSAPP">WHATSAPP</option>
-                <option value="EMAIL">EMAIL</option>
-                <option value="TASK">TASK</option>
-              </Select>
-              <Input
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={tr("Log call outcome, quote sent, or follow-up note...")}
-                className="flex-1"
-              />
-            </div>
-            <div className="flex gap-2">
-              <Input
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder={tr("Optional details...")}
-                className="flex-1"
-              />
-              <Button type="submit" size="sm" loading={addActivity.isPending}>
-                {tr("Log")}
-              </Button>
-            </div>
-          </form>
-        )}
-
-        <div className="max-h-60 space-y-2 overflow-y-auto">
-          {lead.activities.map((a) => (
-            <div key={a.id} className="rounded-lg border border-slate-100 bg-white p-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <Badge color="brand">{a.type}</Badge>
-                <span className="text-slate-400">{new Date(a.createdAt).toLocaleString("en-IN")}</span>
-              </div>
-              <p className="mt-1 font-semibold text-slate-800">{a.title}</p>
-              {a.body && <p className="mt-0.5 text-slate-600">{a.body}</p>}
-            </div>
-          ))}
+            {tr("Activities")} ({lead.activities.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab("360")}
+            className={`-mb-px border-b-2 px-3 py-2 transition ${
+              modalTab === "360"
+                ? "border-brand-600 text-brand-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            {tr("360° Profile")}
+          </button>
         </div>
+
+        {modalTab === "360" ? (
+          <div className="max-h-[60vh] overflow-y-auto pr-1">
+            <Contact360Panel contactId={lead.id} leadIdForLinking={lead.id} />
+          </div>
+        ) : (
+          <>
+            {canWrite && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addActivity.mutate();
+                }}
+                className="space-y-2 rounded-xl border border-slate-200 p-3"
+              >
+                <div className="flex gap-2">
+                  <Select value={actType} onChange={(e) => setActType(e.target.value)} className="w-32 text-xs">
+                    <option value="NOTE">NOTE</option>
+                    <option value="CALL">CALL</option>
+                    <option value="WHATSAPP">WHATSAPP</option>
+                    <option value="EMAIL">EMAIL</option>
+                    <option value="TASK">TASK</option>
+                  </Select>
+                  <Input
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={tr("Log call outcome, quote sent, or follow-up note...")}
+                    className="flex-1"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    value={body}
+                    onChange={(e) => setBody(e.target.value)}
+                    placeholder={tr("Optional details...")}
+                    className="flex-1"
+                  />
+                  <Button type="submit" size="sm" loading={addActivity.isPending}>
+                    {tr("Log")}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            <div className="max-h-60 space-y-2 overflow-y-auto">
+              {lead.activities.map((a) => (
+                <div key={a.id} className="rounded-lg border border-slate-100 bg-white p-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <Badge color="brand">{a.type}</Badge>
+                    <span className="text-slate-400">{new Date(a.createdAt).toLocaleString("en-IN")}</span>
+                  </div>
+                  <p className="mt-1 font-semibold text-slate-800">{a.title}</p>
+                  {a.body && <p className="mt-0.5 text-slate-600">{a.body}</p>}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
 
         {canWrite && (
           <div className="flex justify-end border-t border-slate-100 pt-3">

@@ -1,7 +1,9 @@
+import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import { buildContact360Profile, formatContact360TimelineCsv } from "../lib/contact360.js";
 import {
   CRM_ACTIVITY_TYPES,
   CRM_LEAD_SOURCES,
@@ -887,3 +889,260 @@ crmRouter.delete("/tags/:tagId", requireWorkspacePermission("workspace.operation
   await prisma.crmTag.delete({ where: { id: existing.id } });
   res.json({ ok: true });
 });
+
+async function loadContact360Data(businessId: string, id: string) {
+  let customer = await prisma.customer.findFirst({ where: { id, businessId } });
+  let seedLead = !customer ? await prisma.crmLead.findFirst({ where: { id, businessId } }) : null;
+  if (!customer && !seedLead) return null;
+
+  if (!customer && seedLead?.customerId) {
+    customer = await prisma.customer.findFirst({ where: { id: seedLead.customerId, businessId } });
+  }
+  const phone = customer?.phone ?? seedLead?.phone ?? null;
+  if (!customer && phone) {
+    customer = await prisma.customer.findFirst({ where: { businessId, phone } });
+  }
+
+  const leads = await prisma.crmLead.findMany({
+    where: {
+      businessId,
+      OR: [
+        ...(customer ? [{ customerId: customer.id }] : []),
+        ...(phone ? [{ phone }] : []),
+        ...(seedLead ? [{ id: seedLead.id }] : []),
+      ],
+    },
+    include: { stage: true },
+    orderBy: { updatedAt: "desc" },
+    take: 50,
+  });
+
+  const leadIds = leads.map((l) => l.id);
+
+  const [invoices, orders, ledgerEntries, messages, leadActivities] = await Promise.all([
+    customer || phone
+      ? prisma.invoice.findMany({
+          where: {
+            businessId,
+            OR: [
+              ...(customer ? [{ customerId: customer.id }] : []),
+              ...(phone ? [{ customerPhone: phone }] : []),
+            ],
+          },
+          orderBy: { date: "desc" },
+          take: 50,
+        })
+      : Promise.resolve([]),
+    phone
+      ? prisma.order.findMany({
+          where: { businessId, customerPhone: phone },
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        })
+      : Promise.resolve([]),
+    customer
+      ? prisma.ledgerEntry.findMany({
+          where: { businessId, customerId: customer.id },
+          orderBy: { date: "desc" },
+          take: 50,
+        })
+      : Promise.resolve([]),
+    customer || phone
+      ? prisma.messageLog.findMany({
+          where: {
+            businessId,
+            OR: [
+              ...(customer ? [{ customerId: customer.id }] : []),
+              ...(phone ? [{ to: phone }] : []),
+            ],
+          },
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        })
+      : Promise.resolve([]),
+    leadIds.length > 0
+      ? prisma.crmLeadActivity.findMany({
+          where: { businessId, leadId: { in: leadIds } },
+          orderBy: { createdAt: "desc" },
+          take: 80,
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const profile = buildContact360Profile({
+    customer: customer
+      ? {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          address: customer.address,
+          gstin: customer.gstin,
+          balance: customer.balance,
+          tags: customer.tags,
+          createdAt: customer.createdAt,
+        }
+      : null,
+    leads: leads.map((l) => ({
+      id: l.id,
+      name: l.name,
+      phone: l.phone,
+      email: l.email,
+      company: l.company,
+      source: l.source,
+      status: l.status,
+      temperature: l.temperature,
+      estimatedValuePaise: l.estimatedValuePaise,
+      score: l.score,
+      tags: l.tags,
+      stageName: l.stage.name,
+      stageColor: l.stage.color,
+      createdAt: l.createdAt,
+      updatedAt: l.updatedAt,
+    })),
+    invoices: invoices.map((i) => ({
+      id: i.id,
+      number: i.number,
+      total: i.total,
+      paidAmount: i.paidAmount,
+      status: i.status,
+      date: i.date,
+    })),
+    orders: orders.map((o) => ({
+      id: o.id,
+      orderNumber: `#${o.number}`,
+      total: o.total,
+      status: o.status,
+      createdAt: o.createdAt,
+    })),
+    ledgerEntries: ledgerEntries.map((e) => ({
+      id: e.id,
+      type: e.type,
+      amount: e.amount,
+      note: e.note,
+      date: e.date,
+    })),
+    messages: messages.map((m) => ({
+      id: m.id,
+      channel: m.channel,
+      kind: m.kind,
+      body: m.body,
+      status: m.status,
+      createdAt: m.createdAt,
+    })),
+    leadActivities: leadActivities.map((a) => ({
+      id: a.id,
+      leadId: a.leadId,
+      type: a.type,
+      title: a.title,
+      body: a.body,
+      createdAt: a.createdAt,
+    })),
+  });
+
+  return { profile, customer, leads, invoices, orders, ledgerEntries, messages };
+}
+
+// GET /api/crm/contacts/:id/360 — Unified Contact 360 Profile (accepts Customer ID or Lead ID)
+crmRouter.get("/contacts/:id/360", async (req, res) => {
+  const b = biz(req);
+  const id = param(req, "id");
+  const result = await loadContact360Data(b.id, id);
+  if (!result) throw notFound("Contact");
+  res.json(result);
+});
+
+// GET /api/crm/contacts/:id/360/export — OWASP formula-safe CSV of Contact 360 timeline
+crmRouter.get("/contacts/:id/360/export", async (req, res) => {
+  const b = biz(req);
+  const id = param(req, "id");
+  const result = await loadContact360Data(b.id, id);
+  if (!result) throw notFound("Contact");
+
+  const csv = formatContact360TimelineCsv(result.profile.displayName, result.profile.timeline);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "CRM_CONTACT360_EXPORTED",
+      targetType: "Contact360",
+      targetId: id,
+      meta: { displayName: result.profile.displayName, events: result.profile.timeline.length },
+      ip: req.ip,
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-contact-360-timeline.csv"');
+  res.send(csv);
+});
+
+// POST /api/crm/leads/:id/link-customer — Link or create a Customer master record from a CRM Lead
+crmRouter.post(
+  "/leads/:id/link-customer",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const id = param(req, "id");
+    const lead = await prisma.crmLead.findFirst({ where: { id, businessId: b.id } });
+    if (!lead) throw notFound("Lead");
+
+    let customer = lead.customerId
+      ? await prisma.customer.findFirst({ where: { id: lead.customerId, businessId: b.id } })
+      : null;
+
+    if (!customer && lead.phone) {
+      customer = await prisma.customer.findFirst({ where: { businessId: b.id, phone: lead.phone } });
+    }
+
+    let createdNew = false;
+    if (!customer) {
+      customer = await prisma.customer.create({
+        data: {
+          businessId: b.id,
+          name: lead.name,
+          phone: lead.phone,
+          tags: lead.tags,
+          notes: lead.notes,
+          publicId: crypto.randomBytes(6).toString("hex"),
+        },
+      });
+      createdNew = true;
+    }
+
+    const updatedLead = await prisma.$transaction(async (tx) => {
+      const l = await tx.crmLead.update({
+        where: { id: lead.id },
+        data: { customerId: customer!.id },
+        include: {
+          stage: true,
+          customer: { select: { id: true, name: true, phone: true, balance: true } },
+          _count: { select: { activities: true } },
+        },
+      });
+      await tx.crmLeadActivity.create({
+        data: {
+          businessId: b.id,
+          leadId: lead.id,
+          actorId: req.userId,
+          type: "SYSTEM",
+          title: createdNew ? `Created & linked Customer "${customer!.name}"` : `Linked to Customer "${customer!.name}"`,
+        },
+      });
+      return l;
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_LEAD_LINKED_CUSTOMER",
+        targetType: "CrmLead",
+        targetId: lead.id,
+        meta: { customerId: customer.id, createdNew },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ customer, lead: updatedLead, createdNew });
+  },
+);

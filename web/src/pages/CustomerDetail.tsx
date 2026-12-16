@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Copy, FileText, MessageCircle, Pencil, PhoneCall, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Contact360Panel } from "../components/Contact360Panel";
 import { Badge, Button, Card, Field, Input, Modal, MoneyInput, Spinner, cx, errorText, useToast } from "../components/ui";
 import { api, del, post, put } from "../lib/api";
 import { dateIN, prettyPhone, rupees, timeAgo, toPaise, todayInput } from "../lib/format";
@@ -24,7 +25,7 @@ export function CustomerDetailPage() {
   const toast = useToast();
   const [entryType, setEntryType] = useState<"GAVE" | "GOT" | null>(null);
   const [editing, setEditing] = useState(false);
-  const [tab, setTab] = useState<"entries" | "bills" | "messages">("entries");
+  const [tab, setTab] = useState<"entries" | "bills" | "messages" | "360">("entries");
   const { data, isLoading } = useQuery({ queryKey: ["customer", id], queryFn: () => api<Detail>(`/customers/${id}`) });
 
   const refresh = () => {
@@ -144,6 +145,7 @@ export function CustomerDetailPage() {
             ["entries", `Entries (${entries.length})`],
             ["bills", `Bills (${data.invoices.length})`],
             ["messages", `Messages (${data.messages.length})`],
+            ["360", "360° Profile"],
           ] as const
         ).map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)} className={cx("-mb-px border-b-2 px-3 py-2", tab === k ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500")}>
@@ -152,6 +154,11 @@ export function CustomerDetailPage() {
         ))}
       </div>
 
+      {tab === "360" ? (
+        <div className="mt-3">
+          <Contact360Panel contactId={c.id} />
+        </div>
+      ) : (
       <Card className="mt-3">
         {tab === "entries" &&
           (withBalance.length === 0 ? (
@@ -237,6 +244,7 @@ export function CustomerDetailPage() {
             </ul>
           ))}
       </Card>
+      )}
 
       <EntryModal customer={c} type={entryType} onClose={() => setEntryType(null)} onSaved={refresh} />
       <EditCustomerModal customer={c} open={editing} onClose={() => setEditing(false)} onSaved={refresh} onDelete={() => confirm(`Delete ${c.name} and all entries?`) && deleteCustomer.mutate()} />
