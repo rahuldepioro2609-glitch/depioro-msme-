@@ -5,8 +5,10 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   Pause,
+  Pencil,
   Play,
   Plus,
   Trash2,
@@ -17,26 +19,15 @@ import { useState } from "react";
 import { api, del, patch, post } from "../lib/api";
 import { timeAgo } from "../lib/format";
 import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, cx, errorText, useToast } from "./ui";
+import {
+  WorkflowVisualBuilder,
+  type BuilderCatalog,
+  type BuilderWorkflowRecord,
+  type BuilderWorkflowStep,
+} from "./WorkflowVisualBuilder";
 
-interface WorkflowStep {
-  id: string;
-  type: string;
-  name: string;
-  config: Record<string, unknown>;
-}
-
-interface MarketingWorkflow {
-  id: string;
-  name: string;
-  description: string | null;
-  triggerType: string;
-  triggerConfig: Record<string, unknown>;
-  status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED";
-  steps: WorkflowStep[];
-  maxRunsPerContactPerDay: number;
-  cooldownMinutes: number;
-  respectQuietHours: boolean;
-  version: number;
+interface MarketingWorkflow extends BuilderWorkflowRecord {
+  steps: BuilderWorkflowStep[];
   totalRuns: number;
   completedRuns: number;
   failedRuns: number;
@@ -83,10 +74,7 @@ interface WorkflowsResponse {
     completionRatePct: number;
   };
   workflows: MarketingWorkflow[];
-  catalog: {
-    triggers: Array<{ type: string; label: string; description: string; category: string }>;
-    steps: Array<{ type: string; label: string; description: string; kind: string }>;
-  };
+  catalog: BuilderCatalog;
 }
 
 export function WorkflowEngineCard() {
@@ -103,29 +91,10 @@ export function WorkflowEngineCard() {
     queryFn: () => api<{ runs: WorkflowRun[] }>("/workflows/runs?limit=25"),
   });
 
-  const [createOpen, setCreateOpen] = useState(false);
+  // Visual Builder Studio state (null = list view, "NEW" = create mode, MarketingWorkflow = edit mode)
+  const [builderMode, setBuilderMode] = useState<null | "NEW" | MarketingWorkflow>(null);
   const [testTarget, setTestTarget] = useState<MarketingWorkflow | null>(null);
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
-
-  // Create form state
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [triggerType, setTriggerType] = useState("LEAD_CREATED");
-  const [status, setStatus] = useState<"ACTIVE" | "DRAFT">("ACTIVE");
-  const [maxRunsPerDay, setMaxRunsPerDay] = useState("3");
-  const [respectQuietHours, setRespectQuietHours] = useState(true);
-  const [steps, setSteps] = useState<Array<{ type: string; name: string; config: Record<string, unknown> }>>([
-    {
-      type: "SEND_WHATSAPP",
-      name: "Instant WhatsApp Welcome",
-      config: { message: "Namaste {{contactName}}! Thank you for contacting {{businessName}}. Humari team jaldi aapse baat karegi." },
-    },
-    {
-      type: "CREATE_NOTIFICATION",
-      name: "Alert Business Owner",
-      config: { notificationTitle: "New Lead Workflow Triggered", message: "{{contactName}} ({{contactPhone}}) entered the funnel.", notificationType: "INFO" },
-    },
-  ]);
 
   // Test trigger modal state
   const [testContactName, setTestContactName] = useState("Aarav Sharma");
@@ -135,32 +104,20 @@ export function WorkflowEngineCard() {
   const [testDryRun, setTestDryRun] = useState(true);
   const [lastTestRun, setLastTestRun] = useState<WorkflowRun | null>(null);
 
-  const createMut = useMutation({
-    mutationFn: () =>
-      post<{ workflow: MarketingWorkflow }>("/workflows", {
-        name,
-        description: description.trim() || undefined,
-        triggerType,
-        status,
-        maxRunsPerContactPerDay: Math.max(1, Number(maxRunsPerDay) || 3),
-        respectQuietHours,
-        steps,
-      }),
-    onSuccess: () => {
-      toast("Workflow created");
-      setCreateOpen(false);
-      setName("");
-      setDescription("");
-      qc.invalidateQueries({ queryKey: ["workflows"] });
-    },
-    onError: (e) => toast(errorText(e), "error"),
-  });
-
   const toggleStatusMut = useMutation({
     mutationFn: ({ id, nextStatus }: { id: string; nextStatus: "ACTIVE" | "PAUSED" }) =>
       patch(`/workflows/${id}`, { status: nextStatus }),
     onSuccess: () => {
       toast("Workflow status updated");
+      qc.invalidateQueries({ queryKey: ["workflows"] });
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+
+  const duplicateMut = useMutation({
+    mutationFn: (id: string) => post<{ workflow: MarketingWorkflow }>(`/workflows/${id}/duplicate`, {}),
+    onSuccess: (res) => {
+      toast(`Duplicated as "${res.workflow.name}"`);
       qc.invalidateQueries({ queryKey: ["workflows"] });
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -196,36 +153,24 @@ export function WorkflowEngineCard() {
     onError: (e) => toast(errorText(e), "error"),
   });
 
-  function addStep(type: string) {
-    if (type === "SEND_WHATSAPP") {
-      setSteps((s) => [...s, { type, name: "Send WhatsApp", config: { message: "Hi {{contactName}}, thank you from {{businessName}}!" } }]);
-    } else if (type === "SEND_SMS") {
-      setSteps((s) => [...s, { type, name: "Send SMS", config: { message: "Hi {{contactName}}, update from {{businessName}}." } }]);
-    } else if (type === "ADD_CRM_TAG") {
-      setSteps((s) => [...s, { type, name: "Add CRM Tag", config: { tag: "auto-nurtured" } }]);
-    } else if (type === "CREATE_FOLLOWUP_TASK") {
-      setSteps((s) => [...s, { type, name: "Schedule Follow-Up", config: { taskTitle: "Call {{contactName}}", dueInHours: 24 } }]);
-    } else if (type === "CREATE_NOTIFICATION") {
-      setSteps((s) => [...s, { type, name: "Notify Owner", config: { notificationTitle: "Workflow Alert", message: "Triggered for {{contactName}}", notificationType: "INFO" } }]);
-    } else if (type === "CONDITION") {
-      setSteps((s) => [...s, { type, name: "Condition Filter", config: { field: "amountInr", operator: "gte", value: 1000 } }]);
-    } else if (type === "DELAY") {
-      setSteps((s) => [...s, { type, name: "Wait / Delay", config: { delayMinutes: 60 } }]);
-    }
-  }
-
-  function updateStepConfig(idx: number, patchCfg: Record<string, unknown>) {
-    setSteps((prev) => prev.map((st, i) => (i === idx ? { ...st, config: { ...st.config, ...patchCfg } } : st)));
-  }
-
-  function removeStep(idx: number) {
-    setSteps((prev) => prev.filter((_, i) => i !== idx));
-  }
-
   if (isLoading || !data) return <Spinner />;
 
   const { summary, workflows, catalog } = data;
   const runs = runsData?.runs ?? [];
+
+  if (builderMode !== null) {
+    return (
+      <WorkflowVisualBuilder
+        initialWorkflow={builderMode === "NEW" ? null : builderMode}
+        catalog={catalog}
+        onClose={() => setBuilderMode(null)}
+        onSaved={() => {
+          setBuilderMode(null);
+          qc.invalidateQueries({ queryKey: ["workflows"] });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -241,8 +186,10 @@ export function WorkflowEngineCard() {
       {/* Header Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Event-Driven Workflows</h2>
-          <p className="text-xs text-slate-500">Trigger multi-step WhatsApp, CRM tagging, follow-up tasks, delays & alerts with idempotency and IST quiet-hours protection.</p>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Visual No-Code Workflows</h2>
+          <p className="text-xs text-slate-500">
+            Design, lint, and simulate multi-step WhatsApp, CRM tagging, follow-up tasks, delays & alerts with IST quiet-hours protection.
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <a
@@ -251,8 +198,8 @@ export function WorkflowEngineCard() {
           >
             <Download className="size-3.5" /> Export Runs CSV
           </a>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" /> New Workflow
+          <Button size="sm" onClick={() => setBuilderMode("NEW")}>
+            <Plus className="size-4" /> Open Visual Builder
           </Button>
         </div>
       </div>
@@ -263,10 +210,10 @@ export function WorkflowEngineCard() {
           <Zap className="mx-auto size-8 text-brand-500" />
           <h3 className="mt-3 font-semibold text-slate-900 dark:text-white">No event workflows yet</h3>
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-            Create your first automated journey for new leads, paid invoices, store orders, or low ratings.
+            Open the visual no-code studio to build, lint, and simulate your first automated customer journey.
           </p>
-          <Button size="sm" className="mt-4" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" /> Create First Workflow
+          <Button size="sm" className="mt-4" onClick={() => setBuilderMode("NEW")}>
+            <Plus className="size-4" /> Open Visual Builder
           </Button>
         </Card>
       ) : (
@@ -311,6 +258,22 @@ export function WorkflowEngineCard() {
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setBuilderMode(wf)}
+                    >
+                      <Pencil className="size-3.5" /> Edit in Builder
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => duplicateMut.mutate(wf.id)}
+                      loading={duplicateMut.isPending}
+                      title="Duplicate workflow"
+                    >
+                      <Copy className="size-3.5" />
+                    </Button>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -361,7 +324,9 @@ export function WorkflowEngineCard() {
         </div>
         <Card>
           {runs.length === 0 ? (
-            <p className="p-8 text-center text-sm text-slate-500">No workflow runs yet. Click &ldquo;Test / Run&rdquo; on any workflow to inspect step-by-step execution.</p>
+            <p className="p-8 text-center text-sm text-slate-500">
+              No workflow runs yet. Click &ldquo;Test / Run&rdquo; on any workflow to inspect step-by-step execution.
+            </p>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {runs.map((r) => {
@@ -429,168 +394,6 @@ export function WorkflowEngineCard() {
           )}
         </Card>
       </div>
-
-      {/* Create Workflow Modal */}
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create Event-Driven Workflow">
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Workflow Name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. New Lead Instant Welcome" />
-            </Field>
-            <Field label="Trigger Event">
-              <Select value={triggerType} onChange={(e) => setTriggerType(e.target.value)}>
-                {catalog.triggers.map((t) => (
-                  <option key={t.type} value={t.type}>
-                    {t.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-
-          <Field label="Description (optional)">
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Briefly describe what this automation achieves" />
-          </Field>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Initial Status">
-              <Select value={status} onChange={(e) => setStatus(e.target.value as "ACTIVE" | "DRAFT")}>
-                <option value="ACTIVE">Active (Live)</option>
-                <option value="DRAFT">Draft</option>
-              </Select>
-            </Field>
-            <Field label="Max Runs / Contact / Day">
-              <Input inputMode="numeric" value={maxRunsPerDay} onChange={(e) => setMaxRunsPerDay(e.target.value.replace(/\D/g, ""))} />
-            </Field>
-            <Field label="IST Quiet Hours (9PM–9AM)">
-              <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">
-                <input type="checkbox" className="size-4 accent-brand-600" checked={respectQuietHours} onChange={(e) => setRespectQuietHours(e.target.checked)} />
-                Defer overnight sends
-              </label>
-            </Field>
-          </div>
-
-          {/* Step sequence editor */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Steps ({steps.length})</span>
-              <div className="flex flex-wrap gap-1">
-                {["SEND_WHATSAPP", "ADD_CRM_TAG", "CREATE_FOLLOWUP_TASK", "CREATE_NOTIFICATION", "CONDITION", "DELAY"].map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => addStep(t)}
-                    className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    + {t.replace(/_/g, " ")}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {steps.map((st, idx) => (
-                <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-semibold text-slate-800">
-                      {idx + 1}. {st.type}
-                    </span>
-                    {steps.length > 1 && (
-                      <button type="button" onClick={() => removeStep(idx)} className="text-red-500 hover:underline">
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  {(st.type === "SEND_WHATSAPP" || st.type === "SEND_SMS") && (
-                    <Input
-                      value={String(st.config.message ?? "")}
-                      onChange={(e) => updateStepConfig(idx, { message: e.target.value })}
-                      placeholder="Message template with {{contactName}}, {{businessName}}"
-                    />
-                  )}
-                  {st.type === "ADD_CRM_TAG" && (
-                    <Input
-                      value={String(st.config.tag ?? "")}
-                      onChange={(e) => updateStepConfig(idx, { tag: e.target.value })}
-                      placeholder="Tag name (e.g. vip, nurtured)"
-                    />
-                  )}
-                  {st.type === "CREATE_FOLLOWUP_TASK" && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <Input
-                        value={String(st.config.taskTitle ?? "")}
-                        onChange={(e) => updateStepConfig(idx, { taskTitle: e.target.value })}
-                        placeholder="Task title"
-                      />
-                      <Input
-                        inputMode="numeric"
-                        value={String(st.config.dueInHours ?? 24)}
-                        onChange={(e) => updateStepConfig(idx, { dueInHours: Number(e.target.value) || 24 })}
-                        placeholder="Due in hours"
-                      />
-                    </div>
-                  )}
-                  {st.type === "CREATE_NOTIFICATION" && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <Input
-                        value={String(st.config.notificationTitle ?? "")}
-                        onChange={(e) => updateStepConfig(idx, { notificationTitle: e.target.value })}
-                        placeholder="Alert title"
-                      />
-                      <Input
-                        value={String(st.config.message ?? "")}
-                        onChange={(e) => updateStepConfig(idx, { message: e.target.value })}
-                        placeholder="Alert body"
-                      />
-                    </div>
-                  )}
-                  {st.type === "CONDITION" && (
-                    <div className="grid grid-cols-3 gap-2">
-                      <Input
-                        value={String(st.config.field ?? "amountInr")}
-                        onChange={(e) => updateStepConfig(idx, { field: e.target.value })}
-                        placeholder="Field (amountInr)"
-                      />
-                      <Select
-                        value={String(st.config.operator ?? "gte")}
-                        onChange={(e) => updateStepConfig(idx, { operator: e.target.value })}
-                      >
-                        <option value="eq">equals</option>
-                        <option value="gte">&gt;=</option>
-                        <option value="lte">&lt;=</option>
-                        <option value="contains">contains</option>
-                        <option value="exists">exists</option>
-                      </Select>
-                      <Input
-                        value={String(st.config.value ?? "")}
-                        onChange={(e) => updateStepConfig(idx, { value: e.target.value })}
-                        placeholder="Value"
-                      />
-                    </div>
-                  )}
-                  {st.type === "DELAY" && (
-                    <Input
-                      inputMode="numeric"
-                      value={String(st.config.delayMinutes ?? 60)}
-                      onChange={(e) => updateStepConfig(idx, { delayMinutes: Number(e.target.value) || 15 })}
-                      placeholder="Delay in minutes"
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => createMut.mutate()} loading={createMut.isPending} disabled={name.trim().length < 2}>
-              Save Workflow
-            </Button>
-          </div>
-        </div>
-      </Modal>
 
       {/* Test / Manual Trigger Modal */}
       <Modal open={Boolean(testTarget)} onClose={() => setTestTarget(null)} title={`Run Workflow: ${testTarget?.name ?? ""}`}>

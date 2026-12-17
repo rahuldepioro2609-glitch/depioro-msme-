@@ -2613,6 +2613,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Executed WorkflowRun with step logs" } },
         },
       },
+      "/workflows/{id}/duplicate": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Clone an existing MarketingWorkflow into a new DRAFT copy for safe visual editing (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Duplicated workflow" }, "404": { description: "Workflow not found" } },
+        },
+      },
+      "/workflows/validate": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Lint an unsaved or saved workflow blueprint (0-100 health score, errors, best-practice warnings) and return its visual node-and-edge graph projection",
+          responses: { "200": { description: "Blueprint validation report and visual graph" } },
+        },
+      },
+      "/workflows/simulate": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run a zero-write in-memory dry-run path simulation of a visual workflow draft with rendered WhatsApp/SMS previews and condition branch outcomes",
+          responses: { "200": { description: "Simulation traces, validation report, and visual graph" } },
+        },
+      },
       "/workflows/runs": {
         get: {
           tags: ["Marketing Automation"],

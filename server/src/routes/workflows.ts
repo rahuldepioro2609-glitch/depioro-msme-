@@ -10,6 +10,12 @@ import { biz } from "../lib/auth.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import {
+  buildWorkflowVisualGraph,
+  simulateWorkflowBlueprint,
+  validateWorkflowBlueprint,
+  WORKFLOW_TEMPLATE_VARIABLES,
+} from "../lib/workflowBuilder.js";
+import {
   computeWorkflowSummary,
   formatWorkflowRunsCsv,
   normalizeTriggerConfig,
@@ -47,6 +53,28 @@ const updateWorkflowSchema = z.object({
   respectQuietHours: z.boolean().optional(),
 });
 
+const blueprintPreviewSchema = z.object({
+  triggerType: z.enum(WORKFLOW_TRIGGER_TYPES),
+  triggerConfig: z.record(z.unknown()).optional(),
+  steps: z.array(z.record(z.unknown())).max(20),
+});
+
+const simulateBlueprintSchema = blueprintPreviewSchema.extend({
+  samplePayload: z
+    .object({
+      contactName: z.string().trim().max(100).optional(),
+      contactPhone: z.string().trim().max(24).optional(),
+      source: z.string().trim().max(40).optional(),
+      stageSlug: z.string().trim().max(60).optional(),
+      tag: z.string().trim().max(40).optional(),
+      amountInr: z.number().min(0).max(100_000_000).optional(),
+      rating: z.number().int().min(1).max(5).optional(),
+      orderNumber: z.union([z.string().max(40), z.number()]).optional(),
+      invoiceNumber: z.string().trim().max(40).optional(),
+    })
+    .optional(),
+});
+
 const triggerWorkflowSchema = z.object({
   dryRun: z.boolean().optional(),
   ignoreQuietHours: z.boolean().optional(),
@@ -63,7 +91,7 @@ const triggerWorkflowSchema = z.object({
   invoiceNumber: z.string().trim().max(40).optional(),
 });
 
-// GET /api/workflows — list workflows, summary KPIs & trigger/step catalog
+// GET /api/workflows — list workflows, summary KPIs & trigger/step/variable catalog
 workflowsRouter.get("/", async (req, res) => {
   const b = biz(req);
   const [workflows, waitingRunsCount] = await Promise.all([
@@ -83,8 +111,60 @@ workflowsRouter.get("/", async (req, res) => {
     catalog: {
       triggers: WORKFLOW_TRIGGER_CATALOG,
       steps: WORKFLOW_STEP_CATALOG,
+      variables: WORKFLOW_TEMPLATE_VARIABLES,
     },
   });
+});
+
+// POST /api/workflows/validate — lint draft workflow & project visual node graph
+workflowsRouter.post("/validate", async (req, res) => {
+  biz(req);
+  const body = blueprintPreviewSchema.parse(req.body ?? {});
+  const validation = validateWorkflowBlueprint({
+    triggerType: body.triggerType,
+    triggerConfig: body.triggerConfig,
+    steps: body.steps,
+  });
+  const parsed = normalizeWorkflowSteps(body.steps);
+  const errorIndexes = new Set(
+    validation.errors
+      .map((e) => e.stepIndex)
+      .filter((idx): idx is number => typeof idx === "number"),
+  );
+  const graph = buildWorkflowVisualGraph({
+    triggerType: body.triggerType,
+    triggerConfig: body.triggerConfig,
+    steps: parsed.steps,
+    errorStepIndexes: errorIndexes,
+  });
+
+  res.json({ validation, graph });
+});
+
+// POST /api/workflows/simulate — zero-write in-memory dry-run preview for visual builder
+workflowsRouter.post("/simulate", async (req, res) => {
+  const b = biz(req);
+  const body = simulateBlueprintSchema.parse(req.body ?? {});
+  const validation = validateWorkflowBlueprint({
+    triggerType: body.triggerType,
+    triggerConfig: body.triggerConfig,
+    steps: body.steps,
+  });
+  const parsed = normalizeWorkflowSteps(body.steps);
+  const simulation = simulateWorkflowBlueprint({
+    triggerType: body.triggerType,
+    triggerConfig: body.triggerConfig,
+    steps: parsed.steps,
+    businessName: b.name,
+    payload: body.samplePayload,
+  });
+  const graph = buildWorkflowVisualGraph({
+    triggerType: body.triggerType,
+    triggerConfig: body.triggerConfig,
+    steps: parsed.steps,
+  });
+
+  res.json({ validation, simulation, graph });
 });
 
 // GET /api/workflows/runs — recent workflow runs across workspace
@@ -343,4 +423,45 @@ workflowsRouter.post("/:id/trigger", requireWorkspacePermission("workspace.marke
   });
 
   res.status(201).json(result);
+});
+
+// POST /api/workflows/:id/duplicate — clone an existing workflow into a DRAFT copy
+workflowsRouter.post("/:id/duplicate", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const id = param(req, "id");
+  const existing = await prisma.marketingWorkflow.findFirst({
+    where: { id, businessId: b.id },
+  });
+  if (!existing) throw new HttpError(404, "Workflow not found");
+
+  const copyName = `${existing.name.slice(0, 90)} (Copy)`;
+  const clone = await prisma.marketingWorkflow.create({
+    data: {
+      businessId: b.id,
+      name: copyName,
+      description: existing.description,
+      triggerType: existing.triggerType,
+      triggerConfig: existing.triggerConfig as Prisma.InputJsonValue,
+      status: "DRAFT",
+      steps: existing.steps as Prisma.InputJsonValue,
+      maxRunsPerContactPerDay: existing.maxRunsPerContactPerDay,
+      cooldownMinutes: existing.cooldownMinutes,
+      respectQuietHours: existing.respectQuietHours,
+      createdById: req.userId ?? null,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "WORKFLOW_DUPLICATED",
+      targetType: "MarketingWorkflow",
+      targetId: clone.id,
+      meta: { sourceWorkflowId: existing.id, name: clone.name },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({ workflow: clone });
 });

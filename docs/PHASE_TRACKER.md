@@ -173,6 +173,7 @@
 | Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P111** | Event-Driven Automation Engine (`MarketingWorkflow`, `WorkflowRun`, `WorkflowStepLog`) | Yes | Yes | Yes | Yes | Added 3 relational Prisma models (`MarketingWorkflow`, `WorkflowRun`, `WorkflowStepLog`) wired to `Business` (`prisma validate && prisma generate` verified); built zero-dependency `workflowEngine.ts` + 4 unit tests (8 triggers, 8 step types, trigger filter matcher, condition evaluator, safe `{{variable}}` interpolation, SHA-256 event idempotency keys, IST `21:00–09:00` quiet-hours deferral, KPI summary, OWASP formula-safe CSV export); built runtime `services/workflowExecutor.ts` (`executeWorkflowById`, `dispatchAutomationEvent`) & REST router `routes/workflows.ts` mounted at `/api/workflows` & `/api/v1/workflows` (`workspace.marketing.manage` RBAC + `AuditLog`) + OpenAPI 3.1; built `WorkflowEngineCard.tsx` mounted under `Event Workflows` tab in `Automation.tsx`; **369/369 total tests** (362 server across 61 suites + 7 shared, 0 failures) + full server/web/mobile builds passing (`PHASE111_VERIFIED_OK`). |
+| **P112** | Visual No-Code Workflow Builder UI | Yes | Yes | Yes | Yes | Built zero-dependency `workflowBuilder.ts` + 4 unit tests (`WORKFLOW_TEMPLATE_VARIABLES` 9 merge tokens, `extractTemplateVariables`, `validateWorkflowBlueprint` 0–100 health scorer & structural linter for duplicate step IDs/trailing delays/back-to-back messages/unpersonalized copy/unknown tokens/unfiltered review triggers, `buildWorkflowVisualGraph` node-and-edge projector with `TRUE_BRANCH`/`FALSE_EXIT`, and zero-write in-memory `simulateWorkflowBlueprint`); added `POST /api/workflows/validate`, `POST /api/workflows/simulate`, `POST /api/workflows/:id/duplicate` (`workspace.marketing.manage` + `WORKFLOW_DUPLICATED` `AuditLog`), and `catalog.variables` in `routes/workflows.ts` + OpenAPI 3.1; built 3-pane `WorkflowVisualBuilder.tsx` (Node Library + Merge Variable chips, dotted visual flow canvas with Trigger/Step/End nodes, inline `+` insert-between, reorder/duplicate/delete & condition branch indicators, and `Node Config` \| `Simulator` \| `Health & Lint` inspector) wired into `WorkflowEngineCard.tsx` for create, edit & duplicate; **373/373 total tests** (366 server across 62 suites + 7 shared, 0 failures) + full server/web/mobile builds passing (`PHASE112_VERIFIED_OK`). |
 
 ## Stage Overview (Stages 02–20)
 
@@ -188,7 +189,7 @@
 | Stage 09 | P081–P090 | Social Media Publishing | Complete (10/10) |
 | Stage 10 | P091–P100 | WhatsApp & Communication Engine | Complete (10/10) |
 | Stage 11 | P101–P110 | CRM & Lead Management | Complete (10/10) |
-| Stage 12 | P111–P120 | Marketing Automation | In Progress (1/10) |
+| Stage 12 | P111–P120 | Marketing Automation | In Progress (2/10) |
 | Stage 13 | P121–P130 | AI Agents & Business Intelligence | Not Started |
 | Stage 14 | P131–P140 | Subscription, Billing & Credits | Not Started |
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Not Started |
