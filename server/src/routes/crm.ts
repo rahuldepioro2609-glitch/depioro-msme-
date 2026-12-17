@@ -28,6 +28,15 @@ import {
   summarizeCaptureMetrics,
 } from "../lib/crmLeadCapture.js";
 import {
+  CRM_NBA_LANGUAGES,
+  CRM_SCORING_RULE_TYPE,
+  evaluateLeadScoreAndNba,
+  formatLeadScoringCsv,
+  getDefaultScoringConfig,
+  normalizeScoringConfig,
+  summarizeLeadScoringPortfolio,
+} from "../lib/crmLeadScoring.js";
+import {
   CRM_LEAD_SORT_OPTIONS,
   buildKanbanBoard,
   buildStageReorderPlan,
@@ -1262,5 +1271,197 @@ crmRouter.get("/capture/export", async (req, res) => {
   const csv = formatCaptureAnalyticsCsv(summary);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-capture-channels.csv"');
+  res.send(csv);
+});
+
+// ---------------------------------------------------------------- Phase 105: AI Lead Scoring & Next-Best-Action
+
+async function getOrCreateScoringConfig(businessId: string) {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: CRM_SCORING_RULE_TYPE } },
+  });
+  if (rule) {
+    return normalizeScoringConfig({ ...(rule.config as object), enabled: rule.enabled });
+  }
+  return getDefaultScoringConfig();
+}
+
+async function evaluateWorkspaceLeads(businessId: string, businessName: string) {
+  const [scoringConfig, leads] = await Promise.all([
+    getOrCreateScoringConfig(businessId),
+    prisma.crmLead.findMany({
+      where: { businessId },
+      include: {
+        stage: { select: { name: true, winProbability: true } },
+        customer: { select: { id: true, balance: true } },
+        _count: { select: { activities: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 300,
+    }),
+  ]);
+
+  const priorityRank: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+  const evaluated = leads
+    .map((l) =>
+      evaluateLeadScoreAndNba(
+        {
+          id: l.id,
+          name: l.name,
+          phone: l.phone,
+          email: l.email,
+          company: l.company,
+          source: l.source,
+          status: l.status,
+          estimatedValuePaise: l.estimatedValuePaise,
+          score: l.score,
+          temperature: l.temperature,
+          tags: l.tags,
+          notes: l.notes,
+          stageName: l.stage.name,
+          winProbability: l.stage.winProbability,
+          customerId: l.customerId,
+          customerBalancePaise: l.customer?.balance ?? 0,
+          activityCount: l._count.activities,
+          nextFollowUpAt: l.nextFollowUpAt,
+          lastContactedAt: l.lastContactedAt,
+          createdAt: l.createdAt,
+          updatedAt: l.updatedAt,
+        },
+        scoringConfig,
+        businessName,
+      ),
+    )
+    .sort((a, b) => {
+      const pd = (priorityRank[a.nextBestAction.priority] ?? 9) - (priorityRank[b.nextBestAction.priority] ?? 9);
+      if (pd !== 0) return pd;
+      return b.score - a.score;
+    });
+
+  return { scoringConfig, evaluated, summary: summarizeLeadScoringPortfolio(evaluated) };
+}
+
+// GET /api/crm/scoring — AI Lead Scoring & prioritized Next-Best-Action queue
+crmRouter.get("/scoring", async (req, res) => {
+  const b = biz(req);
+  const { scoringConfig, evaluated, summary } = await evaluateWorkspaceLeads(b.id, b.name);
+  res.json({
+    config: scoringConfig,
+    summary,
+    leads: evaluated,
+  });
+});
+
+// PUT /api/crm/scoring/config — Update scoring thresholds, weights & script language
+crmRouter.put(
+  "/scoring/config",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const current = await getOrCreateScoringConfig(b.id);
+    const body = z
+      .object({
+        enabled: z.boolean().optional(),
+        hotThreshold: z.number().int().min(45).max(95).optional(),
+        warmThreshold: z.number().int().min(15).max(75).optional(),
+        highValuePaise: z.number().int().min(100_000).max(100_000_000).optional(),
+        staleDaysThreshold: z.number().int().min(1).max(30).optional(),
+        defaultLanguage: z.enum(CRM_NBA_LANGUAGES).optional(),
+        weights: z
+          .object({
+            profile: z.number().int().min(5).max(40).optional(),
+            dealValue: z.number().int().min(5).max(45).optional(),
+            sourceIntent: z.number().int().min(5).max(35).optional(),
+            engagement: z.number().int().min(5).max(40).optional(),
+            recency: z.number().int().min(5).max(35).optional(),
+            customerHistory: z.number().int().min(0).max(30).optional(),
+          })
+          .optional(),
+      })
+      .parse(req.body ?? {});
+
+    const nextConfig = normalizeScoringConfig({
+      ...current,
+      ...body,
+      weights: { ...current.weights, ...(body.weights ?? {}) },
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: CRM_SCORING_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: CRM_SCORING_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as object,
+      },
+      update: {
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as object,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_SCORING_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          hotThreshold: nextConfig.hotThreshold,
+          warmThreshold: nextConfig.warmThreshold,
+          defaultLanguage: nextConfig.defaultLanguage,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: nextConfig });
+  },
+);
+
+// POST /api/crm/scoring/rescore — Persist updated AI scores & temperatures onto open CRM leads
+crmRouter.post(
+  "/scoring/rescore",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const { evaluated } = await evaluateWorkspaceLeads(b.id, b.name);
+    const toUpdate = evaluated.filter(
+      (e) => e.status === "OPEN" && (e.scoreDelta !== 0 || e.previousTemperature !== e.temperature),
+    );
+
+    if (toUpdate.length > 0) {
+      await prisma.$transaction(
+        toUpdate.map((e) =>
+          prisma.crmLead.update({
+            where: { id: e.leadId },
+            data: { score: e.score, temperature: e.temperature },
+          }),
+        ),
+      );
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_LEADS_RESCORED",
+        targetType: "CrmLead",
+        meta: { updatedCount: toUpdate.length, evaluatedCount: evaluated.length },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ updatedCount: toUpdate.length, totalEvaluated: evaluated.length });
+  },
+);
+
+// GET /api/crm/scoring/export — OWASP formula-safe CSV of AI scores & Next-Best-Actions
+crmRouter.get("/scoring/export", async (req, res) => {
+  const b = biz(req);
+  const { evaluated } = await evaluateWorkspaceLeads(b.id, b.name);
+  const csv = formatLeadScoringCsv(evaluated);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-ai-lead-scoring.csv"');
   res.send(csv);
 });

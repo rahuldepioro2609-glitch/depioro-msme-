@@ -2378,6 +2378,38 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Lead captured or deduplicated" }, "401": { description: "Invalid capture key" } },
         },
       },
+      "/crm/scoring": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Evaluate workspace CRM leads across 6 explainable scoring factors and return prioritized Next-Best-Action queue with Hinglish/English/Hindi scripts",
+          responses: { "200": { description: "Scoring policy, KPIs, and prioritized evaluated leads" } },
+        },
+      },
+      "/crm/scoring/config": {
+        put: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update AI lead scoring thresholds, factor weights, stale SLA, and script language (requires workspace.operations.write)",
+          responses: { "200": { description: "Updated scoring policy" } },
+        },
+      },
+      "/crm/scoring/rescore": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Batch-rescore open CRM leads and sync scores & temperatures in database with audit logging (requires workspace.operations.write)",
+          responses: { "200": { description: "Updated and evaluated counts" } },
+        },
+      },
+      "/crm/scoring/export": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export AI lead scores and Next-Best-Action recommendations as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

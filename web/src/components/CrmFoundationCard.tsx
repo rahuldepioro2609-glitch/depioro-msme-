@@ -25,6 +25,7 @@ import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
 import { Contact360Panel } from "./Contact360Panel";
 import { CrmLeadCaptureCard } from "./CrmLeadCaptureCard";
+import { CrmLeadScoringCard } from "./CrmLeadScoringCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Textarea, errorText, useToast } from "./ui";
 
 interface CrmStage {
@@ -146,7 +147,7 @@ export function CrmFoundationCard() {
   const { can } = useAuth();
   const canWrite = can("workspace.operations.write");
 
-  const [crmSection, setCrmSection] = useState<"pipeline" | "capture">("pipeline");
+  const [crmSection, setCrmSection] = useState<"pipeline" | "capture" | "scoring">("pipeline");
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [q, setQ] = useState("");
   const [stageFilter, setStageFilter] = useState("");
@@ -289,10 +290,21 @@ export function CrmFoundationCard() {
         >
           {tr("Multi-Channel Lead Capture")}
         </button>
+        <button
+          type="button"
+          onClick={() => setCrmSection("scoring")}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            crmSection === "scoring" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {tr("AI Lead Scoring")}
+        </button>
       </div>
 
       {crmSection === "capture" ? (
         <CrmLeadCaptureCard />
+      ) : crmSection === "scoring" ? (
+        <CrmLeadScoringCard />
       ) : (
         <>
       {/* Pipeline KPI Strip */}
