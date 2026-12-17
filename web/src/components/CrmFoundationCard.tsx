@@ -26,6 +26,7 @@ import { tr } from "../lib/i18n";
 import { Contact360Panel } from "./Contact360Panel";
 import { CrmLeadCaptureCard } from "./CrmLeadCaptureCard";
 import { CrmLeadScoringCard } from "./CrmLeadScoringCard";
+import { CrmSegmentsCard } from "./CrmSegmentsCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Textarea, errorText, useToast } from "./ui";
 
 interface CrmStage {
@@ -147,7 +148,7 @@ export function CrmFoundationCard() {
   const { can } = useAuth();
   const canWrite = can("workspace.operations.write");
 
-  const [crmSection, setCrmSection] = useState<"pipeline" | "capture" | "scoring">("pipeline");
+  const [crmSection, setCrmSection] = useState<"pipeline" | "capture" | "scoring" | "segments">("pipeline");
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [q, setQ] = useState("");
   const [stageFilter, setStageFilter] = useState("");
@@ -299,12 +300,23 @@ export function CrmFoundationCard() {
         >
           {tr("AI Lead Scoring")}
         </button>
+        <button
+          type="button"
+          onClick={() => setCrmSection("segments")}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            crmSection === "segments" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {tr("Smart Segments")}
+        </button>
       </div>
 
       {crmSection === "capture" ? (
         <CrmLeadCaptureCard />
       ) : crmSection === "scoring" ? (
         <CrmLeadScoringCard />
+      ) : crmSection === "segments" ? (
+        <CrmSegmentsCard />
       ) : (
         <>
       {/* Pipeline KPI Strip */}

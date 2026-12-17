@@ -2410,6 +2410,36 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/crm/segments": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "List built-in and custom Smart Audience Segments evaluated across deduplicated CRM Leads & Customers",
+          responses: { "200": { description: "Total unique contacts and evaluated segments" } },
+        },
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a custom multi-condition Smart Audience Segment (requires workspace.operations.write)",
+          responses: { "201": { description: "Created and evaluated smart segment" } },
+        },
+      },
+      "/crm/segments/{segmentId}": {
+        delete: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a custom Smart Audience Segment (requires workspace.operations.write)",
+          responses: { "200": { description: "Segment deleted" } },
+        },
+      },
+      "/crm/segments/{segmentId}/export": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export matching Smart Audience Segment contacts as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

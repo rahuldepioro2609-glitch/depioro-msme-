@@ -37,6 +37,17 @@ import {
   summarizeLeadScoringPortfolio,
 } from "../lib/crmLeadScoring.js";
 import {
+  BUILT_IN_SEGMENTS,
+  CRM_SEGMENTS_RULE_TYPE,
+  evaluateSegment,
+  evaluateSegmentMatch,
+  formatSegmentMembersCsv,
+  normalizeCustomSegments,
+  unifyAudienceContacts,
+  type CrmSmartSegment,
+  type SegmentRuleConditions,
+} from "../lib/crmSegmentation.js";
+import {
   CRM_LEAD_SORT_OPTIONS,
   buildKanbanBoard,
   buildStageReorderPlan,
@@ -1463,5 +1474,183 @@ crmRouter.get("/scoring/export", async (req, res) => {
   const csv = formatLeadScoringCsv(evaluated);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-ai-lead-scoring.csv"');
+  res.send(csv);
+});
+
+// ---------------------------------------------------------------- Phase 106: Smart Audience Segmentation
+
+async function loadWorkspaceSegmentsAndContacts(businessId: string) {
+  const [rule, leads, customers] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId, type: CRM_SEGMENTS_RULE_TYPE } },
+    }),
+    prisma.crmLead.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        customerId: true,
+        name: true,
+        phone: true,
+        email: true,
+        company: true,
+        source: true,
+        status: true,
+        temperature: true,
+        score: true,
+        estimatedValuePaise: true,
+        tags: true,
+        lastContactedAt: true,
+        updatedAt: true,
+      },
+      take: 1000,
+    }),
+    prisma.customer.findMany({
+      where: { businessId },
+      select: { id: true, name: true, phone: true, balance: true, tags: true, updatedAt: true },
+      take: 1000,
+    }),
+  ]);
+
+  const customSegments = normalizeCustomSegments(rule?.config);
+  const allSegments = [...BUILT_IN_SEGMENTS, ...customSegments];
+  const contacts = unifyAudienceContacts(leads, customers);
+  return { customSegments, allSegments, contacts };
+}
+
+const segmentConditionsSchema = z.object({
+  recordTypes: z.array(z.enum(["LEAD", "CUSTOMER"])).optional(),
+  temperatures: z.array(z.enum(["HOT", "WARM", "COLD"])).optional(),
+  sources: z.array(z.string()).optional(),
+  statuses: z.array(z.enum(["OPEN", "WON", "LOST"])).optional(),
+  tags: z.array(z.string()).optional(),
+  minValuePaise: z.number().int().min(0).optional().nullable(),
+  maxValuePaise: z.number().int().min(0).optional().nullable(),
+  minScore: z.number().int().min(0).max(100).optional().nullable(),
+  hasPhone: z.boolean().optional().nullable(),
+  hasEmail: z.boolean().optional().nullable(),
+  hasDueBalance: z.boolean().optional().nullable(),
+  inactiveDaysMin: z.number().int().min(1).max(365).optional().nullable(),
+});
+
+// GET /api/crm/segments — List built-in & custom smart segments with live evaluated counts
+crmRouter.get("/segments", async (req, res) => {
+  const b = biz(req);
+  const { allSegments, contacts } = await loadWorkspaceSegmentsAndContacts(b.id);
+  const segments = allSegments.map((seg) => evaluateSegment(seg, contacts));
+  res.json({
+    totalUniqueContacts: contacts.length,
+    segments,
+  });
+});
+
+// POST /api/crm/segments — Create a custom smart audience segment
+crmRouter.post("/segments", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+  const b = biz(req);
+  const data = z
+    .object({
+      name: z.string().trim().min(1).max(60),
+      description: z.string().trim().max(180).default(""),
+      color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#7657F6"),
+      matchMode: z.enum(["ALL", "ANY"]).default("ALL"),
+      conditions: segmentConditionsSchema,
+    })
+    .parse(req.body ?? {});
+
+  const { customSegments, contacts } = await loadWorkspaceSegmentsAndContacts(b.id);
+  if (customSegments.length >= 25) {
+    throw new HttpError(400, "Maximum 25 custom segments allowed per workspace");
+  }
+
+  const created: CrmSmartSegment = {
+    id: `seg_${crypto.randomBytes(6).toString("hex")}`,
+    name: data.name,
+    description: data.description,
+    color: data.color,
+    matchMode: data.matchMode,
+    conditions: data.conditions as SegmentRuleConditions,
+    isBuiltIn: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  const nextCustom = [...customSegments, created];
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: CRM_SEGMENTS_RULE_TYPE } },
+    create: {
+      businessId: b.id,
+      type: CRM_SEGMENTS_RULE_TYPE,
+      enabled: true,
+      config: { customSegments: nextCustom } as unknown as object,
+    },
+    update: {
+      enabled: true,
+      config: { customSegments: nextCustom } as unknown as object,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "CRM_SEGMENT_CREATED",
+      targetType: "AutomationRule",
+      targetId: created.id,
+      meta: { name: created.name, matchMode: created.matchMode },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({ segment: evaluateSegment(created, contacts) });
+});
+
+// DELETE /api/crm/segments/:segmentId — Delete a custom smart segment
+crmRouter.delete("/segments/:segmentId", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+  const b = biz(req);
+  const segmentId = param(req, "segmentId");
+  const { customSegments } = await loadWorkspaceSegmentsAndContacts(b.id);
+  const target = customSegments.find((s) => s.id === segmentId);
+  if (!target) throw notFound("Custom segment");
+
+  const nextCustom = customSegments.filter((s) => s.id !== segmentId);
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: CRM_SEGMENTS_RULE_TYPE } },
+    create: {
+      businessId: b.id,
+      type: CRM_SEGMENTS_RULE_TYPE,
+      enabled: true,
+      config: { customSegments: nextCustom } as unknown as object,
+    },
+    update: {
+      config: { customSegments: nextCustom } as unknown as object,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "CRM_SEGMENT_DELETED",
+      targetType: "AutomationRule",
+      targetId: segmentId,
+      meta: { name: target.name },
+      ip: req.ip,
+    },
+  });
+
+  res.json({ ok: true });
+});
+
+// GET /api/crm/segments/:segmentId/export — OWASP formula-safe CSV of matching audience contacts
+crmRouter.get("/segments/:segmentId/export", async (req, res) => {
+  const b = biz(req);
+  const segmentId = param(req, "segmentId");
+  const { allSegments, contacts } = await loadWorkspaceSegmentsAndContacts(b.id);
+  const segment = allSegments.find((s) => s.id === segmentId);
+  if (!segment) throw notFound("Segment");
+
+  const members = contacts.filter((ct) => evaluateSegmentMatch(ct, segment.matchMode, segment.conditions));
+  const csv = formatSegmentMembersCsv(segment.name, members);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-segment.csv"');
   res.send(csv);
 });
