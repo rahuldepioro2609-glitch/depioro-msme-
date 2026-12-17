@@ -168,6 +168,12 @@
 | **P109** | Revenue Attribution | Yes | Yes | Yes | Yes | Built zero-dependency `crmRevenueAttribution.ts` + 4 unit tests (`CRM_ATTRIBUTION_RULE_TYPE`, `CRM_ATTRIBUTION_WINDOWS` [`30`/`90`/`365`/`all`], first-touch attribution uniting closed-won `CrmLead` revenue with downstream paid `Invoice` & `Order` LTV by `customerId`/normalized phone, per-channel spend -> live ROAS & CAC, 6-month IST revenue trend, stage funnel distribution, top attributed deals, actionable insights, OWASP formula-safe `formatRevenueAttributionCsv`); added 3 routes in `routes/crm.ts` (`GET /attribution`, `PUT /attribution/spend` [`workspace.operations.write` + `CRM_ATTRIBUTION_SPEND_UPDATED` `AuditLog`], `GET /attribution/export`) & OpenAPI 3.1; built `CrmRevenueAttributionCard.tsx` (window switcher, 5-card KPI strip, channel ROI table with revenue-share bars & ROAS/CAC badges, inline channel spend editor, 6-month stacked revenue bar chart, stage funnel, top accounts) wired as 7th tab (`Revenue Attribution`) in `CrmFoundationCard.tsx`; **354/354 server tests passing** (59 suites, 0 failures) + full server/web/mobile builds passing (`PHASE109_VERIFIED_OK`). |
 | **P110** | CRM Verification Suite, Posture Audit & Stage 11 Sign-Off | Yes | Yes | Yes | Yes | Built runtime `crmPosture.ts` (`getCrmPosture()` reporting 100/100 score across all 10 Stage 11 controls + live capability counts) exposed on `GET /api/ready` (`app.ts`); added 4-test cross-engine E2E verification, constant-time secret/token & OWASP CSV formula neutralization suite (`crmPosture.test.ts`); added `verify:crm` script (**39/39 Stage 11 CRM tests** across 10 suites passing); verified **365/365 total tests** (358 server across 60 suites + 7 shared, 0 failures) + full server/web/mobile builds (`PHASE110_STAGE11_VERIFIED_OK`). **Stage 11 Complete.** |
 
+## Stage 12: Marketing Automation (P111–P120)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P111** | Event-Driven Automation Engine (`MarketingWorkflow`, `WorkflowRun`, `WorkflowStepLog`) | Yes | Yes | Yes | Yes | Added 3 relational Prisma models (`MarketingWorkflow`, `WorkflowRun`, `WorkflowStepLog`) wired to `Business` (`prisma validate && prisma generate` verified); built zero-dependency `workflowEngine.ts` + 4 unit tests (8 triggers, 8 step types, trigger filter matcher, condition evaluator, safe `{{variable}}` interpolation, SHA-256 event idempotency keys, IST `21:00–09:00` quiet-hours deferral, KPI summary, OWASP formula-safe CSV export); built runtime `services/workflowExecutor.ts` (`executeWorkflowById`, `dispatchAutomationEvent`) & REST router `routes/workflows.ts` mounted at `/api/workflows` & `/api/v1/workflows` (`workspace.marketing.manage` RBAC + `AuditLog`) + OpenAPI 3.1; built `WorkflowEngineCard.tsx` mounted under `Event Workflows` tab in `Automation.tsx`; **369/369 total tests** (362 server across 61 suites + 7 shared, 0 failures) + full server/web/mobile builds passing (`PHASE111_VERIFIED_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -182,7 +188,7 @@
 | Stage 09 | P081–P090 | Social Media Publishing | Complete (10/10) |
 | Stage 10 | P091–P100 | WhatsApp & Communication Engine | Complete (10/10) |
 | Stage 11 | P101–P110 | CRM & Lead Management | Complete (10/10) |
-| Stage 12 | P111–P120 | Marketing Automation | Not Started |
+| Stage 12 | P111–P120 | Marketing Automation | In Progress (1/10) |
 | Stage 13 | P121–P130 | AI Agents & Business Intelligence | Not Started |
 | Stage 14 | P131–P140 | Subscription, Billing & Credits | Not Started |
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Not Started |

@@ -2571,6 +2571,64 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/workflows": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "List workspace event-driven MarketingWorkflows, portfolio KPI summary, and trigger/step catalog",
+          responses: { "200": { description: "Workflows list, summary KPIs, and catalog" } },
+        },
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a new event-driven MarketingWorkflow with validated steps, trigger filters, daily caps, and IST quiet hours (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Created workflow" }, "400": { description: "Invalid step or trigger config" } },
+        },
+      },
+      "/workflows/{id}": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get a single MarketingWorkflow along with its 25 most recent WorkflowRuns and step logs",
+          responses: { "200": { description: "Workflow detail with runs" }, "404": { description: "Workflow not found" } },
+        },
+        patch: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update a MarketingWorkflow's status, trigger config, steps, or frequency caps (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated workflow" } },
+        },
+        delete: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a MarketingWorkflow and its run history (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Workflow deleted" } },
+        },
+      },
+      "/workflows/{id}/trigger": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Manually trigger or dry-run test a MarketingWorkflow with sample or real contact payload and return step-by-step execution logs (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Executed WorkflowRun with step logs" } },
+        },
+      },
+      "/workflows/runs": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "List recent WorkflowRuns across the workspace with optional workflowId and status filters",
+          responses: { "200": { description: "Workflow runs with step logs" } },
+        },
+      },
+      "/workflows/runs/export": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export recent WorkflowRuns as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

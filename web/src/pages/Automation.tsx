@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, CalendarDays, FileText, MessageCircle, PackageSearch, PhoneCall, Play, Receipt, ShoppingBag } from "lucide-react";
+import { BellRing, CalendarDays, FileText, MessageCircle, PackageSearch, PhoneCall, Play, Receipt, ShoppingBag, Zap } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Toggle, cx, errorText, useToast } from "../components/ui";
+import { WorkflowEngineCard } from "../components/WorkflowEngineCard";
 import { api, post, put } from "../lib/api";
 import { dateIN, prettyPhone, timeAgo, toRupeeInput, toPaise } from "../lib/format";
 import type { AutomationRule, MessageLog } from "../lib/types";
@@ -11,6 +12,7 @@ const ICONS = { PAYMENT_REMINDER: BellRing, INVOICE_WHATSAPP: FileText, PAYMENT_
 export function AutomationPage() {
   const qc = useQueryClient();
   const toast = useToast();
+  const [activeTab, setActiveTab] = useState<"workflows" | "rules">("workflows");
   const { data, isLoading } = useQuery({ queryKey: ["automations"], queryFn: () => api<{ rules: AutomationRule[]; providers: { whatsapp: string; voice: string } }>("/automations") });
   const [channel, setChannel] = useState<"" | "WHATSAPP" | "CALL">("");
   const { data: messages } = useQuery({ queryKey: ["messages", channel], queryFn: () => api<MessageLog[]>(`/messages${channel ? `?channel=${channel}` : ""}`) });
@@ -35,8 +37,35 @@ export function AutomationPage() {
 
   return (
     <>
-      <PageHeader title="Automation" subtitle="WhatsApp aur call apne aap. Aap dukaan sambhaliye, reminders Depioro bhejega." />
+      <PageHeader title="Automation" subtitle="Event-driven marketing workflows, WhatsApp journeys & automated reminders." />
 
+      <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => setActiveTab("workflows")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
+            activeTab === "workflows" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
+          )}
+        >
+          <Zap className="size-4" /> Event Workflows
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("rules")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
+            activeTab === "rules" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
+          )}
+        >
+          <BellRing className="size-4" /> Core Rules & Logs
+        </button>
+      </div>
+
+      {activeTab === "workflows" ? (
+        <WorkflowEngineCard />
+      ) : (
+        <>
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <ProviderCard icon={<MessageCircle className="size-5" />} title="WhatsApp" live={live.whatsapp} liveText="Connected to WhatsApp Business Cloud API" mockText="Test mode: messages are logged, not delivered. Add WhatsApp Cloud API keys in server/.env to go live." />
         <ProviderCard icon={<PhoneCall className="size-5" />} title="Automated calls" live={live.voice} liveText="Connected to Twilio voice (Hindi text-to-speech)" mockText="Test mode: calls are logged, not placed. Add Twilio keys in server/.env to go live." />
@@ -116,6 +145,8 @@ export function AutomationPage() {
           </ul>
         )}
       </Card>
+        </>
+      )}
     </>
   );
 }

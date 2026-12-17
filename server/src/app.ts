@@ -48,6 +48,7 @@ import { reportsRouter } from "./routes/reports.js";
 import { supportRouter } from "./routes/support.js";
 import { whatsappCloudRouter } from "./routes/whatsappCloud.js";
 import { whatsappWebhookRouter } from "./routes/whatsappWebhook.js";
+import { workflowsRouter } from "./routes/workflows.js";
 import { serveStoredImage, UPLOAD_DIR } from "./services/images.js";
 
 const authLimiter = createRateLimiter({
@@ -222,6 +223,7 @@ export function createApp() {
   app.use("/api/meta-social", ...authed, metaRouter);
   app.use("/api/whatsapp", ...authed, whatsappCloudRouter);
   app.use("/api/crm", ...authed, crmRouter);
+  app.use("/api/workflows", ...authed, workflowsRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

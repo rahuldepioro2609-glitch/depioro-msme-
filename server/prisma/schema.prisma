@@ -294,9 +294,12 @@ model Business {
   webhooks       WorkspaceWebhook[]
   crmPipelines   CrmPipeline[]
   crmStages      CrmPipelineStage[]
-  crmLeads       CrmLead[]
-  crmActivities  CrmLeadActivity[]
-  crmTags        CrmTag[]
+  crmLeads           CrmLead[]
+  crmActivities      CrmLeadActivity[]
+  crmTags            CrmTag[]
+  marketingWorkflows MarketingWorkflow[]
+  workflowRuns       WorkflowRun[]
+  workflowStepLogs   WorkflowStepLog[]
 
   @@index([ownerId])
   @@index([ownerId, archivedAt])
@@ -1229,4 +1232,83 @@ model CrmTag {
 
   @@unique([businessId, name])
   @@index([businessId, createdAt])
+}
+
+// ---------- Stage 12: Marketing Automation ----------
+
+model MarketingWorkflow {
+  id                      String            @id @default(cuid())
+  businessId              String
+  business                Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name                    String
+  description             String?
+  triggerType             String            // LEAD_CREATED | LEAD_STAGE_CHANGED | ORDER_PLACED | INVOICE_PAID | REVIEW_RECEIVED | KHATA_DUE_THRESHOLD | TAG_ADDED | MANUAL_TRIGGER
+  triggerConfig           Json              @default("{}")
+  status                  String            @default("DRAFT") // DRAFT | ACTIVE | PAUSED | ARCHIVED
+  steps                   Json              @default("[]")
+  maxRunsPerContactPerDay Int               @default(3)
+  cooldownMinutes         Int               @default(60)
+  respectQuietHours       Boolean           @default(true)
+  version                 Int               @default(1)
+  totalRuns               Int               @default(0)
+  completedRuns           Int               @default(0)
+  failedRuns              Int               @default(0)
+  lastTriggeredAt         DateTime?
+  createdById             String?
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+  runs                    WorkflowRun[]
+  stepLogs                WorkflowStepLog[]
+
+  @@index([businessId, status, updatedAt])
+  @@index([businessId, triggerType, status])
+}
+
+model WorkflowRun {
+  id               String            @id @default(cuid())
+  businessId       String
+  business         Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  workflowId       String
+  workflow         MarketingWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  triggerEvent     String
+  idempotencyKey   String?
+  contactKey       String?
+  contactName      String?
+  contactPhone     String?
+  status           String            @default("RUNNING") // PENDING | RUNNING | WAITING | COMPLETED | FAILED | SKIPPED | CANCELLED
+  currentStepIndex Int               @default(0)
+  context          Json              @default("{}")
+  nextResumeAt     DateTime?
+  error            String?
+  startedAt        DateTime          @default(now())
+  completedAt      DateTime?
+  createdAt        DateTime          @default(now())
+  stepLogs         WorkflowStepLog[]
+
+  @@unique([workflowId, idempotencyKey])
+  @@index([businessId, status, createdAt])
+  @@index([workflowId, createdAt])
+  @@index([status, nextResumeAt])
+}
+
+model WorkflowStepLog {
+  id         String            @id @default(cuid())
+  businessId String
+  business   Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  runId      String
+  run        WorkflowRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  workflowId String
+  workflow   MarketingWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  stepId     String
+  stepIndex  Int
+  stepType   String            // SEND_WHATSAPP | SEND_SMS | ADD_CRM_TAG | CREATE_FOLLOWUP_TASK | CREATE_NOTIFICATION | CONDITION | DELAY | WEBHOOK
+  status     String            // SUCCESS | FAILED | SKIPPED | WAITING
+  input      Json?
+  output     Json?
+  error      String?
+  durationMs Int               @default(0)
+  executedAt DateTime          @default(now())
+
+  @@index([runId, stepIndex])
+  @@index([businessId, executedAt])
 }
