@@ -24,6 +24,7 @@ import { api, del, patch, post, put } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
 import { Contact360Panel } from "./Contact360Panel";
+import { CrmLeadCaptureCard } from "./CrmLeadCaptureCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Textarea, errorText, useToast } from "./ui";
 
 interface CrmStage {
@@ -145,6 +146,7 @@ export function CrmFoundationCard() {
   const { can } = useAuth();
   const canWrite = can("workspace.operations.write");
 
+  const [crmSection, setCrmSection] = useState<"pipeline" | "capture">("pipeline");
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [q, setQ] = useState("");
   const [stageFilter, setStageFilter] = useState("");
@@ -267,6 +269,32 @@ export function CrmFoundationCard() {
 
   return (
     <div className="space-y-4">
+      {/* Top-level CRM Workspace Switcher */}
+      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setCrmSection("pipeline")}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            crmSection === "pipeline" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {tr("Deal Pipeline")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setCrmSection("capture")}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            crmSection === "capture" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {tr("Multi-Channel Lead Capture")}
+        </button>
+      </div>
+
+      {crmSection === "capture" ? (
+        <CrmLeadCaptureCard />
+      ) : (
+        <>
       {/* Pipeline KPI Strip */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Card className="p-4">
@@ -829,6 +857,8 @@ export function CrmFoundationCard() {
           onSaved={invalidateCrm}
           onClose={() => setSelectedLeadId(null)}
         />
+      )}
+        </>
       )}
     </div>
   );

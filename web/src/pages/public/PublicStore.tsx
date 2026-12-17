@@ -99,6 +99,9 @@ export function PublicStorePage() {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
   const [checkout, setCheckout] = useState(false);
+  const [inquireOpen, setInquireOpen] = useState(() => new URLSearchParams(window.location.search).get("inquire") === "1");
+  const [inquireDone, setInquireDone] = useState<string | null>(null);
+  const [inquireForm, setInquireForm] = useState({ name: "", phone: "", email: "", productInterest: "", notes: "" });
   const [placed, setPlaced] = useState<{ number: number; total: number } | null>(null);
   const [form, setForm] = useState({ customerName: "", customerPhone: "", address: "", note: "" });
 
@@ -115,6 +118,27 @@ export function PublicStorePage() {
       setPlaced(o);
       setCart({});
       setCheckout(false);
+    },
+  });
+
+  const inquire = useMutation({
+    mutationFn: () => {
+      const qs = new URLSearchParams(window.location.search);
+      return post<{ message: string }>(`/public/store/${slug}/inquire`, {
+        channel: "MICROSITE",
+        name: inquireForm.name,
+        phone: inquireForm.phone || null,
+        email: inquireForm.email || null,
+        productInterest: inquireForm.productInterest || null,
+        notes: inquireForm.notes || null,
+        utmSource: qs.get("utm_source"),
+        utmMedium: qs.get("utm_medium"),
+        utmCampaign: qs.get("utm_campaign"),
+      });
+    },
+    onSuccess: (res) => {
+      setInquireDone(res.message);
+      setInquireForm({ name: "", phone: "", email: "", productInterest: "", notes: "" });
     },
   });
 
@@ -204,6 +228,16 @@ export function PublicStorePage() {
             <a href={`https://wa.me/${b.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">
               <MessageCircle className="size-3.5" /> WhatsApp
             </a>
+            <button
+              type="button"
+              onClick={() => {
+                setInquireDone(null);
+                setInquireOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 font-semibold text-slate-900 shadow-sm hover:bg-white/90"
+            >
+              <Phone className="size-3.5" /> Request Callback
+            </button>
             {(b.address || b.city) && <span className="rounded-full bg-white/15 px-3 py-1.5">{[b.address, b.city].filter(Boolean).join(", ")}</span>}
             {b.websiteUrl && (
               <a href={b.websiteUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">
@@ -424,6 +458,55 @@ export function PublicStorePage() {
               </button>
               <p className="text-center text-xs text-slate-500">Pay on delivery or via UPI. Order updates come on WhatsApp.</p>
             </form>
+          </div>
+        </div>
+      )}
+
+      {inquireOpen && (
+        <div className="fixed inset-0 z-30 flex items-end justify-center bg-slate-900/40 sm:items-center" onClick={() => setInquireOpen(false)}>
+          <div className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-md sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-bold">Request Callback / Enquiry</h2>
+              <button onClick={() => setInquireOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100" aria-label="Close">
+                <X className="size-5" />
+              </button>
+            </div>
+            {inquireDone ? (
+              <div className="py-6 text-center">
+                <CheckCircle2 className="mx-auto size-12 text-emerald-500" />
+                <p className="mt-3 text-base font-bold text-slate-900">Enquiry Sent!</p>
+                <p className="mt-1 text-sm text-slate-600">{inquireDone}</p>
+                <Button className="mt-5 w-full" onClick={() => setInquireOpen(false)}>Done</Button>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  inquire.mutate();
+                }}
+                className="space-y-3"
+              >
+                <Field label="Your name">
+                  <Input required value={inquireForm.name} onChange={(e) => setInquireForm({ ...inquireForm, name: e.target.value })} />
+                </Field>
+                <Field label="Mobile / WhatsApp">
+                  <Input required inputMode="numeric" maxLength={10} value={inquireForm.phone} onChange={(e) => setInquireForm({ ...inquireForm, phone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" />
+                </Field>
+                <Field label="Email (optional)">
+                  <Input type="email" value={inquireForm.email} onChange={(e) => setInquireForm({ ...inquireForm, email: e.target.value })} />
+                </Field>
+                <Field label="Product / service interest (optional)">
+                  <Input value={inquireForm.productInterest} onChange={(e) => setInquireForm({ ...inquireForm, productInterest: e.target.value })} placeholder="Bulk order, pricing, demo..." />
+                </Field>
+                <Field label="Message (optional)">
+                  <Textarea value={inquireForm.notes} onChange={(e) => setInquireForm({ ...inquireForm, notes: e.target.value })} className="min-h-16" />
+                </Field>
+                {inquire.error && <p className="text-sm text-red-600">{errorText(inquire.error)}</p>}
+                <button type="submit" disabled={inquire.isPending} className="w-full rounded-xl py-3 font-semibold text-white disabled:opacity-60" style={{ background: color }}>
+                  {inquire.isPending ? "Sending…" : "Send Enquiry"}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}

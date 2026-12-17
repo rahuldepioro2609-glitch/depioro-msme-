@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
+import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
 import { buildContact360Profile, formatContact360TimelineCsv } from "../lib/contact360.js";
@@ -9,9 +10,6 @@ import {
   CRM_LEAD_SOURCES,
   CRM_LEAD_STATUSES,
   CRM_LEAD_TEMPERATURES,
-  DEFAULT_CRM_PIPELINE_NAME,
-  DEFAULT_CRM_STAGES,
-  STARTER_CRM_TAGS,
   computeInitialLeadScore,
   formatCrmLeadsCsv,
   normalizeCrmPhone,
@@ -21,6 +19,15 @@ import {
   summarizeCrmPipeline,
 } from "../lib/crmFoundation.js";
 import {
+  CRM_CAPTURE_CHANNELS,
+  CRM_CAPTURE_RULE_TYPE,
+  buildCaptureEmbedSnippets,
+  formatCaptureAnalyticsCsv,
+  generateCaptureWebhookSecret,
+  normalizeCaptureConfig,
+  summarizeCaptureMetrics,
+} from "../lib/crmLeadCapture.js";
+import {
   CRM_LEAD_SORT_OPTIONS,
   buildKanbanBoard,
   buildStageReorderPlan,
@@ -29,80 +36,13 @@ import {
 } from "../lib/crmPipelineBoard.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
+import {
+  captureLeadIntoCrm,
+  ensureDefaultCrmSetup,
+  getOrCreateCaptureConfig,
+} from "../services/crmCapture.js";
 
 export const crmRouter = Router();
-
-/**
- * Ensures the workspace has a default MSME Sales Pipeline, its 7 stages, and starter tags.
- * Idempotent and safe under concurrent requests.
- */
-async function ensureDefaultCrmSetup(businessId: string) {
-  let pipeline = await prisma.crmPipeline.findFirst({
-    where: { businessId, isDefault: true },
-    include: { stages: { orderBy: { position: "asc" } } },
-  });
-
-  if (!pipeline) {
-    pipeline = await prisma.crmPipeline.upsert({
-      where: { businessId_name: { businessId, name: DEFAULT_CRM_PIPELINE_NAME } },
-      create: {
-        businessId,
-        name: DEFAULT_CRM_PIPELINE_NAME,
-        isDefault: true,
-        stages: {
-          create: DEFAULT_CRM_STAGES.map((s) => ({
-            businessId,
-            name: s.name,
-            slug: s.slug,
-            position: s.position,
-            color: s.color,
-            winProbability: s.winProbability,
-            isWon: s.isWon,
-            isLost: s.isLost,
-          })),
-        },
-      },
-      update: { isDefault: true },
-      include: { stages: { orderBy: { position: "asc" } } },
-    });
-  }
-
-  if (pipeline.stages.length === 0) {
-    await prisma.crmPipelineStage.createMany({
-      data: DEFAULT_CRM_STAGES.map((s) => ({
-        pipelineId: pipeline!.id,
-        businessId,
-        name: s.name,
-        slug: s.slug,
-        position: s.position,
-        color: s.color,
-        winProbability: s.winProbability,
-        isWon: s.isWon,
-        isLost: s.isLost,
-      })),
-      skipDuplicates: true,
-    });
-    pipeline = await prisma.crmPipeline.findUniqueOrThrow({
-      where: { id: pipeline.id },
-      include: { stages: { orderBy: { position: "asc" } } },
-    });
-  }
-
-  const existingTagCount = await prisma.crmTag.count({ where: { businessId } });
-  if (existingTagCount === 0) {
-    await prisma.crmTag.createMany({
-      data: STARTER_CRM_TAGS.map((t) => ({
-        businessId,
-        name: t.name,
-        color: t.color,
-        description: t.description,
-      })),
-      skipDuplicates: true,
-    });
-  }
-
-  return pipeline;
-}
 
 const createLeadSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -1146,3 +1086,181 @@ crmRouter.post(
     res.json({ customer, lead: updatedLead, createdNew });
   },
 );
+
+// ---------------------------------------------------------------- Phase 104: Multi-Channel Lead Capture
+
+// GET /api/crm/capture — Lead capture config, embed snippets & per-channel performance metrics
+crmRouter.get("/capture", async (req, res) => {
+  const b = biz(req);
+  const [captureConfig, pipeline, leads] = await Promise.all([
+    getOrCreateCaptureConfig(b.id),
+    ensureDefaultCrmSetup(b.id),
+    prisma.crmLead.findMany({
+      where: { businessId: b.id },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        source: true,
+        status: true,
+        estimatedValuePaise: true,
+        tags: true,
+        createdAt: true,
+        stage: { select: { name: true, color: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    }),
+  ]);
+
+  const summary = summarizeCaptureMetrics(leads, captureConfig);
+  const apiBaseUrl = `${req.protocol}://${req.get("host")}`;
+  const snippets = buildCaptureEmbedSnippets({
+    storeSlug: b.storeSlug,
+    businessName: b.name,
+    apiBaseUrl,
+    webUrl: config.webUrl,
+    webhookSecret: captureConfig.webhookSecret,
+  });
+
+  res.json({
+    config: captureConfig,
+    stages: pipeline.stages,
+    summary,
+    snippets,
+    recentCaptured: leads.slice(0, 12),
+  });
+});
+
+// PUT /api/crm/capture/config — Update channel toggles, automation rules & optional secret rotation
+crmRouter.put(
+  "/capture/config",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const current = await getOrCreateCaptureConfig(b.id);
+    const data = z
+      .object({
+        enabled: z.boolean().optional(),
+        autoCreateCustomer: z.boolean().optional(),
+        notifyOwner: z.boolean().optional(),
+        dedupeOpenLeads: z.boolean().optional(),
+        defaultStageSlug: z.string().trim().min(1).max(60).optional(),
+        rotateSecret: z.boolean().optional(),
+        channels: z
+          .record(
+            z.enum(CRM_CAPTURE_CHANNELS),
+            z.object({
+              enabled: z.boolean(),
+              defaultTags: z.array(z.string()).max(10).optional(),
+            }),
+          )
+          .optional(),
+      })
+      .parse(req.body ?? {});
+
+    const nextConfig = normalizeCaptureConfig({
+      ...current,
+      ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
+      ...(data.autoCreateCustomer !== undefined ? { autoCreateCustomer: data.autoCreateCustomer } : {}),
+      ...(data.notifyOwner !== undefined ? { notifyOwner: data.notifyOwner } : {}),
+      ...(data.dedupeOpenLeads !== undefined ? { dedupeOpenLeads: data.dedupeOpenLeads } : {}),
+      ...(data.defaultStageSlug !== undefined ? { defaultStageSlug: data.defaultStageSlug } : {}),
+      webhookSecret: data.rotateSecret ? generateCaptureWebhookSecret() : current.webhookSecret,
+      channels: data.channels
+        ? {
+            ...current.channels,
+            ...Object.fromEntries(
+              Object.entries(data.channels).map(([k, v]) => [
+                k,
+                {
+                  enabled: v.enabled,
+                  defaultTags: v.defaultTags
+                    ? normalizeCrmTags(v.defaultTags)
+                    : current.channels[k as keyof typeof current.channels].defaultTags,
+                },
+              ]),
+            ),
+          }
+        : current.channels,
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: CRM_CAPTURE_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: CRM_CAPTURE_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as object,
+      },
+      update: {
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as object,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_CAPTURE_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: { enabled: nextConfig.enabled, rotatedSecret: Boolean(data.rotateSecret) },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: nextConfig });
+  },
+);
+
+// POST /api/crm/capture/test — Simulate or manually ingest a multi-channel lead into CRM
+crmRouter.post(
+  "/capture/test",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const data = z
+      .object({
+        channel: z.enum(CRM_CAPTURE_CHANNELS),
+        name: z.string().trim().min(1).max(100),
+        phone: z.string().trim().max(30).optional().nullable(),
+        email: z.string().trim().email().max(120).optional().nullable().or(z.literal("")),
+        company: z.string().trim().max(100).optional().nullable(),
+        productInterest: z.string().trim().max(160).optional().nullable(),
+        notes: z.string().trim().max(500).optional().nullable(),
+        estimatedValuePaise: z.number().int().min(0).max(1_000_000_000).optional(),
+        utmCampaign: z.string().trim().max(60).optional().nullable(),
+      })
+      .parse(req.body ?? {});
+
+    try {
+      const result = await captureLeadIntoCrm(b.id, data, {
+        actorId: req.userId,
+        ip: req.ip,
+        bypassDisabled: true,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : "Invalid lead payload");
+    }
+  },
+);
+
+// GET /api/crm/capture/export — OWASP formula-safe CSV of multi-channel capture metrics
+crmRouter.get("/capture/export", async (req, res) => {
+  const b = biz(req);
+  const [captureConfig, leads] = await Promise.all([
+    getOrCreateCaptureConfig(b.id),
+    prisma.crmLead.findMany({
+      where: { businessId: b.id },
+      select: { id: true, source: true, status: true, estimatedValuePaise: true, tags: true, createdAt: true },
+      take: 500,
+    }),
+  ]);
+  const summary = summarizeCaptureMetrics(leads, captureConfig);
+  const csv = formatCaptureAnalyticsCsv(summary);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-capture-channels.csv"');
+  res.send(csv);
+});

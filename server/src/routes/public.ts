@@ -20,6 +20,8 @@ import {
   normalizeEvergreenPolicy,
   SOCIAL_EVERGREEN_RULE_TYPE,
 } from "../lib/socialEvergreen.js";
+import { CRM_CAPTURE_CHANNELS, verifyCaptureWebhookSecret } from "../lib/crmLeadCapture.js";
+import { captureLeadIntoCrm, getOrCreateCaptureConfig } from "../services/crmCapture.js";
 import { onOrderPlaced } from "../services/automation.js";
 
 /** Unauthenticated endpoints used by customers: online store, shared bills and pay pages. */
@@ -562,4 +564,105 @@ publicRouter.get("/bio/:slug", async (req, res) => {
 
   res.setHeader("Cache-Control", "public, max-age=180");
   res.json(payload);
+});
+
+// ---------------------------------------------------------------- public multi-channel lead capture (Phase 104)
+
+const publicInquireSchema = z.object({
+  channel: z.enum(["MICROSITE", "WEB_FORM"]).default("MICROSITE"),
+  name: z.string().trim().min(1).max(100),
+  phone: z.string().trim().max(30).optional().nullable(),
+  email: z.string().trim().email().max(120).optional().nullable().or(z.literal("")),
+  company: z.string().trim().max(100).optional().nullable(),
+  productInterest: z.string().trim().max(160).optional().nullable(),
+  notes: z.string().trim().max(1000).optional().nullable(),
+  utmSource: z.string().trim().max(60).optional().nullable(),
+  utmMedium: z.string().trim().max(60).optional().nullable(),
+  utmCampaign: z.string().trim().max(60).optional().nullable(),
+});
+
+publicRouter.post("/store/:slug/inquire", async (req, res) => {
+  const b = await prisma.business.findUnique({
+    where: { storeSlug: param(req, "slug") },
+    select: { id: true, name: true, storeEnabled: true, archivedAt: true },
+  });
+  if (!b || !b.storeEnabled || b.archivedAt) throw notFound("Store");
+
+  const data = publicInquireSchema.parse(req.body ?? {});
+  try {
+    const result = await captureLeadIntoCrm(
+      b.id,
+      {
+        channel: data.channel,
+        name: data.name,
+        phone: data.phone,
+        email: data.email,
+        company: data.company,
+        productInterest: data.productInterest,
+        notes: data.notes,
+        utmSource: data.utmSource,
+        utmMedium: data.utmMedium,
+        utmCampaign: data.utmCampaign,
+      },
+      { ip: req.ip },
+    );
+    if (!result.captured) {
+      throw new HttpError(403, "Lead capture is currently paused for this channel");
+    }
+    res.status(201).json({
+      ok: true,
+      leadId: result.lead.id,
+      deduplicated: result.deduplicated,
+      message: `Thank you! ${b.name} has received your enquiry.`,
+    });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, err instanceof Error ? err.message : "Invalid enquiry details");
+  }
+});
+
+const webhookCaptureSchema = z.object({
+  channel: z.enum(CRM_CAPTURE_CHANNELS).default("LEAD_ADS"),
+  name: z.string().trim().min(1).max(100),
+  phone: z.string().trim().max(30).optional().nullable(),
+  email: z.string().trim().email().max(120).optional().nullable().or(z.literal("")),
+  company: z.string().trim().max(100).optional().nullable(),
+  productInterest: z.string().trim().max(160).optional().nullable(),
+  notes: z.string().trim().max(1000).optional().nullable(),
+  estimatedValuePaise: z.number().int().min(0).max(1_000_000_000).optional(),
+  tags: z.array(z.string()).max(10).optional(),
+  utmSource: z.string().trim().max(60).optional().nullable(),
+  utmMedium: z.string().trim().max(60).optional().nullable(),
+  utmCampaign: z.string().trim().max(60).optional().nullable(),
+  externalRef: z.string().trim().max(120).optional().nullable(),
+});
+
+publicRouter.post("/crm/capture/:slug", async (req, res) => {
+  const b = await prisma.business.findUnique({
+    where: { storeSlug: param(req, "slug") },
+    select: { id: true, name: true, archivedAt: true },
+  });
+  if (!b || b.archivedAt) throw notFound("Workspace");
+
+  const cfg = await getOrCreateCaptureConfig(b.id);
+  const providedKey = String(req.headers["x-depioro-capture-key"] ?? "");
+  if (!verifyCaptureWebhookSecret(cfg.webhookSecret, providedKey)) {
+    throw new HttpError(401, "Invalid capture webhook key");
+  }
+
+  const data = webhookCaptureSchema.parse(req.body ?? {});
+  try {
+    const result = await captureLeadIntoCrm(b.id, data, { ip: req.ip });
+    if (!result.captured) {
+      throw new HttpError(403, `Capture channel ${data.channel} is disabled`);
+    }
+    res.status(201).json({
+      ok: true,
+      leadId: result.lead.id,
+      deduplicated: result.deduplicated,
+    });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, err instanceof Error ? err.message : "Invalid capture payload");
+  }
 });

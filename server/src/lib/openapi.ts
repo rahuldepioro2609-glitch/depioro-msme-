@@ -2332,6 +2332,52 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Linked Customer and updated CrmLead" } },
         },
       },
+      "/crm/capture": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get multi-channel lead capture config, HTML/Microsite/Webhook embed snippets, and per-channel conversion KPIs across Web, Microsite, WhatsApp, GBP, and Lead Ads",
+          responses: { "200": { description: "Capture config, channel metrics, snippets, and recent leads" } },
+        },
+      },
+      "/crm/capture/config": {
+        put: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update multi-channel lead capture toggles, auto-customer creation, open-lead deduplication, default stage, or rotate webhook key (requires workspace.operations.write)",
+          responses: { "200": { description: "Updated capture configuration" } },
+        },
+      },
+      "/crm/capture/test": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Simulate or manually ingest a multi-channel lead into the CRM pipeline (requires workspace.operations.write)",
+          responses: { "201": { description: "Captured or deduplicated CRM lead" } },
+        },
+      },
+      "/crm/capture/export": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export multi-channel lead capture performance and conversion metrics as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
+      "/public/store/{slug}/inquire": {
+        post: {
+          tags: ["Public"],
+          summary: "Public microsite or embedded web-form callback/enquiry capture endpoint into workspace CRM",
+          responses: { "201": { description: "Enquiry captured into CRM" }, "403": { description: "Channel disabled" } },
+        },
+      },
+      "/public/crm/capture/{slug}": {
+        post: {
+          tags: ["Public"],
+          summary: "Authenticated webhook receiver (X-Depioro-Capture-Key) for Meta/Google Lead Ads, GBP, and external lead sources",
+          responses: { "201": { description: "Lead captured or deduplicated" }, "401": { description: "Invalid capture key" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

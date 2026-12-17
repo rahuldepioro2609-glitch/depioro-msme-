@@ -28,6 +28,7 @@ import {
   normalizeWhatsAppCloudConfig,
   WHATSAPP_CLOUD_CONFIG_RULE_TYPE,
 } from "../lib/whatsappLifecycle.js";
+import { captureLeadIntoCrm } from "../services/crmCapture.js";
 import { sendWhatsAppTextMessage } from "../providers/whatsapp.js";
 
 export const whatsappWebhookRouter = Router();
@@ -417,6 +418,17 @@ whatsappWebhookRouter.post("/", async (req, res) => {
         },
       });
       inboundIngested += 1;
+
+      // Phase 104: Automatically capture/update WhatsApp inbound inquiry into CRM Pipeline
+      if (!consentCmd) {
+        captureLeadIntoCrm(businessId, {
+          channel: "WHATSAPP",
+          name: customer?.name ?? inMsg.contactName ?? normalized,
+          phone: normalized,
+          notes: inMsg.body.slice(0, 400),
+          externalRef: inMsg.id,
+        }).catch(() => {});
+      }
 
       // Automated Chatbot Flows, Keyword Auto-Responders & IST Away Rules (Phase 94)
       if (!consentCmd && !updatedThread.optedOut) {
