@@ -2637,6 +2637,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Simulation traces, validation report, and visual graph" } },
         },
       },
+      "/workflows/recipes": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "List prebuilt Indian MSME Local Growth Recipes with vertical recommendations, installed status, category/search filtering, and supported languages",
+          responses: { "200": { description: "Growth recipe catalog and summary counts" } },
+        },
+      },
+      "/workflows/recipes/{key}/install": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "1-click install a prebuilt Local Growth Recipe into the workspace in Hinglish, English, or Hindi as DRAFT or ACTIVE (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Installed MarketingWorkflow and blueprint validation report" }, "404": { description: "Recipe not found" } },
+        },
+      },
       "/workflows/runs": {
         get: {
           tags: ["Marketing Automation"],

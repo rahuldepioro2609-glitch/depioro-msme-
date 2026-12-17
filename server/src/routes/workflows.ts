@@ -25,6 +25,14 @@ import {
   WORKFLOW_TRIGGER_CATALOG,
   WORKFLOW_TRIGGER_TYPES,
 } from "../lib/workflowEngine.js";
+import {
+  listWorkflowRecipes,
+  materializeWorkflowRecipe,
+  RECIPE_CATEGORIES,
+  RECIPE_LANGUAGES,
+  RECIPE_VERTICALS,
+  summarizeRecipeCatalog,
+} from "../lib/workflowRecipes.js";
 import { executeWorkflowById } from "../services/workflowExecutor.js";
 
 export const workflowsRouter = Router();
@@ -73,6 +81,12 @@ const simulateBlueprintSchema = blueprintPreviewSchema.extend({
       invoiceNumber: z.string().trim().max(40).optional(),
     })
     .optional(),
+});
+
+const installRecipeSchema = z.object({
+  language: z.enum(RECIPE_LANGUAGES).optional(),
+  customName: z.string().trim().min(2).max(100).optional(),
+  activateImmediately: z.boolean().optional(),
 });
 
 const triggerWorkflowSchema = z.object({
@@ -166,6 +180,91 @@ workflowsRouter.post("/simulate", async (req, res) => {
 
   res.json({ validation, simulation, graph });
 });
+
+// GET /api/workflows/recipes — prebuilt Indian MSME local growth recipes
+workflowsRouter.get("/recipes", async (req, res) => {
+  const b = biz(req);
+  const category = typeof req.query.category === "string" ? req.query.category : undefined;
+  const vertical = typeof req.query.vertical === "string" ? req.query.vertical : undefined;
+  const search = typeof req.query.search === "string" ? req.query.search : undefined;
+
+  const existing = await prisma.marketingWorkflow.findMany({
+    where: { businessId: b.id, status: { not: "ARCHIVED" } },
+    select: { name: true },
+  });
+
+  const recipes = listWorkflowRecipes({
+    category,
+    vertical,
+    search,
+    businessCategory: b.category,
+    installedWorkflowNames: existing.map((w) => w.name),
+  });
+  const summary = summarizeRecipeCatalog(recipes);
+
+  res.json({
+    summary,
+    recipes,
+    categories: RECIPE_CATEGORIES,
+    verticals: RECIPE_VERTICALS,
+    languages: RECIPE_LANGUAGES,
+  });
+});
+
+// POST /api/workflows/recipes/:key/install — 1-click install a prebuilt local growth recipe
+workflowsRouter.post(
+  "/recipes/:key/install",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const key = param(req, "key");
+    const body = installRecipeSchema.parse(req.body ?? {});
+    const materialized = materializeWorkflowRecipe(key, {
+      language: body.language,
+      customName: body.customName,
+      activateImmediately: body.activateImmediately,
+    });
+    if (!materialized) throw new HttpError(404, "Growth recipe not found");
+
+    const workflow = await prisma.marketingWorkflow.create({
+      data: {
+        businessId: b.id,
+        name: materialized.name,
+        description: materialized.description,
+        triggerType: materialized.triggerType,
+        triggerConfig: materialized.triggerConfig as Prisma.InputJsonValue,
+        status: materialized.status,
+        steps: materialized.steps as unknown as Prisma.InputJsonValue,
+        maxRunsPerContactPerDay: materialized.maxRunsPerContactPerDay,
+        cooldownMinutes: materialized.cooldownMinutes,
+        respectQuietHours: materialized.respectQuietHours,
+        createdById: req.userId ?? null,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "WORKFLOW_RECIPE_INSTALLED",
+        targetType: "MarketingWorkflow",
+        targetId: workflow.id,
+        meta: {
+          recipeKey: materialized.recipeKey,
+          language: body.language ?? "HINGLISH",
+          status: workflow.status,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({
+      workflow,
+      recipeKey: materialized.recipeKey,
+      validation: materialized.validation,
+    });
+  },
+);
 
 // GET /api/workflows/runs — recent workflow runs across workspace
 workflowsRouter.get("/runs", async (req, res) => {

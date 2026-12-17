@@ -11,6 +11,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Sparkles,
   Trash2,
   XCircle,
   Zap,
@@ -25,6 +26,7 @@ import {
   type BuilderWorkflowRecord,
   type BuilderWorkflowStep,
 } from "./WorkflowVisualBuilder";
+import { WorkflowRecipesModal } from "./WorkflowRecipesModal";
 
 interface MarketingWorkflow extends BuilderWorkflowRecord {
   steps: BuilderWorkflowStep[];
@@ -91,8 +93,9 @@ export function WorkflowEngineCard() {
     queryFn: () => api<{ runs: WorkflowRun[] }>("/workflows/runs?limit=25"),
   });
 
-  // Visual Builder Studio state (null = list view, "NEW" = create mode, MarketingWorkflow = edit mode)
-  const [builderMode, setBuilderMode] = useState<null | "NEW" | MarketingWorkflow>(null);
+  // Visual Builder Studio state (null = list view, "NEW" = create mode, BuilderWorkflowRecord = edit mode)
+  const [builderMode, setBuilderMode] = useState<null | "NEW" | BuilderWorkflowRecord>(null);
+  const [recipesOpen, setRecipesOpen] = useState(false);
   const [testTarget, setTestTarget] = useState<MarketingWorkflow | null>(null);
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
 
@@ -198,6 +201,9 @@ export function WorkflowEngineCard() {
           >
             <Download className="size-3.5" /> Export Runs CSV
           </a>
+          <Button size="sm" variant="secondary" onClick={() => setRecipesOpen(true)}>
+            <Sparkles className="size-3.5 text-brand-500" /> Growth Recipes
+          </Button>
           <Button size="sm" onClick={() => setBuilderMode("NEW")}>
             <Plus className="size-4" /> Open Visual Builder
           </Button>
@@ -212,9 +218,14 @@ export function WorkflowEngineCard() {
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
             Open the visual no-code studio to build, lint, and simulate your first automated customer journey.
           </p>
-          <Button size="sm" className="mt-4" onClick={() => setBuilderMode("NEW")}>
-            <Plus className="size-4" /> Open Visual Builder
-          </Button>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Button size="sm" onClick={() => setRecipesOpen(true)}>
+              <Sparkles className="size-3.5" /> Browse Growth Recipes
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setBuilderMode("NEW")}>
+              <Plus className="size-4" /> Open Visual Builder
+            </Button>
+          </div>
         </Card>
       ) : (
         <div className="grid gap-3">
@@ -394,6 +405,13 @@ export function WorkflowEngineCard() {
           )}
         </Card>
       </div>
+
+      {/* Prebuilt Local Growth Recipes Modal */}
+      <WorkflowRecipesModal
+        open={recipesOpen}
+        onClose={() => setRecipesOpen(false)}
+        onInstalledAndEdit={(wf) => setBuilderMode(wf)}
+      />
 
       {/* Test / Manual Trigger Modal */}
       <Modal open={Boolean(testTarget)} onClose={() => setTestTarget(null)} title={`Run Workflow: ${testTarget?.name ?? ""}`}>
