@@ -28,6 +28,7 @@ import { CrmLeadCaptureCard } from "./CrmLeadCaptureCard";
 import { CrmLeadScoringCard } from "./CrmLeadScoringCard";
 import { CrmSegmentsCard } from "./CrmSegmentsCard";
 import { CrmFollowUpTasksCard } from "./CrmFollowUpTasksCard";
+import { CrmImportDedupeCard } from "./CrmImportDedupeCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Textarea, errorText, useToast } from "./ui";
 
 interface CrmStage {
@@ -149,7 +150,7 @@ export function CrmFoundationCard() {
   const { can } = useAuth();
   const canWrite = can("workspace.operations.write");
 
-  const [crmSection, setCrmSection] = useState<"pipeline" | "capture" | "scoring" | "segments" | "tasks">("pipeline");
+  const [crmSection, setCrmSection] = useState<"pipeline" | "capture" | "scoring" | "segments" | "tasks" | "import">("pipeline");
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [q, setQ] = useState("");
   const [stageFilter, setStageFilter] = useState("");
@@ -319,6 +320,15 @@ export function CrmFoundationCard() {
         >
           {tr("Follow-Ups & Calendar")}
         </button>
+        <button
+          type="button"
+          onClick={() => setCrmSection("import")}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            crmSection === "import" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {tr("Import & Dedupe")}
+        </button>
       </div>
 
       {crmSection === "capture" ? (
@@ -329,6 +339,8 @@ export function CrmFoundationCard() {
         <CrmSegmentsCard />
       ) : crmSection === "tasks" ? (
         <CrmFollowUpTasksCard />
+      ) : crmSection === "import" ? (
+        <CrmImportDedupeCard />
       ) : (
         <>
       {/* Pipeline KPI Strip */}

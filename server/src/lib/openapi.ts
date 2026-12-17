@@ -2507,6 +2507,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "iCalendar .ics subscription feed" }, "401": { description: "Invalid calendar token" } },
         },
       },
+      "/crm/import/template": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download a ready-to-use sample CSV template for bulk CRM lead import",
+          responses: { "200": { description: "Sample CSV template download" } },
+        },
+      },
+      "/crm/import/preview": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Parse CSV/Excel TSV/semicolon data (up to 500 rows), auto-map columns, normalize Indian phones, and preview 3-way deduplication",
+          responses: { "200": { description: "Parsed preview rows, auto-detected column mapping, and duplicate counts" } },
+        },
+      },
+      "/crm/import/commit": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Commit validated bulk CSV/Excel leads into a target CRM stage using SKIP, MERGE, or CREATE_ANYWAY deduplication policy (requires workspace.operations.write)",
+          responses: { "201": { description: "Created, merged, skipped, and invalid row counts" } },
+        },
+      },
+      "/crm/duplicates": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Scan workspace CRM leads for duplicate phone or email clusters and recommend canonical primary records",
+          responses: { "200": { description: "Duplicate lead clusters and scan metrics" } },
+        },
+      },
+      "/crm/duplicates/merge": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Atomically merge duplicate CRM leads into a canonical primary lead, preserving activities, tags, and customer links (requires workspace.operations.write)",
+          responses: { "200": { description: "Merged count and updated primary lead" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

@@ -63,6 +63,13 @@ import {
   type CrmTasksStoreConfig,
 } from "../lib/crmFollowUpTasks.js";
 import {
+  CRM_DEDUPE_POLICIES,
+  buildSampleImportCsv,
+  previewCrmImport,
+  scanWorkspaceDuplicates,
+  type CrmColumnMapping,
+} from "../lib/crmImportDedupe.js";
+import {
   CRM_LEAD_SORT_OPTIONS,
   buildKanbanBoard,
   buildStageReorderPlan,
@@ -2069,3 +2076,401 @@ crmRouter.get("/tasks/export", async (req, res) => {
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-followup-tasks.csv"');
   res.send(csv);
 });
+
+// ---------------------------------------------------------------- Phase 108: CSV/Excel Import & Deduplication
+
+const columnMappingSchema = z
+  .object({
+    name: z.string().nullable().optional(),
+    phone: z.string().nullable().optional(),
+    email: z.string().nullable().optional(),
+    company: z.string().nullable().optional(),
+    source: z.string().nullable().optional(),
+    estimatedValueInr: z.string().nullable().optional(),
+    tags: z.string().nullable().optional(),
+    notes: z.string().nullable().optional(),
+  })
+  .optional();
+
+// GET /api/crm/import/template — Download sample CSV template for bulk lead import
+crmRouter.get("/import/template", (_req, res) => {
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-import-template.csv"');
+  res.send(buildSampleImportCsv());
+});
+
+// POST /api/crm/import/preview — Parse CSV/TSV, auto-map headers & run 3-way deduplication preview
+crmRouter.post("/import/preview", async (req, res) => {
+  const b = biz(req);
+  const data = z
+    .object({
+      rawText: z.string().min(1).max(2_000_000),
+      defaultSource: z.enum(CRM_LEAD_SOURCES).default("IMPORT"),
+      defaultTags: z.array(z.string()).max(10).optional(),
+      mappingOverrides: columnMappingSchema,
+    })
+    .parse(req.body ?? {});
+
+  const [pipeline, existingLeads, existingCustomers] = await Promise.all([
+    ensureDefaultCrmSetup(b.id),
+    prisma.crmLead.findMany({
+      where: { businessId: b.id },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        email: true,
+        company: true,
+        tags: true,
+        notes: true,
+        estimatedValuePaise: true,
+        score: true,
+        status: true,
+        createdAt: true,
+      },
+      take: 2000,
+    }),
+    prisma.customer.findMany({
+      where: { businessId: b.id },
+      select: { id: true, name: true, phone: true },
+      take: 2000,
+    }),
+  ]);
+
+  const preview = previewCrmImport({
+    rawText: data.rawText,
+    mappingOverrides: data.mappingOverrides as Partial<CrmColumnMapping> | undefined,
+    defaultSource: data.defaultSource,
+    defaultTags: data.defaultTags,
+    existingLeads,
+    existingCustomers,
+  });
+
+  res.json({
+    ...preview,
+    stages: pipeline.stages.map((s) => ({ id: s.id, name: s.name })),
+  });
+});
+
+// POST /api/crm/import/commit — Commit validated CSV/TSV leads with SKIP/MERGE/CREATE_ANYWAY deduplication
+crmRouter.post(
+  "/import/commit",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const data = z
+      .object({
+        rawText: z.string().min(1).max(2_000_000),
+        defaultSource: z.enum(CRM_LEAD_SOURCES).default("IMPORT"),
+        defaultTags: z.array(z.string()).max(10).optional(),
+        dedupePolicy: z.enum(CRM_DEDUPE_POLICIES).default("SKIP"),
+        stageId: z.string().trim().optional(),
+        mappingOverrides: columnMappingSchema,
+      })
+      .parse(req.body ?? {});
+
+    const [pipeline, existingLeads, existingCustomers] = await Promise.all([
+      ensureDefaultCrmSetup(b.id),
+      prisma.crmLead.findMany({
+        where: { businessId: b.id },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          email: true,
+          company: true,
+          tags: true,
+          notes: true,
+          estimatedValuePaise: true,
+          score: true,
+          status: true,
+          createdAt: true,
+        },
+        take: 2000,
+      }),
+      prisma.customer.findMany({
+        where: { businessId: b.id },
+        select: { id: true, name: true, phone: true },
+        take: 2000,
+      }),
+    ]);
+
+    const targetStage = data.stageId
+      ? pipeline.stages.find((s) => s.id === data.stageId)
+      : pipeline.stages[0];
+    if (!targetStage) throw new HttpError(400, "Invalid target pipeline stage");
+
+    const preview = previewCrmImport({
+      rawText: data.rawText,
+      mappingOverrides: data.mappingOverrides as Partial<CrmColumnMapping> | undefined,
+      defaultSource: data.defaultSource,
+      defaultTags: data.defaultTags,
+      existingLeads,
+      existingCustomers,
+    });
+
+    const existingById = new Map(existingLeads.map((l) => [l.id, l]));
+    const status = resolveLeadStatusFromStage(targetStage);
+    const now = new Date();
+
+    let createdCount = 0;
+    let mergedCount = 0;
+    let skippedCount = preview.duplicateInFileCount;
+
+    await prisma.$transaction(async (tx) => {
+      for (const row of preview.rows) {
+        if (row.status === "INVALID" || row.status === "DUPLICATE_IN_FILE") {
+          continue;
+        }
+
+        if (row.status === "DUPLICATE_EXISTING") {
+          if (data.dedupePolicy === "SKIP") {
+            skippedCount += 1;
+            continue;
+          }
+
+          if (data.dedupePolicy === "MERGE" && row.matchedLeadId) {
+            const existing = existingById.get(row.matchedLeadId);
+            if (!existing) {
+              skippedCount += 1;
+              continue;
+            }
+            const mergedTags = normalizeCrmTags([...(existing.tags ?? []), ...row.tags]);
+            const mergedNotes = row.notes
+              ? existing.notes
+                ? `${existing.notes}\n[Import] ${row.notes}`.slice(0, 1000)
+                : row.notes
+              : existing.notes;
+
+            await tx.crmLead.update({
+              where: { id: existing.id },
+              data: {
+                phone: existing.phone ?? row.phone,
+                email: existing.email ?? row.email,
+                company: existing.company ?? row.company,
+                estimatedValuePaise: Math.max(existing.estimatedValuePaise, row.estimatedValuePaise),
+                tags: mergedTags,
+                notes: mergedNotes,
+              },
+            });
+
+            await tx.crmLeadActivity.create({
+              data: {
+                businessId: b.id,
+                leadId: existing.id,
+                actorId: req.userId,
+                type: "SYSTEM",
+                title: "Enriched from CSV/Excel bulk import",
+                body: `Matched by ${row.matchReason ?? "contact"} (Row #${row.rowNumber})`,
+              },
+            });
+            mergedCount += 1;
+            continue;
+          }
+        }
+
+        // READY_NEW or CREATE_ANYWAY
+        const created = await tx.crmLead.create({
+          data: {
+            businessId: b.id,
+            pipelineId: pipeline.id,
+            stageId: targetStage.id,
+            customerId: row.matchedCustomerId,
+            name: row.name,
+            phone: row.phone,
+            email: row.email,
+            company: row.company,
+            source: row.source,
+            status,
+            temperature: row.temperature,
+            estimatedValuePaise: row.estimatedValuePaise,
+            score: row.score,
+            tags: row.tags,
+            notes: row.notes,
+            wonAt: status === "WON" ? now : null,
+            lostAt: status === "LOST" ? now : null,
+          },
+        });
+
+        await tx.crmLeadActivity.create({
+          data: {
+            businessId: b.id,
+            leadId: created.id,
+            actorId: req.userId,
+            type: "SYSTEM",
+            title: `Imported into "${targetStage.name}"`,
+            body: `Bulk CSV/Excel import (Row #${row.rowNumber}) · Source: ${row.source}`,
+          },
+        });
+        createdCount += 1;
+      }
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_LEADS_IMPORTED",
+        targetType: "CrmLead",
+        meta: {
+          totalRows: preview.totalRows,
+          createdCount,
+          mergedCount,
+          skippedCount,
+          invalidCount: preview.invalidCount,
+          dedupePolicy: data.dedupePolicy,
+          stageName: targetStage.name,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({
+      createdCount,
+      mergedCount,
+      skippedCount,
+      invalidCount: preview.invalidCount,
+    });
+  },
+);
+
+// GET /api/crm/duplicates — Scan workspace CrmLeads for duplicate phone/email clusters
+crmRouter.get("/duplicates", async (req, res) => {
+  const b = biz(req);
+  const leads = await prisma.crmLead.findMany({
+    where: { businessId: b.id },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      email: true,
+      company: true,
+      tags: true,
+      notes: true,
+      estimatedValuePaise: true,
+      score: true,
+      status: true,
+      createdAt: true,
+    },
+    take: 2000,
+  });
+
+  const clusters = scanWorkspaceDuplicates(leads);
+  const totalDuplicateRecords = clusters.reduce((sum, c) => sum + c.duplicateLeads.length, 0);
+
+  res.json({
+    totalLeadsScanned: leads.length,
+    clusterCount: clusters.length,
+    totalDuplicateRecords,
+    clusters,
+  });
+});
+
+// POST /api/crm/duplicates/merge — Atomically merge duplicate CrmLeads into a canonical primary lead
+crmRouter.post(
+  "/duplicates/merge",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const data = z
+      .object({
+        primaryLeadId: z.string().trim().min(1),
+        duplicateLeadIds: z.array(z.string().trim().min(1)).min(1).max(20),
+        sumEstimatedValue: z.boolean().default(false),
+      })
+      .parse(req.body ?? {});
+
+    const cleanDupIds = [...new Set(data.duplicateLeadIds.filter((id) => id !== data.primaryLeadId))];
+    if (cleanDupIds.length === 0) {
+      throw new HttpError(400, "Select at least one duplicate lead distinct from the primary lead");
+    }
+
+    const [primary, duplicates] = await Promise.all([
+      prisma.crmLead.findFirst({ where: { id: data.primaryLeadId, businessId: b.id } }),
+      prisma.crmLead.findMany({ where: { id: { in: cleanDupIds }, businessId: b.id } }),
+    ]);
+
+    if (!primary) throw notFound("Primary lead");
+    if (duplicates.length === 0) throw new HttpError(400, "No valid duplicate leads found in this workspace");
+
+    const mergedTags = normalizeCrmTags([
+      ...(primary.tags ?? []),
+      ...duplicates.flatMap((d) => d.tags ?? []),
+    ]);
+    const nextPhone = primary.phone ?? duplicates.find((d) => d.phone)?.phone ?? null;
+    const nextEmail = primary.email ?? duplicates.find((d) => d.email)?.email ?? null;
+    const nextCompany = primary.company ?? duplicates.find((d) => d.company)?.company ?? null;
+    const nextCustomerId = primary.customerId ?? duplicates.find((d) => d.customerId)?.customerId ?? null;
+    const nextScore = Math.max(primary.score, ...duplicates.map((d) => d.score));
+    const nextValue = data.sumEstimatedValue
+      ? primary.estimatedValuePaise + duplicates.reduce((s, d) => s + d.estimatedValuePaise, 0)
+      : Math.max(primary.estimatedValuePaise, ...duplicates.map((d) => d.estimatedValuePaise));
+
+    const extraNotes = duplicates
+      .map((d) => (d.notes ? `[Merged from ${d.name}] ${d.notes}` : null))
+      .filter(Boolean)
+      .join("\n");
+    const nextNotes = extraNotes
+      ? [primary.notes, extraNotes].filter(Boolean).join("\n").slice(0, 1000)
+      : primary.notes;
+
+    const validDupIds = duplicates.map((d) => d.id);
+
+    const updatedPrimary = await prisma.$transaction(async (tx) => {
+      await tx.crmLeadActivity.updateMany({
+        where: { businessId: b.id, leadId: { in: validDupIds } },
+        data: { leadId: primary.id },
+      });
+
+      const updated = await tx.crmLead.update({
+        where: { id: primary.id },
+        data: {
+          phone: nextPhone,
+          email: nextEmail,
+          company: nextCompany,
+          customerId: nextCustomerId,
+          tags: mergedTags,
+          score: nextScore,
+          estimatedValuePaise: nextValue,
+          notes: nextNotes,
+        },
+        include: {
+          stage: true,
+          customer: { select: { id: true, name: true, phone: true, balance: true } },
+          _count: { select: { activities: true } },
+        },
+      });
+
+      await tx.crmLeadActivity.create({
+        data: {
+          businessId: b.id,
+          leadId: primary.id,
+          actorId: req.userId,
+          type: "SYSTEM",
+          title: `Merged ${validDupIds.length} duplicate lead(s) into this record`,
+          body: `Removed duplicates: ${duplicates.map((d) => d.name).join(", ")}`,
+        },
+      });
+
+      await tx.crmLead.deleteMany({
+        where: { id: { in: validDupIds }, businessId: b.id },
+      });
+
+      return updated;
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_DUPLICATES_MERGED",
+        targetType: "CrmLead",
+        targetId: primary.id,
+        meta: { mergedCount: validDupIds.length, removedLeadIds: validDupIds },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ mergedCount: validDupIds.length, primaryLead: updatedPrimary });
+  },
+);
