@@ -2693,6 +2693,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/workflows/responder": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Missed-Call Text-Back & Abandoned Inquiry Auto-Responder config, IST business-hours status, pending stale inquiries, KPIs, and recent events",
+          responses: { "200": { description: "Responder config, KPIs, pending inquiries, and recent events" } },
+        },
+      },
+      "/workflows/responder/config": {
+        put: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update IST business hours, missed-call text-back templates/cooldowns, and abandoned inquiry staleness thresholds (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated responder configuration" } },
+        },
+      },
+      "/workflows/responder/missed-call": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Log or dry-run simulate a missed call, route in-hours vs after-hours IST text-back with per-caller cooldown, optionally auto-create CRM lead & notify owner (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Responder event and optional created CRM lead ID" } },
+        },
+      },
+      "/workflows/responder/recover-abandoned": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dry-run preview or send one-time WhatsApp recovery nudges to stale uncontacted open CRM inquiries and log CrmLeadActivity (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Recovered count, skip breakdown, and responder events" } },
+        },
+      },
+      "/workflows/responder/export": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Missed-Call Text-Back and Abandoned Inquiry recovery logs as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/workflows/runs": {
         get: {
           tags: ["Marketing Automation"],

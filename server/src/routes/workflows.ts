@@ -26,6 +26,18 @@ import {
   WORKFLOW_TRIGGER_TYPES,
 } from "../lib/workflowEngine.js";
 import {
+  computeResponderSummary,
+  DEFAULT_RESPONDER_TEMPLATES,
+  evaluateMissedCallEvent,
+  findAbandonedInquiries,
+  formatResponderEventsCsv,
+  isWithinBusinessHoursIst,
+  MISSED_CALL_RESPONDER_RULE_TYPE,
+  normalizeResponderConfig,
+  RESPONDER_LANGUAGES,
+  type ResponderEventLog,
+} from "../lib/missedCallResponder.js";
+import {
   buildOccasionDispatchPlan,
   computeUpcomingOccasions,
   DEFAULT_OCCASION_TEMPLATES,
@@ -132,6 +144,43 @@ const customerSpecialDatesSchema = z.object({
 const runOccasionsSchema = z.object({
   dryRun: z.boolean().optional(),
   maxDispatches: z.number().int().min(1).max(100).optional(),
+});
+
+const responderConfigUpdateSchema = z.object({
+  businessHoursStartIst: z.number().int().min(0).max(22).optional(),
+  businessHoursEndIst: z.number().int().min(1).max(24).optional(),
+  missedCall: z
+    .object({
+      enabled: z.boolean().optional(),
+      cooldownMinutes: z.number().int().min(5).max(1440).optional(),
+      autoCreateCrmLead: z.boolean().optional(),
+      notifyOwner: z.boolean().optional(),
+      language: z.enum(RESPONDER_LANGUAGES).optional(),
+      inHoursTemplate: z.string().trim().min(5).max(1000).optional(),
+      afterHoursTemplate: z.string().trim().min(5).max(1000).optional(),
+    })
+    .optional(),
+  abandonedInquiry: z
+    .object({
+      enabled: z.boolean().optional(),
+      staleMinutes: z.number().int().min(15).max(10080).optional(),
+      lookbackDays: z.number().int().min(1).max(30).optional(),
+      respectQuietHours: z.boolean().optional(),
+      language: z.enum(RESPONDER_LANGUAGES).optional(),
+      template: z.string().trim().min(5).max(1000).optional(),
+    })
+    .optional(),
+});
+
+const missedCallIngestSchema = z.object({
+  callerPhone: z.string().trim().min(7).max(24),
+  callerName: z.string().trim().max(100).optional().nullable(),
+  dryRun: z.boolean().optional(),
+});
+
+const recoverAbandonedSchema = z.object({
+  dryRun: z.boolean().optional(),
+  maxBatch: z.number().int().min(1).max(50).optional(),
 });
 
 const triggerWorkflowSchema = z.object({
@@ -600,6 +649,411 @@ workflowsRouter.get("/occasions/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-occasion-offers.csv"');
+  res.send(csv);
+});
+
+// GET /api/workflows/responder — Missed-Call Text-Back & Abandoned Inquiry Auto-Responder state
+workflowsRouter.get("/responder", async (req, res) => {
+  const b = biz(req);
+  const [rule, openLeads] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: MISSED_CALL_RESPONDER_RULE_TYPE } },
+    }),
+    prisma.crmLead.findMany({
+      where: { businessId: b.id, status: "OPEN", lastContactedAt: null },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        source: true,
+        status: true,
+        lastContactedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+  ]);
+
+  const config = normalizeResponderConfig(rule?.config);
+  const storeUrl = b.storeSlug ? `/s/${b.storeSlug}` : "";
+  const { candidates } = findAbandonedInquiries({
+    config,
+    businessName: b.name,
+    businessPhone: b.phone,
+    storeUrl,
+    leads: openLeads,
+    maxBatch: 30,
+  });
+  const summary = computeResponderSummary(config, candidates.length);
+  const hoursStatus = isWithinBusinessHoursIst(
+    new Date(),
+    config.businessHoursStartIst,
+    config.businessHoursEndIst,
+  );
+
+  res.json({
+    config: {
+      businessHoursStartIst: config.businessHoursStartIst,
+      businessHoursEndIst: config.businessHoursEndIst,
+      missedCall: config.missedCall,
+      abandonedInquiry: config.abandonedInquiry,
+    },
+    hoursStatus,
+    summary,
+    pendingAbandoned: candidates,
+    recentEvents: config.recentEvents.slice(0, 30),
+    defaultTemplates: DEFAULT_RESPONDER_TEMPLATES,
+  });
+});
+
+// PUT /api/workflows/responder/config — update Missed-Call & Abandoned Inquiry Responder settings
+workflowsRouter.put(
+  "/responder/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = responderConfigUpdateSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: MISSED_CALL_RESPONDER_RULE_TYPE } },
+    });
+    const current = normalizeResponderConfig(existing?.config);
+
+    const merged = normalizeResponderConfig({
+      ...current,
+      ...(body.businessHoursStartIst !== undefined
+        ? { businessHoursStartIst: body.businessHoursStartIst }
+        : {}),
+      ...(body.businessHoursEndIst !== undefined
+        ? { businessHoursEndIst: body.businessHoursEndIst }
+        : {}),
+      missedCall: { ...current.missedCall, ...(body.missedCall ?? {}) },
+      abandonedInquiry: { ...current.abandonedInquiry, ...(body.abandonedInquiry ?? {}) },
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: MISSED_CALL_RESPONDER_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: MISSED_CALL_RESPONDER_RULE_TYPE,
+        enabled: merged.missedCall.enabled || merged.abandonedInquiry.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: merged.missedCall.enabled || merged.abandonedInquiry.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "RESPONDER_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          missedCallEnabled: merged.missedCall.enabled,
+          abandonedEnabled: merged.abandonedInquiry.enabled,
+          cooldownMinutes: merged.missedCall.cooldownMinutes,
+          staleMinutes: merged.abandonedInquiry.staleMinutes,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// POST /api/workflows/responder/missed-call — log or simulate a missed call & trigger instant text-back
+workflowsRouter.post(
+  "/responder/missed-call",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = missedCallIngestSchema.parse(req.body ?? {});
+    const dryRun = Boolean(body.dryRun);
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: MISSED_CALL_RESPONDER_RULE_TYPE } },
+    });
+    const current = normalizeResponderConfig(existing?.config);
+    const storeUrl = b.storeSlug ? `/s/${b.storeSlug}` : "";
+
+    const evaluation = evaluateMissedCallEvent({
+      config: current,
+      businessName: b.name,
+      businessPhone: b.phone,
+      storeUrl,
+      callerPhone: body.callerPhone,
+      callerName: body.callerName,
+    });
+
+    let createdLeadId: string | null = null;
+    const now = new Date();
+
+    if (!dryRun && evaluation.shouldRespond) {
+      await prisma.messageLog.create({
+        data: {
+          businessId: b.id,
+          channel: "WHATSAPP",
+          kind: "MISSED_CALL_TEXTBACK",
+          to: evaluation.normalizedPhone,
+          body: evaluation.renderedMessage,
+          status: "SENT",
+          provider: "missed_call_responder",
+          automated: true,
+        },
+      });
+
+      if (current.missedCall.autoCreateCrmLead) {
+        const existingLead = await prisma.crmLead.findFirst({
+          where: { businessId: b.id, phone: evaluation.normalizedPhone, status: "OPEN" },
+          select: { id: true },
+        });
+        if (existingLead) {
+          createdLeadId = existingLead.id;
+        } else {
+          const pipeline = await prisma.crmPipeline.findFirst({
+            where: { businessId: b.id },
+            include: { stages: { orderBy: { position: "asc" }, take: 1 } },
+            orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          });
+          if (pipeline && pipeline.stages[0]) {
+            const lead = await prisma.crmLead.create({
+              data: {
+                businessId: b.id,
+                pipelineId: pipeline.id,
+                stageId: pipeline.stages[0].id,
+                name: evaluation.contactName,
+                phone: evaluation.normalizedPhone,
+                source: "MANUAL",
+                status: "OPEN",
+                temperature: "HOT",
+                score: 75,
+                tags: ["Missed Call"],
+                notes: "Auto-captured from Missed-Call Text-Back Responder",
+              },
+            });
+            createdLeadId = lead.id;
+          }
+        }
+      }
+
+      if (current.missedCall.notifyOwner) {
+        await prisma.notification.create({
+          data: {
+            businessId: b.id,
+            title: `Missed call from ${evaluation.contactName}`,
+            body: `Instant WhatsApp text-back sent to ${evaluation.normalizedPhone} (${evaluation.isAfterHours ? "After-hours" : "Business hours"}).`,
+            type: "INFO",
+            link: "/automation",
+          },
+        });
+      }
+    }
+
+    const eventEntry: ResponderEventLog = {
+      id: `mc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: "MISSED_CALL",
+      contactName: evaluation.contactName,
+      contactPhone: evaluation.normalizedPhone,
+      leadId: createdLeadId,
+      status: dryRun ? "DRY_RUN" : evaluation.status,
+      isAfterHours: evaluation.isAfterHours,
+      message: evaluation.renderedMessage,
+      reason: evaluation.reason,
+      createdAt: now.toISOString(),
+    };
+
+    if (!dryRun) {
+      const nextConfig = normalizeResponderConfig({
+        ...current,
+        recentEvents: [eventEntry, ...current.recentEvents].slice(0, 100),
+      });
+      await prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: MISSED_CALL_RESPONDER_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: MISSED_CALL_RESPONDER_RULE_TYPE,
+          enabled: true,
+          lastRunAt: now,
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+        update: {
+          lastRunAt: now,
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: b.id,
+          action: "MISSED_CALL_TEXTBACK_SENT",
+          targetType: "AutomationRule",
+          meta: {
+            callerPhone: evaluation.normalizedPhone,
+            status: evaluation.status,
+            isAfterHours: evaluation.isAfterHours,
+            leadId: createdLeadId,
+          },
+          ip: req.ip,
+        },
+      });
+    }
+
+    res.status(201).json({
+      dryRun,
+      event: eventEntry,
+      leadId: createdLeadId,
+    });
+  },
+);
+
+// POST /api/workflows/responder/recover-abandoned — dry-run preview or dispatch recovery nudges to stale uncontacted leads
+workflowsRouter.post(
+  "/responder/recover-abandoned",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = recoverAbandonedSchema.parse(req.body ?? {});
+    const dryRun = Boolean(body.dryRun);
+    const [existing, openLeads] = await Promise.all([
+      prisma.automationRule.findUnique({
+        where: { businessId_type: { businessId: b.id, type: MISSED_CALL_RESPONDER_RULE_TYPE } },
+      }),
+      prisma.crmLead.findMany({
+        where: { businessId: b.id, status: "OPEN", lastContactedAt: null },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          source: true,
+          status: true,
+          lastContactedAt: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+    ]);
+
+    const current = normalizeResponderConfig(existing?.config);
+    const storeUrl = b.storeSlug ? `/s/${b.storeSlug}` : "";
+    const scan = findAbandonedInquiries({
+      config: current,
+      businessName: b.name,
+      businessPhone: b.phone,
+      storeUrl,
+      leads: openLeads,
+      maxBatch: body.maxBatch ?? 25,
+    });
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const newEvents: ResponderEventLog[] = [];
+    const recoveredIds: string[] = [];
+
+    for (const c of scan.candidates) {
+      if (!dryRun) {
+        await prisma.messageLog.create({
+          data: {
+            businessId: b.id,
+            channel: "WHATSAPP",
+            kind: "ABANDONED_INQUIRY_RECOVERY",
+            to: c.contactPhone,
+            body: c.renderedMessage,
+            status: "SENT",
+            provider: "abandoned_inquiry_responder",
+            automated: true,
+          },
+        });
+        await prisma.crmLead.update({
+          where: { id: c.leadId },
+          data: { lastContactedAt: now },
+        });
+        await prisma.crmLeadActivity.create({
+          data: {
+            businessId: b.id,
+            leadId: c.leadId,
+            actorId: req.userId ?? null,
+            type: "WHATSAPP",
+            title: "Abandoned inquiry auto-recovery sent",
+            body: c.renderedMessage,
+          },
+        });
+        recoveredIds.push(c.leadId);
+      }
+      newEvents.push({
+        id: `ab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: "ABANDONED_INQUIRY",
+        contactName: c.contactName,
+        contactPhone: c.contactPhone,
+        leadId: c.leadId,
+        status: dryRun ? "DRY_RUN" : "SENT",
+        message: c.renderedMessage,
+        createdAt: nowIso,
+      });
+    }
+
+    if (!dryRun && newEvents.length > 0) {
+      const nextConfig = normalizeResponderConfig({
+        ...current,
+        recoveredLeadIds: [...current.recoveredLeadIds, ...recoveredIds],
+        recentEvents: [...newEvents, ...current.recentEvents].slice(0, 100),
+      });
+      await prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: MISSED_CALL_RESPONDER_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: MISSED_CALL_RESPONDER_RULE_TYPE,
+          enabled: true,
+          lastRunAt: now,
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+        update: {
+          lastRunAt: now,
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: b.id,
+          action: "ABANDONED_INQUIRIES_RECOVERED",
+          targetType: "AutomationRule",
+          meta: {
+            recoveredCount: newEvents.length,
+            skippedAlreadyRecovered: scan.skippedAlreadyRecovered,
+            skippedNoPhone: scan.skippedNoPhone,
+          },
+          ip: req.ip,
+        },
+      });
+    }
+
+    res.status(201).json({
+      dryRun,
+      recoveredCount: newEvents.length,
+      skippedAlreadyRecovered: scan.skippedAlreadyRecovered,
+      skippedNoPhone: scan.skippedNoPhone,
+      events: newEvents,
+    });
+  },
+);
+
+// GET /api/workflows/responder/export — OWASP formula-safe CSV export of responder events
+workflowsRouter.get("/responder/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: MISSED_CALL_RESPONDER_RULE_TYPE } },
+  });
+  const config = normalizeResponderConfig(rule?.config);
+  const csv = formatResponderEventsCsv(config.recentEvents);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-responder-events.csv"');
   res.send(csv);
 });
 
