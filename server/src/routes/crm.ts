@@ -70,6 +70,13 @@ import {
   type CrmColumnMapping,
 } from "../lib/crmImportDedupe.js";
 import {
+  CRM_ATTRIBUTION_RULE_TYPE,
+  CRM_ATTRIBUTION_WINDOWS,
+  buildRevenueAttributionReport,
+  formatRevenueAttributionCsv,
+  normalizeChannelSpendConfig,
+} from "../lib/crmRevenueAttribution.js";
+import {
   CRM_LEAD_SORT_OPTIONS,
   buildKanbanBoard,
   buildStageReorderPlan,
@@ -2474,3 +2481,135 @@ crmRouter.post(
     res.json({ mergedCount: validDupIds.length, primaryLead: updatedPrimary });
   },
 );
+
+// ---------------------------------------------------------------- Phase 109: Revenue Attribution
+
+async function computeWorkspaceAttribution(businessId: string, windowParam: "30" | "90" | "365" | "all") {
+  const [pipeline, spendRule, leads, invoices, orders] = await Promise.all([
+    ensureDefaultCrmSetup(businessId),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId, type: CRM_ATTRIBUTION_RULE_TYPE } },
+    }),
+    prisma.crmLead.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        company: true,
+        customerId: true,
+        source: true,
+        status: true,
+        stageId: true,
+        estimatedValuePaise: true,
+        createdAt: true,
+        wonAt: true,
+        updatedAt: true,
+      },
+      take: 2000,
+    }),
+    prisma.invoice.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        customerId: true,
+        customerPhone: true,
+        total: true,
+        paidAmount: true,
+        status: true,
+        date: true,
+      },
+      take: 3000,
+    }),
+    prisma.order.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        customerPhone: true,
+        total: true,
+        status: true,
+        createdAt: true,
+      },
+      take: 3000,
+    }),
+  ]);
+
+  const spendConfig = normalizeChannelSpendConfig(spendRule?.config);
+  return buildRevenueAttributionReport({
+    window: windowParam,
+    leads,
+    stages: pipeline.stages,
+    invoices,
+    orders,
+    spendConfig,
+  });
+}
+
+// GET /api/crm/attribution — Multi-channel revenue attribution, ROAS, CAC, 6m trend & funnel
+crmRouter.get("/attribution", async (req, res) => {
+  const b = biz(req);
+  const { days } = z
+    .object({ days: z.enum(CRM_ATTRIBUTION_WINDOWS).default("90") })
+    .parse(req.query);
+  const report = await computeWorkspaceAttribution(b.id, days);
+  res.json(report);
+});
+
+// PUT /api/crm/attribution/spend — Save per-channel marketing spend (paise) for ROAS & CAC
+crmRouter.put(
+  "/attribution/spend",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = z
+      .object({
+        spendBySourcePaise: z.record(z.string(), z.number().min(0).max(10_000_000_000)),
+      })
+      .parse(req.body ?? {});
+
+    const spendConfig = normalizeChannelSpendConfig({
+      spendBySourcePaise: body.spendBySourcePaise,
+      updatedAt: new Date().toISOString(),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: CRM_ATTRIBUTION_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: CRM_ATTRIBUTION_RULE_TYPE,
+        enabled: true,
+        config: spendConfig as unknown as object,
+      },
+      update: {
+        enabled: true,
+        config: spendConfig as unknown as object,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_ATTRIBUTION_SPEND_UPDATED",
+        targetType: "AutomationRule",
+        meta: { spendBySourcePaise: spendConfig.spendBySourcePaise },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ spendConfig });
+  },
+);
+
+// GET /api/crm/attribution/export — OWASP formula-safe CSV export of channel attribution
+crmRouter.get("/attribution/export", async (req, res) => {
+  const b = biz(req);
+  const { days } = z
+    .object({ days: z.enum(CRM_ATTRIBUTION_WINDOWS).default("90") })
+    .parse(req.query);
+  const report = await computeWorkspaceAttribution(b.id, days);
+  const csv = formatRevenueAttributionCsv(report);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-crm-attribution-${days}.csv"`);
+  res.send(csv);
+});

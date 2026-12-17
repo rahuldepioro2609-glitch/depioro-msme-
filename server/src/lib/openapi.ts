@@ -2547,6 +2547,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Merged count and updated primary lead" } },
         },
       },
+      "/crm/attribution": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Compute multi-channel CRM revenue attribution uniting won deals with downstream customer paid invoices & store orders, ROAS, CAC, 6-month IST trend, and stage funnel (?days=30|90|365|all)",
+          responses: { "200": { description: "Revenue attribution & channel ROI report" } },
+        },
+      },
+      "/crm/attribution/spend": {
+        put: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save per-channel marketing spend (paise) used to compute live ROAS and Cost per Won Deal (CAC) (requires workspace.operations.write)",
+          responses: { "200": { description: "Saved channel spend configuration" } },
+        },
+      },
+      "/crm/attribution/export": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export channel revenue attribution, win rates, ROAS, and CAC as an OWASP formula-safe CSV (?days=30|90|365|all)",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
