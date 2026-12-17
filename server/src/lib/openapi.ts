@@ -2653,6 +2653,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Installed MarketingWorkflow and blueprint validation report" }, "404": { description: "Recipe not found" } },
         },
       },
+      "/workflows/occasions": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Birthday, Anniversary & Indian Festival auto-offer journey settings, upcoming 30-day occasion calendar, customer special dates, and recent dispatch logs",
+          responses: { "200": { description: "Occasion journeys config, summary, upcoming calendar, and customer dates" } },
+        },
+      },
+      "/workflows/occasions/config": {
+        put: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update Birthday, Anniversary, and Indian Festival auto-offer settings (enable/disable, discount %, lead days, coupon prefix, language, template; requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated occasion journeys config" } },
+        },
+      },
+      "/workflows/occasions/customer-dates": {
+        put: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save or clear a customer's birthday and anniversary dates (YYYY-MM-DD or MM-DD) for automated occasion offers (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Saved customer special dates" }, "404": { description: "Customer not found" } },
+        },
+      },
+      "/workflows/occasions/run": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dry-run preview or dispatch due Birthday, Anniversary, and Festival WhatsApp auto-offers with deterministic per-customer coupon codes and yearly deduplication (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Dispatched or previewed occasion offers" } },
+        },
+      },
+      "/workflows/occasions/export": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Birthday, Anniversary & Festival auto-offer dispatch logs as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/workflows/runs": {
         get: {
           tags: ["Marketing Automation"],

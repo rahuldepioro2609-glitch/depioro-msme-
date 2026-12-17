@@ -26,6 +26,18 @@ import {
   WORKFLOW_TRIGGER_TYPES,
 } from "../lib/workflowEngine.js";
 import {
+  buildOccasionDispatchPlan,
+  computeUpcomingOccasions,
+  DEFAULT_OCCASION_TEMPLATES,
+  formatOccasionLogCsv,
+  INDIAN_FESTIVAL_CALENDAR,
+  normalizeOccasionConfig,
+  OCCASION_JOURNEYS_RULE_TYPE,
+  OCCASION_LANGUAGES,
+  parseMonthDay,
+  type OccasionDispatchLogEntry,
+} from "../lib/occasionJourneys.js";
+import {
   listWorkflowRecipes,
   materializeWorkflowRecipe,
   RECIPE_CATEGORIES,
@@ -87,6 +99,39 @@ const installRecipeSchema = z.object({
   language: z.enum(RECIPE_LANGUAGES).optional(),
   customName: z.string().trim().min(2).max(100).optional(),
   activateImmediately: z.boolean().optional(),
+});
+
+const occasionJourneyPatchSchema = z.object({
+  enabled: z.boolean().optional(),
+  leadDays: z.number().int().min(0).max(7).optional(),
+  discountPct: z.number().int().min(0).max(80).optional(),
+  couponPrefix: z.string().trim().max(12).optional(),
+  validDays: z.number().int().min(1).max(30).optional(),
+  language: z.enum(OCCASION_LANGUAGES).optional(),
+  template: z.string().trim().min(5).max(1000).optional(),
+});
+
+const occasionConfigUpdateSchema = z.object({
+  respectQuietHours: z.boolean().optional(),
+  enabledFestivalKeys: z.array(z.string().trim().max(40)).max(24).optional(),
+  journeys: z
+    .object({
+      BIRTHDAY: occasionJourneyPatchSchema.optional(),
+      ANNIVERSARY: occasionJourneyPatchSchema.optional(),
+      FESTIVAL: occasionJourneyPatchSchema.optional(),
+    })
+    .optional(),
+});
+
+const customerSpecialDatesSchema = z.object({
+  customerId: z.string().trim().min(2).max(64),
+  birthday: z.string().trim().max(16).optional().nullable(),
+  anniversary: z.string().trim().max(16).optional().nullable(),
+});
+
+const runOccasionsSchema = z.object({
+  dryRun: z.boolean().optional(),
+  maxDispatches: z.number().int().min(1).max(100).optional(),
 });
 
 const triggerWorkflowSchema = z.object({
@@ -265,6 +310,298 @@ workflowsRouter.post(
     });
   },
 );
+
+// GET /api/workflows/occasions — Birthday, Anniversary & Festival Auto-Offer Journeys
+workflowsRouter.get("/occasions", async (req, res) => {
+  const b = biz(req);
+  const [rule, customers] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: OCCASION_JOURNEYS_RULE_TYPE } },
+    }),
+    prisma.customer.findMany({
+      where: { businessId: b.id },
+      select: { id: true, name: true, phone: true },
+      orderBy: { name: "asc" },
+      take: 250,
+    }),
+  ]);
+
+  const config = normalizeOccasionConfig(rule?.config);
+  const upcoming = computeUpcomingOccasions({ config, customers, windowDays: 30 });
+  const dateMap = new Map(config.customerDates.map((d) => [d.customerId, d]));
+  const activeJourneys = (["BIRTHDAY", "ANNIVERSARY", "FESTIVAL"] as const).filter(
+    (k) => config.journeys[k].enabled,
+  ).length;
+
+  res.json({
+    config: {
+      respectQuietHours: config.respectQuietHours,
+      enabledFestivalKeys: config.enabledFestivalKeys,
+      journeys: config.journeys,
+    },
+    summary: {
+      activeJourneys,
+      customersWithDates: config.customerDates.length,
+      upcomingCount30d: upcoming.length,
+      dueTodayCount: upcoming.filter((u) => u.isDueForDispatch).length,
+      totalOffersSent: config.sentKeys.length,
+    },
+    upcoming,
+    festivals: INDIAN_FESTIVAL_CALENDAR,
+    defaultTemplates: DEFAULT_OCCASION_TEMPLATES,
+    customers: customers.map((c) => ({
+      ...c,
+      birthday: dateMap.get(c.id)?.birthday ?? null,
+      anniversary: dateMap.get(c.id)?.anniversary ?? null,
+    })),
+    recentLogs: config.recentLogs.slice(0, 30),
+  });
+});
+
+// PUT /api/workflows/occasions/config — update Birthday, Anniversary & Festival journey settings
+workflowsRouter.put(
+  "/occasions/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = occasionConfigUpdateSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: OCCASION_JOURNEYS_RULE_TYPE } },
+    });
+    const current = normalizeOccasionConfig(existing?.config);
+
+    const merged = normalizeOccasionConfig({
+      ...current,
+      ...(body.respectQuietHours !== undefined ? { respectQuietHours: body.respectQuietHours } : {}),
+      ...(body.enabledFestivalKeys !== undefined ? { enabledFestivalKeys: body.enabledFestivalKeys } : {}),
+      journeys: {
+        BIRTHDAY: { ...current.journeys.BIRTHDAY, ...(body.journeys?.BIRTHDAY ?? {}) },
+        ANNIVERSARY: { ...current.journeys.ANNIVERSARY, ...(body.journeys?.ANNIVERSARY ?? {}) },
+        FESTIVAL: { ...current.journeys.FESTIVAL, ...(body.journeys?.FESTIVAL ?? {}) },
+      },
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: OCCASION_JOURNEYS_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: OCCASION_JOURNEYS_RULE_TYPE,
+        enabled: true,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: true,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "OCCASION_JOURNEY_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          birthdayEnabled: merged.journeys.BIRTHDAY.enabled,
+          anniversaryEnabled: merged.journeys.ANNIVERSARY.enabled,
+          festivalEnabled: merged.journeys.FESTIVAL.enabled,
+          festivalsCount: merged.enabledFestivalKeys.length,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// PUT /api/workflows/occasions/customer-dates — save a customer's birthday & anniversary
+workflowsRouter.put(
+  "/occasions/customer-dates",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = customerSpecialDatesSchema.parse(req.body ?? {});
+    const customer = await prisma.customer.findFirst({
+      where: { id: body.customerId, businessId: b.id },
+      select: { id: true, name: true },
+    });
+    if (!customer) throw new HttpError(404, "Customer not found");
+
+    if (body.birthday && !parseMonthDay(body.birthday)) {
+      throw new HttpError(400, "Invalid birthday date. Use YYYY-MM-DD or MM-DD.");
+    }
+    if (body.anniversary && !parseMonthDay(body.anniversary)) {
+      throw new HttpError(400, "Invalid anniversary date. Use YYYY-MM-DD or MM-DD.");
+    }
+
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: OCCASION_JOURNEYS_RULE_TYPE } },
+    });
+    const current = normalizeOccasionConfig(existing?.config);
+    const filtered = current.customerDates.filter((d) => d.customerId !== customer.id);
+    if (body.birthday || body.anniversary) {
+      filtered.push({
+        customerId: customer.id,
+        birthday: body.birthday || null,
+        anniversary: body.anniversary || null,
+      });
+    }
+
+    const updated = normalizeOccasionConfig({ ...current, customerDates: filtered });
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: OCCASION_JOURNEYS_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: OCCASION_JOURNEYS_RULE_TYPE,
+        enabled: true,
+        config: updated as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        config: updated as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CUSTOMER_SPECIAL_DATES_UPDATED",
+        targetType: "Customer",
+        targetId: customer.id,
+        meta: { birthday: body.birthday ?? null, anniversary: body.anniversary ?? null },
+        ip: req.ip,
+      },
+    });
+
+    res.json({
+      customerId: customer.id,
+      birthday: body.birthday || null,
+      anniversary: body.anniversary || null,
+      totalTracked: updated.customerDates.length,
+    });
+  },
+);
+
+// POST /api/workflows/occasions/run — dry-run preview or live dispatch of due occasion offers
+workflowsRouter.post(
+  "/occasions/run",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = runOccasionsSchema.parse(req.body ?? {});
+    const dryRun = Boolean(body.dryRun);
+    const [rule, customers] = await Promise.all([
+      prisma.automationRule.findUnique({
+        where: { businessId_type: { businessId: b.id, type: OCCASION_JOURNEYS_RULE_TYPE } },
+      }),
+      prisma.customer.findMany({
+        where: { businessId: b.id },
+        select: { id: true, name: true, phone: true },
+        take: 250,
+      }),
+    ]);
+
+    const current = normalizeOccasionConfig(rule?.config);
+    const plan = buildOccasionDispatchPlan({
+      config: current,
+      businessName: b.name,
+      customers,
+      maxDispatches: body.maxDispatches ?? 50,
+    });
+
+    const nowIso = new Date().toISOString();
+    const newLogs: OccasionDispatchLogEntry[] = [];
+    const newSentKeys: string[] = [];
+
+    for (const item of plan.planned) {
+      if (!dryRun) {
+        await prisma.messageLog.create({
+          data: {
+            businessId: b.id,
+            customerId: item.customerId,
+            channel: "WHATSAPP",
+            kind: "OCCASION_OFFER",
+            to: item.phone,
+            body: item.message,
+            status: "SENT",
+            provider: "occasion_journey",
+            automated: true,
+          },
+        });
+        newSentKeys.push(item.occasionKey);
+      }
+      newLogs.push({
+        id: `occ_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        occasionKey: item.occasionKey,
+        type: item.type,
+        occasionName: item.occasionName,
+        customerId: item.customerId,
+        customerName: item.customerName,
+        phone: item.phone,
+        couponCode: item.couponCode,
+        message: item.message,
+        status: dryRun ? "DRY_RUN" : "SENT",
+        sentAt: nowIso,
+      });
+    }
+
+    if (!dryRun && newLogs.length > 0) {
+      const nextConfig = normalizeOccasionConfig({
+        ...current,
+        sentKeys: [...current.sentKeys, ...newSentKeys],
+        recentLogs: [...newLogs, ...current.recentLogs].slice(0, 100),
+      });
+      await prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: OCCASION_JOURNEYS_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: OCCASION_JOURNEYS_RULE_TYPE,
+          enabled: true,
+          lastRunAt: new Date(),
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+        update: {
+          lastRunAt: new Date(),
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: b.id,
+          action: "OCCASION_JOURNEYS_DISPATCHED",
+          targetType: "AutomationRule",
+          meta: { sentCount: newLogs.length, skippedAlreadySent: plan.skippedAlreadySent },
+          ip: req.ip,
+        },
+      });
+    }
+
+    res.status(201).json({
+      dryRun,
+      dispatchedCount: newLogs.length,
+      skippedAlreadySent: plan.skippedAlreadySent,
+      skippedNoPhone: plan.skippedNoPhone,
+      dispatches: newLogs,
+    });
+  },
+);
+
+// GET /api/workflows/occasions/export — OWASP formula-safe CSV export of occasion dispatches
+workflowsRouter.get("/occasions/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: OCCASION_JOURNEYS_RULE_TYPE } },
+  });
+  const config = normalizeOccasionConfig(rule?.config);
+  const csv = formatOccasionLogCsv(config.recentLogs);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-occasion-offers.csv"');
+  res.send(csv);
+});
 
 // GET /api/workflows/runs — recent workflow runs across workspace
 workflowsRouter.get("/runs", async (req, res) => {
