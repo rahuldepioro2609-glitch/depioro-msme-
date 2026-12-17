@@ -48,6 +48,21 @@ import {
   type SegmentRuleConditions,
 } from "../lib/crmSegmentation.js";
 import {
+  CRM_TASKS_RULE_TYPE,
+  CRM_TASK_PRIORITIES,
+  CRM_TASK_STATUSES,
+  CRM_TASK_TYPES,
+  buildFollowUpIcsCalendar,
+  computeEarliestPendingFollowUp,
+  enrichAndSortFollowUpTasks,
+  formatFollowUpTasksCsv,
+  generateCalendarFeedToken,
+  normalizeTasksStore,
+  summarizeFollowUpTasks,
+  type CrmFollowUpTask,
+  type CrmTasksStoreConfig,
+} from "../lib/crmFollowUpTasks.js";
+import {
   CRM_LEAD_SORT_OPTIONS,
   buildKanbanBoard,
   buildStageReorderPlan,
@@ -1652,5 +1667,405 @@ crmRouter.get("/segments/:segmentId/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-segment.csv"');
+  res.send(csv);
+});
+
+// ---------------------------------------------------------------- Phase 107: Follow-Up Tasks & Calendar Sync
+
+async function getOrCreateTasksStore(businessId: string): Promise<CrmTasksStoreConfig> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: CRM_TASKS_RULE_TYPE } },
+  });
+  if (rule) {
+    return normalizeTasksStore(rule.config);
+  }
+  const initial = normalizeTasksStore(null);
+  await prisma.automationRule.create({
+    data: {
+      businessId,
+      type: CRM_TASKS_RULE_TYPE,
+      enabled: true,
+      config: initial as unknown as object,
+    },
+  });
+  return initial;
+}
+
+async function saveTasksStore(businessId: string, store: CrmTasksStoreConfig) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: CRM_TASKS_RULE_TYPE } },
+    create: {
+      businessId,
+      type: CRM_TASKS_RULE_TYPE,
+      enabled: true,
+      config: store as unknown as object,
+    },
+    update: {
+      enabled: true,
+      config: store as unknown as object,
+    },
+  });
+}
+
+async function syncLeadNextFollowUp(businessId: string, leadId: string | null, tasks: CrmFollowUpTask[]) {
+  if (!leadId) return;
+  const earliest = computeEarliestPendingFollowUp(tasks, leadId);
+  await prisma.crmLead.updateMany({
+    where: { id: leadId, businessId },
+    data: { nextFollowUpAt: earliest },
+  });
+}
+
+// GET /api/crm/tasks — Agenda-bucketed follow-up tasks, KPIs & Calendar Sync feed URL
+crmRouter.get("/tasks", async (req, res) => {
+  const b = biz(req);
+  const query = z
+    .object({
+      bucket: z.enum(["ALL", "PENDING", "OVERDUE", "TODAY", "UPCOMING", "COMPLETED"]).default("ALL"),
+      type: z.enum(CRM_TASK_TYPES).optional(),
+      leadId: z.string().optional(),
+    })
+    .parse(req.query);
+
+  const [store, openLeads] = await Promise.all([
+    getOrCreateTasksStore(b.id),
+    prisma.crmLead.findMany({
+      where: { businessId: b.id, status: "OPEN" },
+      select: { id: true, name: true, phone: true, nextFollowUpAt: true },
+      orderBy: { updatedAt: "desc" },
+      take: 200,
+    }),
+  ]);
+
+  const allEnriched = enrichAndSortFollowUpTasks(store.tasks, b.name);
+  const summary = summarizeFollowUpTasks(allEnriched);
+  const filtered = allEnriched.filter((t) => {
+    if (query.bucket === "PENDING" && t.status !== "PENDING") return false;
+    if (
+      query.bucket !== "ALL" &&
+      query.bucket !== "PENDING" &&
+      t.bucket !== query.bucket
+    ) {
+      return false;
+    }
+    if (query.type && t.type !== query.type) return false;
+    if (query.leadId && t.leadId !== query.leadId) return false;
+    return true;
+  });
+
+  const apiBaseUrl = `${req.protocol}://${req.get("host")}`;
+  const calendarFeedUrl = `${apiBaseUrl}/api/public/crm/calendar/${b.storeSlug}.ics?token=${store.calendarFeedToken}`;
+
+  res.json({
+    tasks: filtered,
+    summary,
+    calendarFeedUrl,
+    defaultDurationMinutes: store.defaultDurationMinutes,
+    defaultReminderMinutes: store.defaultReminderMinutes,
+    taskTypes: CRM_TASK_TYPES,
+    priorities: CRM_TASK_PRIORITIES,
+    leads: openLeads,
+  });
+});
+
+// POST /api/crm/tasks — Create a CRM follow-up task and sync linked lead nextFollowUpAt
+crmRouter.post("/tasks", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+  const b = biz(req);
+  const data = z
+    .object({
+      leadId: z.string().trim().optional().nullable(),
+      title: z.string().trim().min(1).max(140),
+      type: z.enum(CRM_TASK_TYPES).default("CALL"),
+      priority: z.enum(CRM_TASK_PRIORITIES).default("MEDIUM"),
+      dueAt: z.string().datetime(),
+      durationMinutes: z.number().int().min(10).max(240).default(30),
+      reminderMinutesBefore: z.number().int().min(0).max(1440).default(15),
+      notes: z.string().trim().max(500).optional().nullable(),
+      assigneeName: z.string().trim().max(80).optional().nullable(),
+    })
+    .parse(req.body ?? {});
+
+  const store = await getOrCreateTasksStore(b.id);
+  const pendingCount = store.tasks.filter((t) => t.status === "PENDING").length;
+  if (pendingCount >= 300) {
+    throw new HttpError(400, "Maximum 300 pending follow-up tasks allowed per workspace");
+  }
+
+  let leadName: string | null = null;
+  let leadPhone: string | null = null;
+  let validLeadId: string | null = null;
+
+  if (data.leadId) {
+    const lead = await prisma.crmLead.findFirst({
+      where: { id: data.leadId, businessId: b.id },
+      select: { id: true, name: true, phone: true },
+    });
+    if (!lead) throw new HttpError(400, "Linked CRM lead not found in this workspace");
+    validLeadId = lead.id;
+    leadName = lead.name;
+    leadPhone = lead.phone;
+  }
+
+  const created: CrmFollowUpTask = {
+    id: `tsk_${crypto.randomBytes(6).toString("hex")}`,
+    leadId: validLeadId,
+    leadName,
+    leadPhone,
+    title: data.title,
+    type: data.type,
+    priority: data.priority,
+    status: "PENDING",
+    dueAt: new Date(data.dueAt).toISOString(),
+    durationMinutes: data.durationMinutes,
+    reminderMinutesBefore: data.reminderMinutesBefore,
+    notes: data.notes?.trim() || null,
+    assigneeName: data.assigneeName?.trim() || null,
+    createdAt: new Date().toISOString(),
+    completedAt: null,
+  };
+
+  const nextTasks = [created, ...store.tasks].slice(0, 500);
+  await saveTasksStore(b.id, { ...store, tasks: nextTasks });
+  await syncLeadNextFollowUp(b.id, validLeadId, nextTasks);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "CRM_TASK_CREATED",
+      targetType: "CrmFollowUpTask",
+      targetId: created.id,
+      meta: { title: created.title, type: created.type, leadId: validLeadId, dueAt: created.dueAt },
+      ip: req.ip,
+    },
+  });
+
+  const [enriched] = enrichAndSortFollowUpTasks([created], b.name);
+  res.status(201).json({ task: enriched });
+});
+
+// PATCH /api/crm/tasks/:taskId — Update, complete, reopen, or snooze a follow-up task
+crmRouter.patch(
+  "/tasks/:taskId",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const taskId = param(req, "taskId");
+    const data = z
+      .object({
+        title: z.string().trim().min(1).max(140).optional(),
+        type: z.enum(CRM_TASK_TYPES).optional(),
+        priority: z.enum(CRM_TASK_PRIORITIES).optional(),
+        status: z.enum(CRM_TASK_STATUSES).optional(),
+        dueAt: z.string().datetime().optional(),
+        snoozeHours: z.number().int().min(1).max(720).optional(),
+        durationMinutes: z.number().int().min(10).max(240).optional(),
+        notes: z.string().trim().max(500).optional().nullable(),
+      })
+      .parse(req.body ?? {});
+
+    const store = await getOrCreateTasksStore(b.id);
+    const idx = store.tasks.findIndex((t) => t.id === taskId);
+    if (idx === -1) throw notFound("Follow-up task");
+
+    const existing = store.tasks[idx];
+    const now = new Date();
+    let nextDueAt = existing.dueAt;
+    if (data.dueAt) {
+      nextDueAt = new Date(data.dueAt).toISOString();
+    } else if (data.snoozeHours) {
+      const baseMs = Math.max(Date.parse(existing.dueAt) || now.getTime(), now.getTime());
+      nextDueAt = new Date(baseMs + data.snoozeHours * 3_600_000).toISOString();
+    }
+
+    const nextStatus = data.status ?? (data.snoozeHours ? "PENDING" : existing.status);
+    const justCompleted = existing.status !== "COMPLETED" && nextStatus === "COMPLETED";
+
+    const updated: CrmFollowUpTask = {
+      ...existing,
+      ...(data.title !== undefined ? { title: data.title } : {}),
+      ...(data.type !== undefined ? { type: data.type } : {}),
+      ...(data.priority !== undefined ? { priority: data.priority } : {}),
+      ...(data.durationMinutes !== undefined ? { durationMinutes: data.durationMinutes } : {}),
+      ...(data.notes !== undefined ? { notes: data.notes?.trim() || null } : {}),
+      status: nextStatus,
+      dueAt: nextDueAt,
+      completedAt: nextStatus === "COMPLETED" ? existing.completedAt ?? now.toISOString() : null,
+    };
+
+    const nextTasks = [...store.tasks];
+    nextTasks[idx] = updated;
+    await saveTasksStore(b.id, { ...store, tasks: nextTasks });
+    await syncLeadNextFollowUp(b.id, updated.leadId, nextTasks);
+
+    if (justCompleted && updated.leadId) {
+      await prisma.crmLeadActivity.create({
+        data: {
+          businessId: b.id,
+          leadId: updated.leadId,
+          actorId: req.userId,
+          type: "TASK",
+          title: `Completed follow-up: ${updated.title}`,
+          body: updated.notes,
+        },
+      });
+      await prisma.crmLead.updateMany({
+        where: { id: updated.leadId, businessId: b.id },
+        data: { lastContactedAt: now },
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: justCompleted ? "CRM_TASK_COMPLETED" : "CRM_TASK_UPDATED",
+        targetType: "CrmFollowUpTask",
+        targetId: updated.id,
+        meta: { status: updated.status, dueAt: updated.dueAt, snoozeHours: data.snoozeHours ?? null },
+        ip: req.ip,
+      },
+    });
+
+    const [enriched] = enrichAndSortFollowUpTasks([updated], b.name);
+    res.json({ task: enriched });
+  },
+);
+
+// DELETE /api/crm/tasks/:taskId — Delete a follow-up task
+crmRouter.delete(
+  "/tasks/:taskId",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const taskId = param(req, "taskId");
+    const store = await getOrCreateTasksStore(b.id);
+    const target = store.tasks.find((t) => t.id === taskId);
+    if (!target) throw notFound("Follow-up task");
+
+    const nextTasks = store.tasks.filter((t) => t.id !== taskId);
+    await saveTasksStore(b.id, { ...store, tasks: nextTasks });
+    await syncLeadNextFollowUp(b.id, target.leadId, nextTasks);
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_TASK_DELETED",
+        targetType: "CrmFollowUpTask",
+        targetId: taskId,
+        meta: { title: target.title },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// POST /api/crm/tasks/sync-from-leads — Idempotently import open lead nextFollowUpAt dates into tasks
+crmRouter.post(
+  "/tasks/sync-from-leads",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const [store, leadsWithDue] = await Promise.all([
+      getOrCreateTasksStore(b.id),
+      prisma.crmLead.findMany({
+        where: { businessId: b.id, status: "OPEN", nextFollowUpAt: { not: null } },
+        select: { id: true, name: true, phone: true, nextFollowUpAt: true, temperature: true },
+        take: 100,
+      }),
+    ]);
+
+    const existingPendingLeadIds = new Set(
+      store.tasks.filter((t) => t.status === "PENDING" && t.leadId).map((t) => t.leadId!),
+    );
+
+    const added: CrmFollowUpTask[] = [];
+    for (const lead of leadsWithDue) {
+      if (!lead.nextFollowUpAt || existingPendingLeadIds.has(lead.id)) continue;
+      added.push({
+        id: `tsk_${crypto.randomBytes(6).toString("hex")}`,
+        leadId: lead.id,
+        leadName: lead.name,
+        leadPhone: lead.phone,
+        title: `Follow up with ${lead.name}`,
+        type: lead.phone ? "CALL" : "WHATSAPP",
+        priority: lead.temperature === "HOT" ? "HIGH" : "MEDIUM",
+        status: "PENDING",
+        dueAt: lead.nextFollowUpAt.toISOString(),
+        durationMinutes: store.defaultDurationMinutes,
+        reminderMinutesBefore: store.defaultReminderMinutes,
+        notes: "Auto-synced from CRM deal pipeline follow-up date",
+        assigneeName: null,
+        createdAt: new Date().toISOString(),
+        completedAt: null,
+      });
+    }
+
+    if (added.length > 0) {
+      await saveTasksStore(b.id, { ...store, tasks: [...added, ...store.tasks].slice(0, 500) });
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: b.id,
+          action: "CRM_TASKS_SYNCED_FROM_LEADS",
+          targetType: "CrmFollowUpTask",
+          meta: { importedCount: added.length },
+          ip: req.ip,
+        },
+      });
+    }
+
+    res.status(201).json({ importedCount: added.length });
+  },
+);
+
+// POST /api/crm/tasks/calendar/rotate-token — Rotate live .ics calendar feed token
+crmRouter.post(
+  "/tasks/calendar/rotate-token",
+  requireWorkspacePermission("workspace.operations.write"),
+  async (req, res) => {
+    const b = biz(req);
+    const store = await getOrCreateTasksStore(b.id);
+    const nextToken = generateCalendarFeedToken();
+    await saveTasksStore(b.id, { ...store, calendarFeedToken: nextToken });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CRM_CALENDAR_TOKEN_ROTATED",
+        targetType: "AutomationRule",
+        ip: req.ip,
+      },
+    });
+
+    const apiBaseUrl = `${req.protocol}://${req.get("host")}`;
+    res.json({
+      calendarFeedUrl: `${apiBaseUrl}/api/public/crm/calendar/${b.storeSlug}.ics?token=${nextToken}`,
+    });
+  },
+);
+
+// GET /api/crm/tasks/calendar.ics — Download pending follow-up tasks as RFC 5545 .ics file
+crmRouter.get("/tasks/calendar.ics", async (req, res) => {
+  const b = biz(req);
+  const store = await getOrCreateTasksStore(b.id);
+  const ics = buildFollowUpIcsCalendar(b.name, store.tasks);
+  res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-followups.ics"');
+  res.send(ics);
+});
+
+// GET /api/crm/tasks/export — OWASP formula-safe CSV of follow-up tasks
+crmRouter.get("/tasks/export", async (req, res) => {
+  const b = biz(req);
+  const store = await getOrCreateTasksStore(b.id);
+  const enriched = enrichAndSortFollowUpTasks(store.tasks, b.name);
+  const csv = formatFollowUpTasksCsv(enriched);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-crm-followup-tasks.csv"');
   res.send(csv);
 });

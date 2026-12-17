@@ -27,6 +27,7 @@ import { Contact360Panel } from "./Contact360Panel";
 import { CrmLeadCaptureCard } from "./CrmLeadCaptureCard";
 import { CrmLeadScoringCard } from "./CrmLeadScoringCard";
 import { CrmSegmentsCard } from "./CrmSegmentsCard";
+import { CrmFollowUpTasksCard } from "./CrmFollowUpTasksCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Textarea, errorText, useToast } from "./ui";
 
 interface CrmStage {
@@ -148,7 +149,7 @@ export function CrmFoundationCard() {
   const { can } = useAuth();
   const canWrite = can("workspace.operations.write");
 
-  const [crmSection, setCrmSection] = useState<"pipeline" | "capture" | "scoring" | "segments">("pipeline");
+  const [crmSection, setCrmSection] = useState<"pipeline" | "capture" | "scoring" | "segments" | "tasks">("pipeline");
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [q, setQ] = useState("");
   const [stageFilter, setStageFilter] = useState("");
@@ -309,6 +310,15 @@ export function CrmFoundationCard() {
         >
           {tr("Smart Segments")}
         </button>
+        <button
+          type="button"
+          onClick={() => setCrmSection("tasks")}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            crmSection === "tasks" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {tr("Follow-Ups & Calendar")}
+        </button>
       </div>
 
       {crmSection === "capture" ? (
@@ -317,6 +327,8 @@ export function CrmFoundationCard() {
         <CrmLeadScoringCard />
       ) : crmSection === "segments" ? (
         <CrmSegmentsCard />
+      ) : crmSection === "tasks" ? (
+        <CrmFollowUpTasksCard />
       ) : (
         <>
       {/* Pipeline KPI Strip */}

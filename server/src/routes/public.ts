@@ -21,6 +21,12 @@ import {
   SOCIAL_EVERGREEN_RULE_TYPE,
 } from "../lib/socialEvergreen.js";
 import { CRM_CAPTURE_CHANNELS, verifyCaptureWebhookSecret } from "../lib/crmLeadCapture.js";
+import {
+  CRM_TASKS_RULE_TYPE,
+  buildFollowUpIcsCalendar,
+  normalizeTasksStore,
+  verifyCalendarFeedToken,
+} from "../lib/crmFollowUpTasks.js";
 import { captureLeadIntoCrm, getOrCreateCaptureConfig } from "../services/crmCapture.js";
 import { onOrderPlaced } from "../services/automation.js";
 
@@ -665,4 +671,31 @@ publicRouter.post("/crm/capture/:slug", async (req, res) => {
     if (err instanceof HttpError) throw err;
     throw new HttpError(400, err instanceof Error ? err.message : "Invalid capture payload");
   }
+});
+
+// ---------------------------------------------------------------- public CRM calendar subscription feed (Phase 107)
+
+publicRouter.get("/crm/calendar/:slug.ics", async (req, res) => {
+  const slug = param(req, "slug");
+  const token = String(req.query.token ?? "");
+  const b = await prisma.business.findUnique({
+    where: { storeSlug: slug },
+    select: { id: true, name: true, archivedAt: true },
+  });
+  if (!b || b.archivedAt) throw notFound("Calendar feed");
+
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: CRM_TASKS_RULE_TYPE } },
+  });
+  if (!rule) throw new HttpError(401, "Invalid calendar feed token");
+
+  const store = normalizeTasksStore(rule.config);
+  if (!verifyCalendarFeedToken(store.calendarFeedToken, token)) {
+    throw new HttpError(401, "Invalid calendar feed token");
+  }
+
+  const ics = buildFollowUpIcsCalendar(b.name, store.tasks);
+  res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+  res.setHeader("Cache-Control", "private, max-age=120");
+  res.send(ics);
 });

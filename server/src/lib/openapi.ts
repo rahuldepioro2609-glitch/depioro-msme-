@@ -2440,6 +2440,73 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/crm/tasks": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "List CRM follow-up tasks bucketed by IST agenda (OVERDUE, TODAY, UPCOMING, COMPLETED) with KPI summary and Google/Outlook/ICS calendar sync links",
+          responses: { "200": { description: "Follow-up tasks, summary KPIs, and calendar feed URL" } },
+        },
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a CRM follow-up task and sync earliest pending due date onto linked CrmLead (requires workspace.operations.write)",
+          responses: { "201": { description: "Created enriched follow-up task" } },
+        },
+      },
+      "/crm/tasks/{taskId}": {
+        patch: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update, complete, reopen, or snooze a CRM follow-up task with lead activity & nextFollowUpAt sync (requires workspace.operations.write)",
+          responses: { "200": { description: "Updated follow-up task" }, "404": { description: "Task not found" } },
+        },
+        delete: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a CRM follow-up task and recalculate linked lead nextFollowUpAt (requires workspace.operations.write)",
+          responses: { "200": { description: "Task deleted" } },
+        },
+      },
+      "/crm/tasks/sync-from-leads": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Idempotently import scheduled nextFollowUpAt dates from open CRM leads into the Follow-Up Tasks queue (requires workspace.operations.write)",
+          responses: { "201": { description: "Imported follow-up task count" } },
+        },
+      },
+      "/crm/tasks/calendar/rotate-token": {
+        post: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Rotate the private token used for the live .ics calendar subscription feed (requires workspace.operations.write)",
+          responses: { "200": { description: "New calendar subscription URL" } },
+        },
+      },
+      "/crm/tasks/calendar.ics": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Download all pending CRM follow-up tasks as an RFC 5545 iCalendar (.ics) file with VALARM reminders",
+          responses: { "200": { description: "iCalendar .ics download" } },
+        },
+      },
+      "/crm/tasks/export": {
+        get: {
+          tags: ["CRM & Leads"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export CRM follow-up tasks as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
+      "/public/crm/calendar/{slug}.ics": {
+        get: {
+          tags: ["Public"],
+          summary: "Live RFC 5545 iCalendar (.ics) subscription feed for Google Calendar, Apple Calendar, and Outlook (authenticated via private ?token= query parameter)",
+          responses: { "200": { description: "iCalendar .ics subscription feed" }, "401": { description: "Invalid calendar token" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
