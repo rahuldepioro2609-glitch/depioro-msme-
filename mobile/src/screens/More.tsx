@@ -157,54 +157,195 @@ interface BillingPlan {
 interface BillingOverview {
   aiCredits: number;
   subscription: { status: string; billingCycle: string; currentPeriodEnd: string; plan: BillingPlan } | null;
+  payments?: { id: string; invoiceNumber: string | null; amount: number; status: string; notes: string | null; createdAt: string }[];
   ledger: { id: string; delta: number; balanceAfter: number; reason: string; createdAt: string }[];
   creditCosts: Record<string, number>;
+}
+interface PortalSnapResp {
+  snapshot: {
+    healthScore: number;
+    statusLabel: "HEALTHY" | "ATTENTION" | "ACTION_REQUIRED";
+    attentionReasons: string[];
+    referralCode: string;
+    paidInvoicesCount: number;
+  };
 }
 
 export function BillingScreen() {
   const nav = useNav();
+  const toast = useToast();
+  const { can } = useAuth();
+  const canBilling = can("workspace.billing");
   const overview = useApi<BillingOverview>("/billing/overview", nav.version);
   const plans = useApi<BillingPlan[]>("/billing/plans", nav.version);
+  const portal = useApi<PortalSnapResp>("/billing/portal", nav.version);
+
+  const [cycle, setCycle] = useState<"MONTHLY" | "ANNUAL">("MONTHLY");
+  const [promoCode, setPromoCode] = useState("");
+  const [promoMsg, setPromoMsg] = useState<string | null>(null);
+  const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
 
   if (overview.error) return <ErrorBox message={overview.error} onRetry={overview.reload} />;
   if (!overview.data || !plans.data) return <Loading />;
 
   const sub = overview.data.subscription;
+  const snap = portal.data?.snapshot;
+
+  async function refreshBilling() {
+    overview.reload();
+    portal.reload();
+    nav.refresh();
+  }
+
+  async function handleSelectPlan(p: BillingPlan) {
+    if (!canBilling) return;
+    setBusyPlan(p.code);
+    try {
+      const res = await post<{ free: boolean; sandbox?: boolean; orderId?: string }>("/billing/subscribe", {
+        planCode: p.code,
+        billingCycle: cycle,
+      });
+      if (res.free) {
+        toast(`Switched to ${p.name} plan`);
+        await refreshBilling();
+        return;
+      }
+      if (res.sandbox && res.orderId) {
+        await post("/billing/verify", {
+          razorpay_order_id: res.orderId,
+          razorpay_payment_id: `pay_mob_sbx_${Date.now()}`,
+          razorpay_signature: `sig_mob_sbx_${Date.now()}`,
+          planCode: p.code,
+          billingCycle: cycle,
+        });
+        toast(`${p.name} (${cycle}) activated via mobile checkout!`);
+        await refreshBilling();
+        return;
+      }
+      toast("Order created — complete live Razorpay payment on Web.");
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusyPlan(null);
+    }
+  }
+
+  async function handleRedeemPromo() {
+    if (!promoCode.trim()) return;
+    setPromoBusy(true);
+    setPromoMsg(null);
+    try {
+      const res = await post<{ ok: boolean; result: { summary: string } }>("/billing/promos/redeem", {
+        code: promoCode.trim(),
+        planCode: sub?.plan.code ?? "FREE",
+        billingCycle: cycle,
+      });
+      setPromoMsg(res.result.summary);
+      toast(res.result.summary);
+      setPromoCode("");
+      await refreshBilling();
+    } catch (e) {
+      setPromoMsg((e as Error).message);
+      toast((e as Error).message, true);
+    } finally {
+      setPromoBusy(false);
+    }
+  }
+
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={overview.loading} onRefresh={overview.reload} />}>
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={overview.loading} onRefresh={refreshBilling} />}>
       <View style={{ backgroundColor: C.ink, borderRadius: 22, padding: 18, gap: 6 }}>
-        <Text style={{ color: C.teal, fontSize: 11, fontWeight: "800", letterSpacing: 0.8 }}>AI CREDITS BALANCE</Text>
+        <View style={s.between}>
+          <Text style={{ color: C.teal, fontSize: 11, fontWeight: "800", letterSpacing: 0.8 }}>AI CREDITS BALANCE</Text>
+          {snap && (
+            <Badge
+              text={`Health ${snap.healthScore}/100`}
+              color="#fff"
+              bg={snap.statusLabel === "HEALTHY" ? "#059669" : snap.statusLabel === "ATTENTION" ? "#d97706" : "#dc2626"}
+            />
+          )}
+        </View>
         <Text style={{ color: "#fff", fontSize: 36, fontWeight: "900" }}>{overview.data.aiCredits} credits</Text>
         <Text style={{ color: "#ffffffb3", fontSize: 13 }}>
           {sub ? `${sub.plan.name} plan (${sub.billingCycle.toLowerCase()}) · ${sub.status}` : "Free tier"}
         </Text>
+        {snap?.referralCode && (
+          <Text style={{ color: "#a5b4fc", fontSize: 12, marginTop: 4 }}>
+            Referral code: {snap.referralCode} · {snap.paidInvoicesCount} paid invoice(s)
+          </Text>
+        )}
       </View>
 
       <Card>
-        <T bold size={16} style={{ marginBottom: 8 }}>
-          Available plans
-        </T>
-        <View style={{ gap: 10 }}>
+        <View style={[s.between, { marginBottom: 10 }]}>
+          <T bold size={16}>
+            Plans & Mobile Checkout
+          </T>
+        </View>
+        <Segmented
+          value={cycle}
+          onChange={setCycle}
+          options={[
+            ["MONTHLY", "Monthly"],
+            ["ANNUAL", "Annual (-17%)"],
+          ]}
+        />
+        <View style={{ gap: 10, marginTop: 12 }}>
           {plans.data.map((p) => {
-            const current = sub?.plan.code === p.code;
+            const current = sub?.plan.code === p.code && (p.code === "FREE" || sub?.billingCycle === cycle);
+            const price = cycle === "ANNUAL" ? p.annualPrice : p.monthlyPrice;
             return (
-              <View key={p.id} style={{ borderWidth: 1, borderColor: current ? C.brand : C.border, backgroundColor: current ? C.brandSoft : "#fff", borderRadius: 14, padding: 12, gap: 4 }}>
+              <View key={p.id} style={{ borderWidth: 1, borderColor: current ? C.brand : C.border, backgroundColor: current ? C.brandSoft : "#fff", borderRadius: 14, padding: 12, gap: 6 }}>
                 <View style={s.between}>
                   <T bold size={15}>
                     {p.name}
                   </T>
-                  {current ? <Badge text="Current" color="#fff" bg={C.brand} /> : <T bold>{p.monthlyPrice === 0 ? "Free" : `${rupees(p.monthlyPrice)}/mo`}</T>}
+                  {current ? (
+                    <Badge text="Current" color="#fff" bg={C.brand} />
+                  ) : (
+                    <T bold>{price === 0 ? "Free" : `${rupees(price)}/${cycle === "ANNUAL" ? "yr" : "mo"}`}</T>
+                  )}
                 </View>
                 <T muted size={12}>
                   {p.monthlyCredits} AI credits / month · up to {p.maxBusinesses} business{p.maxBusinesses > 1 ? "es" : ""}
                 </T>
+                {!current && canBilling && (
+                  <Button
+                    small
+                    title={price === 0 ? "Switch to Free" : "Activate Plan"}
+                    loading={busyPlan === p.code}
+                    disabled={busyPlan !== null}
+                    onPress={() => handleSelectPlan(p)}
+                    style={{ marginTop: 4 }}
+                  />
+                )}
               </View>
             );
           })}
         </View>
-        <T muted size={12} style={{ marginTop: 10 }}>
-          Plan upgrades and Razorpay checkout are available in the DEPIORO AI web app.
+      </Card>
+
+      <Card style={{ gap: 8 }}>
+        <T bold size={16}>
+          Promo Code
         </T>
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+          <TextInput
+            value={promoCode}
+            onChangeText={(t) => setPromoCode(t.toUpperCase())}
+            placeholder="WELCOME20 or BONUS150"
+            placeholderTextColor={C.faint}
+            autoCapitalize="characters"
+            style={[s.input, { flex: 1, marginBottom: 0 }]}
+          />
+          <Button small title="Redeem" loading={promoBusy} disabled={!canBilling || !promoCode.trim()} onPress={handleRedeemPromo} />
+        </View>
+        {promoMsg && (
+          <T size={12} style={{ color: C.brandDark }}>
+            {promoMsg}
+          </T>
+        )}
       </Card>
 
       <Card>

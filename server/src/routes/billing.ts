@@ -13,6 +13,11 @@ import {
   settlePaymentAndGrantCreditsAtomic,
   switchFreePlanAtomic,
 } from "../lib/atomicBilling.js";
+import {
+  buildBillingPortalSnapshot,
+  buildCheckoutParityPayload,
+  formatBillingPortalSummaryCsv,
+} from "../lib/billingPortal.js";
 import { biz, requireVerifiedEmail } from "../lib/auth.js";
 import {
   AI_CREDIT_ALERT_RULE_TYPE,
@@ -1183,6 +1188,79 @@ billingRouter.get("/promos/export", async (req, res) => {
   const csv = formatCouponsReferralsCsv(state.redemptions, state.referrals);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-promos-referrals.csv"');
+  res.send(csv);
+});
+
+async function buildWorkspacePortalSnapshot(businessId: string, businessName: string, aiCredits: number) {
+  const [sub, payments, lifecycle, promos] = await Promise.all([
+    prisma.subscription.findUnique({ where: { businessId }, include: { plan: true } }),
+    prisma.payment.findMany({ where: { businessId }, orderBy: { createdAt: "desc" }, take: 25 }),
+    loadWorkspaceLifecycleState(businessId),
+    loadWorkspacePromosState(businessId, businessName),
+  ]);
+  return buildBillingPortalSnapshot({
+    planCode: sub?.plan?.code ?? "FREE",
+    planName: sub?.plan?.name ?? "Free",
+    billingCycle: sub?.billingCycle ?? "MONTHLY",
+    subscriptionStatus: sub?.status ?? "ACTIVE",
+    aiCredits,
+    monthlyCredits: sub?.plan?.monthlyCredits ?? 50,
+    payments,
+    lifecycle,
+    promos,
+  });
+}
+
+billingRouter.get("/portal", async (req, res) => {
+  const b = biz(req);
+  const snapshot = await buildWorkspacePortalSnapshot(b.id, b.name, b.aiCredits);
+  res.json({ ok: true, snapshot });
+});
+
+billingRouter.post("/portal/checkout-preview", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      planCode: z.enum(["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]),
+      billingCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+      currency: z.enum(["INR", "USD", "EUR"]).default("INR"),
+      promoCode: z.string().max(40).optional().nullable(),
+    })
+    .parse(req.body ?? {});
+
+  const [plan, promosState] = await Promise.all([
+    prisma.plan.findUnique({ where: { code: body.planCode } }),
+    loadWorkspacePromosState(b.id, b.name),
+  ]);
+  if (!plan || !plan.active) throw notFound("Plan");
+
+  const baseAmountMinor =
+    body.currency === "INR"
+      ? body.billingCycle === "ANNUAL"
+        ? plan.annualPrice
+        : plan.monthlyPrice
+      : resolveMultiCurrencyPlanQuote(plan, body.currency, body.billingCycle).amountMinor;
+
+  const preview = buildCheckoutParityPayload({
+    planCode: plan.code,
+    planName: plan.name,
+    billingCycle: body.billingCycle,
+    currency: body.currency,
+    baseAmountMinor,
+    includedMonthlyCredits: plan.monthlyCredits,
+    promoCode: body.promoCode ?? null,
+    promosState,
+    sandboxMode: body.currency === "INR" ? !razorpayConfigured() : !stripeConfigured(),
+  });
+  res.json({ ok: true, preview });
+});
+
+billingRouter.get("/portal/export", async (req, res) => {
+  const b = biz(req);
+  const snapshot = await buildWorkspacePortalSnapshot(b.id, b.name, b.aiCredits);
+  const csv = formatBillingPortalSummaryCsv(snapshot);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-billing-portal-summary.csv"');
   res.send(csv);
 });
 

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CreditCard, FileText, Lock, Printer, ShieldCheck, Sparkles, XCircle, Zap } from "lucide-react";
 import { useState } from "react";
 import { BillingLedgerIntegrityCard } from "../components/BillingLedgerIntegrityCard";
+import { BillingPortalSummaryCard } from "../components/BillingPortalSummaryCard";
 import { CouponsReferralsCard } from "../components/CouponsReferralsCard";
 import { CreditTopupForecastCard } from "../components/CreditTopupForecastCard";
 import { GstInvoiceRegisterCard } from "../components/GstInvoiceRegisterCard";
@@ -119,6 +120,7 @@ export function BillingPage() {
   async function invalidateAll() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["billing-overview", business.id] }),
+      qc.invalidateQueries({ queryKey: ["billing-portal", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-integrity", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-gst-register", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-lifecycle", business.id] }),
@@ -302,6 +304,7 @@ export function BillingPage() {
             />
           </div>
 
+          <BillingPortalSummaryCard />
           <CreditTopupForecastCard />
           <CouponsReferralsCard />
           <SubscriptionLifecycleOpsCard />

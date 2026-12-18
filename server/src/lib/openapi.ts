@@ -1051,6 +1051,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/billing/portal": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Unified self-serve billing portal snapshot (health score, parity flags, credits, invoices, referral code) for Web & Mobile",
+          responses: { "200": { description: "Billing portal snapshot" } },
+        },
+      },
+      "/billing/portal/checkout-preview": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Server-verified Web & Mobile checkout parity calculator (plan, cycle, INR/USD/EUR, optional promo discount, INR GST breakdown)",
+          responses: { "200": { description: "Checkout parity preview" } },
+        },
+      },
+      "/billing/portal/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export self-serve billing portal payment summary as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
