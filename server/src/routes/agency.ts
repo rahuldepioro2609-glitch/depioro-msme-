@@ -103,6 +103,22 @@ import {
   type ProspectAuditRecord,
   type ProspectAuditStore,
 } from "../lib/agencyProspectAudit.js";
+import {
+  AGENCY_TEAM_WORKLOAD_RULE_TYPE,
+  CLIENT_PRIORITIES,
+  TEAM_SPECIALTIES,
+  computeMemberWorkloads,
+  formatTeamWorkloadCsv,
+  normalizeTeamWorkloadState,
+  suggestClientRebalances,
+  validateClientAssignment,
+  type AgencyTeamWorkloadState,
+  type ClientAssignment,
+  type ClientPriority,
+  type TeamClientInput,
+  type TeamMemberInput,
+  type TeamSpecialty,
+} from "../lib/agencyTeamWorkload.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
@@ -2193,5 +2209,355 @@ agencyRouter.get("/prospect-audits/export", async (req, res) => {
   const csv = formatProspectAuditsCsv(store.audits);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-prospect-audits.csv"');
+  res.send(csv);
+});
+
+// ── Phase 149: Agency Team Workload & Client Assignment ─────────────────────
+
+async function loadTeamWorkloadState(businessId: string): Promise<AgencyTeamWorkloadState> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: AGENCY_TEAM_WORKLOAD_RULE_TYPE } },
+  });
+  return normalizeTeamWorkloadState(rule?.config);
+}
+
+async function saveTeamWorkloadState(businessId: string, state: AgencyTeamWorkloadState) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: AGENCY_TEAM_WORKLOAD_RULE_TYPE } },
+    update: { enabled: true, config: state as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId,
+      type: AGENCY_TEAM_WORKLOAD_RULE_TYPE,
+      enabled: true,
+      config: state as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+}
+
+async function loadAgencyTeamMembers(activeBizId: string): Promise<TeamMemberInput[]> {
+  const [ownerBiz, memberships] = await Promise.all([
+    prisma.business.findUnique({
+      where: { id: activeBizId },
+      select: {
+        ownerId: true,
+        owner: { select: { id: true, name: true, email: true } },
+      },
+    }),
+    prisma.workspaceMember.findMany({
+      where: { businessId: activeBizId },
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { joinedAt: "asc" },
+    }),
+  ]);
+
+  const map = new Map<string, TeamMemberInput>();
+  if (ownerBiz?.owner) {
+    map.set(ownerBiz.owner.id, {
+      userId: ownerBiz.owner.id,
+      name: ownerBiz.owner.name || ownerBiz.owner.email || "Agency Owner",
+      email: ownerBiz.owner.email || "",
+      role: "OWNER",
+    });
+  }
+  for (const m of memberships) {
+    if (map.has(m.userId)) continue;
+    map.set(m.userId, {
+      userId: m.userId,
+      name: m.user.name || m.user.email || "Team Member",
+      email: m.user.email || "",
+      role: m.role,
+    });
+  }
+  return Array.from(map.values());
+}
+
+async function buildTeamWorkloadPayload(
+  userId: string,
+  activeBiz: { id: string; name: string; email?: string | null; phone?: string | null },
+  overrideState?: AgencyTeamWorkloadState,
+) {
+  const [agencyState, accessible, members, workloadState] = await Promise.all([
+    loadAgencyState(activeBiz.id, {
+      businessName: activeBiz.name,
+      email: activeBiz.email,
+      phone: activeBiz.phone,
+    }),
+    loadAccessibleWorkspacesForUser(userId),
+    loadAgencyTeamMembers(activeBiz.id),
+    overrideState ? Promise.resolve(overrideState) : loadTeamWorkloadState(activeBiz.id),
+  ]);
+
+  const bindingMap = new Map(agencyState.bindings.map((x) => [x.businessId, x]));
+  const clients: TeamClientInput[] = accessible.map((w) => {
+    const binding = bindingMap.get(w.id);
+    return {
+      businessId: w.id,
+      name: w.name,
+      city: w.city,
+      groupName: binding?.groupName ?? agencyState.groups[0] ?? "Headquarters",
+      clientCode: binding?.clientCode ?? w.branchCode ?? w.id.slice(0, 6).toUpperCase(),
+      tier: binding?.tier ?? "STANDARD",
+      status: binding?.status ?? "ACTIVE",
+      monthlyRetainerPaise: binding?.monthlyRetainerPaise ?? 0,
+    };
+  });
+
+  const { workloads, summary, unassignedClients } = computeMemberWorkloads(members, clients, workloadState);
+  const suggestions = suggestClientRebalances(workloads, unassignedClients);
+
+  return {
+    state: workloadState,
+    members,
+    clients,
+    workloads,
+    summary,
+    unassignedClients,
+    suggestions,
+    assignments: workloadState.assignments,
+    rebalanceHistory: workloadState.rebalanceHistory,
+    specialties: TEAM_SPECIALTIES,
+    priorities: CLIENT_PRIORITIES,
+  };
+}
+
+agencyRouter.get("/team-workload", async (req, res) => {
+  const b = biz(req);
+  const payload = await buildTeamWorkloadPayload(req.userId!, b);
+  res.json({ ok: true, ...payload });
+});
+
+agencyRouter.put("/team-workload/capacity", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      defaultMaxClients: z.number().int().min(1).max(100).optional(),
+      defaultMaxHoursPerWeek: z.number().int().min(5).max(80).optional(),
+      userId: z.string().min(4).optional(),
+      specialty: z.enum(TEAM_SPECIALTIES).optional(),
+      maxClients: z.number().int().min(1).max(100).optional(),
+      maxHoursPerWeek: z.number().int().min(5).max(80).optional(),
+      isActive: z.boolean().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const [prev, members] = await Promise.all([
+    loadTeamWorkloadState(b.id),
+    loadAgencyTeamMembers(b.id),
+  ]);
+
+  const nextCapacities = { ...prev.capacities };
+  if (body.userId) {
+    if (!members.some((m) => m.userId === body.userId)) {
+      throw new HttpError(400, "Target user is not a member of this agency workspace.");
+    }
+    const existing = nextCapacities[body.userId] ?? {
+      userId: body.userId,
+      specialty: "ACCOUNT_MANAGER" as TeamSpecialty,
+      maxClients: prev.defaultMaxClients,
+      maxHoursPerWeek: prev.defaultMaxHoursPerWeek,
+      isActive: true,
+    };
+    nextCapacities[body.userId] = {
+      userId: body.userId,
+      specialty: body.specialty ?? existing.specialty,
+      maxClients: body.maxClients ?? existing.maxClients,
+      maxHoursPerWeek: body.maxHoursPerWeek ?? existing.maxHoursPerWeek,
+      isActive: body.isActive ?? existing.isActive,
+    };
+  }
+
+  const next = normalizeTeamWorkloadState({
+    ...prev,
+    defaultMaxClients: body.defaultMaxClients ?? prev.defaultMaxClients,
+    defaultMaxHoursPerWeek: body.defaultMaxHoursPerWeek ?? prev.defaultMaxHoursPerWeek,
+    capacities: nextCapacities,
+    updatedAt: new Date().toISOString(),
+  });
+
+  await saveTeamWorkloadState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_TEAM_CAPACITY_UPDATED",
+      targetType: "Business",
+      targetId: body.userId ?? b.id,
+      meta: {
+        defaultMaxClients: next.defaultMaxClients,
+        defaultMaxHoursPerWeek: next.defaultMaxHoursPerWeek,
+        updatedUserId: body.userId ?? null,
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  const payload = await buildTeamWorkloadPayload(req.userId!, b, next);
+  res.json({ ok: true, ...payload });
+});
+
+agencyRouter.post("/team-workload/assign", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      businessId: z.string().min(4),
+      assigneeUserId: z.string().min(4),
+      backupUserId: z.string().trim().nullable().optional(),
+      priority: z.enum(CLIENT_PRIORITIES).default("STANDARD"),
+      estimatedHoursPerWeek: z.number().min(0.5).max(40).default(3),
+      notes: z.string().trim().max(240).optional().default(""),
+    })
+    .parse(req.body ?? {});
+
+  const [prev, members, accessible, actor] = await Promise.all([
+    loadTeamWorkloadState(b.id),
+    loadAgencyTeamMembers(b.id),
+    loadAccessibleWorkspacesForUser(req.userId!),
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } }),
+  ]);
+
+  const check = validateClientAssignment(
+    {
+      businessId: body.businessId,
+      assigneeUserId: body.assigneeUserId,
+      backupUserId: body.backupUserId || null,
+      estimatedHoursPerWeek: body.estimatedHoursPerWeek,
+    },
+    new Set(members.map((m) => m.userId)),
+    new Set(accessible.map((w) => w.id)),
+  );
+  if (!check.valid) {
+    throw new HttpError(check.code === "TENANT_FORBIDDEN" ? 403 : 400, check.reason || "Invalid client assignment.");
+  }
+
+  const nowIso = new Date().toISOString();
+  const assignment: ClientAssignment = {
+    businessId: body.businessId,
+    assigneeUserId: body.assigneeUserId,
+    backupUserId: body.backupUserId || null,
+    priority: body.priority as ClientPriority,
+    estimatedHoursPerWeek: Math.round(body.estimatedHoursPerWeek * 2) / 2,
+    notes: body.notes,
+    assignedAt: nowIso,
+    assignedBy: actor?.name || actor?.email || "Agency Admin",
+  };
+
+  const next = normalizeTeamWorkloadState({
+    ...prev,
+    assignments: [...prev.assignments.filter((a) => a.businessId !== body.businessId), assignment],
+    updatedAt: nowIso,
+  });
+
+  await saveTeamWorkloadState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_CLIENT_ASSIGNED",
+      targetType: "Business",
+      targetId: body.businessId,
+      meta: assignment as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  const payload = await buildTeamWorkloadPayload(req.userId!, b, next);
+  res.status(201).json({ ok: true, assignment, ...payload });
+});
+
+agencyRouter.delete("/team-workload/assign/:businessId", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const targetId = String(req.params.businessId ?? "");
+  const prev = await loadTeamWorkloadState(b.id);
+  const next = normalizeTeamWorkloadState({
+    ...prev,
+    assignments: prev.assignments.filter((a) => a.businessId !== targetId),
+    updatedAt: new Date().toISOString(),
+  });
+
+  await saveTeamWorkloadState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_CLIENT_UNASSIGNED",
+      targetType: "Business",
+      targetId,
+    },
+  });
+
+  const payload = await buildTeamWorkloadPayload(req.userId!, b, next);
+  res.json({ ok: true, ...payload });
+});
+
+agencyRouter.post("/team-workload/auto-rebalance", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const [prev, actor] = await Promise.all([
+    loadTeamWorkloadState(b.id),
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } }),
+  ]);
+  const currentPayload = await buildTeamWorkloadPayload(req.userId!, b, prev);
+  const suggestions = currentPayload.suggestions;
+
+  if (suggestions.length === 0) {
+    res.json({ ok: true, movedCount: 0, ...currentPayload });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  const actorName = actor?.name || actor?.email || "Agency Admin";
+  const assignmentMap = new Map(prev.assignments.map((a) => [a.businessId, { ...a }]));
+
+  for (const s of suggestions) {
+    const existing = assignmentMap.get(s.businessId);
+    assignmentMap.set(s.businessId, {
+      businessId: s.businessId,
+      assigneeUserId: s.toUserId,
+      backupUserId: existing?.backupUserId && existing.backupUserId !== s.toUserId ? existing.backupUserId : null,
+      priority: existing?.priority ?? s.priority,
+      estimatedHoursPerWeek: existing?.estimatedHoursPerWeek ?? s.estimatedHoursPerWeek,
+      notes: existing?.notes ?? (s.reason === "UNASSIGNED" ? "Auto-assigned via workload balancer" : "Rebalanced for overload relief"),
+      assignedAt: nowIso,
+      assignedBy: actorName,
+    });
+  }
+
+  const summaryText = `Applied ${suggestions.length} assignment move${suggestions.length === 1 ? "" : "s"} (${suggestions.filter((s) => s.reason === "UNASSIGNED").length} assigned, ${suggestions.filter((s) => s.reason === "OVERLOAD_RELIEF").length} relieved)`;
+  const next = normalizeTeamWorkloadState({
+    ...prev,
+    assignments: Array.from(assignmentMap.values()),
+    rebalanceHistory: [
+      {
+        id: `reb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowIso,
+        actorName,
+        movedCount: suggestions.length,
+        summary: summaryText,
+      },
+      ...prev.rebalanceHistory,
+    ].slice(0, 30),
+    updatedAt: nowIso,
+  });
+
+  await saveTeamWorkloadState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_TEAM_REBALANCED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { movedCount: suggestions.length, summary: summaryText } as Prisma.InputJsonValue,
+    },
+  });
+
+  const payload = await buildTeamWorkloadPayload(req.userId!, b, next);
+  res.json({ ok: true, movedCount: suggestions.length, ...payload });
+});
+
+agencyRouter.get("/team-workload/export", async (req, res) => {
+  const b = biz(req);
+  const payload = await buildTeamWorkloadPayload(req.userId!, b);
+  const csv = formatTeamWorkloadCsv(payload.workloads, payload.clients, payload.assignments);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-team-workload.csv"');
   res.send(csv);
 });

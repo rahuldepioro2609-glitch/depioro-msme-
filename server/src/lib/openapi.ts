@@ -1427,6 +1427,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "White-labeled prospect audit report" }, "401": { description: "Invalid or expired audit token" } },
         },
       },
+      "/agency/team-workload": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get agency team members, capacity utilization bands, client assignments, smart rebalance suggestions, and rebalance history",
+          responses: { "200": { description: "Team workload snapshot" } },
+        },
+      },
+      "/agency/team-workload/capacity": {
+        put: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update agency default or per-member client slot capacity, weekly hours budget, specialty, and active status (requires workspace.edit)",
+          responses: { "200": { description: "Updated team workload snapshot" } },
+        },
+      },
+      "/agency/team-workload/assign": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Assign a client workspace to a primary and optional backup agency member with priority and estimated weekly hours (requires workspace.edit)",
+          responses: { "201": { description: "Client assigned and workload recalculated" }, "403": { description: "Unauthorized workspace" } },
+        },
+      },
+      "/agency/team-workload/assign/{businessId}": {
+        delete: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Remove a client workspace assignment from its account manager (requires workspace.edit)",
+          responses: { "200": { description: "Client unassigned and workload recalculated" } },
+        },
+      },
+      "/agency/team-workload/auto-rebalance": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Apply smart rebalance recommendations to assign unassigned clients and relieve overloaded members (requires workspace.edit)",
+          responses: { "200": { description: "Rebalance applied and workload recalculated" } },
+        },
+      },
+      "/agency/team-workload/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export agency team workload and client assignment matrix as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
