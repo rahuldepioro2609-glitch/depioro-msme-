@@ -883,6 +883,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Event processed atomically" }, "400": { description: "Invalid Stripe signature" } },
         },
       },
+      "/billing/credits/forecast": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get 30-day AI credit usage forecast, blended burn rate, exhaustion runway, top feature consumers, low-credit alert policy, and priced top-up packs (?currency=INR|USD|EUR)",
+          responses: { "200": { description: "Credit forecast, alert policy, and priced top-up packs" } },
+        },
+      },
+      "/billing/credits/alert-policy": {
+        put: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update workspace low-credit and critical-credit alert thresholds, runway warning days, and cooldown hours (requires workspace.billing)",
+          responses: { "200": { description: "Updated alert policy and live evaluation" } },
+        },
+      },
+      "/billing/credits/check-alerts": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Evaluate live AI credit balance against alert policy and dispatch in-app WARNING/ERROR notification if triggered (requires workspace.billing)",
+          responses: { "200": { description: "Alert check outcome and evaluation" } },
+        },
+      },
+      "/billing/credits/topup/order": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a Razorpay (INR), Stripe (USD/EUR), or Sandbox order for an AI Credit Top-Up Pack (requires workspace.billing)",
+          responses: { "201": { description: "Created top-up order and pack details" } },
+        },
+      },
+      "/billing/credits/topup/verify": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Verify top-up payment and atomically credit base + bonus AI credits inside a single $transaction (requires workspace.billing)",
+          responses: { "200": { description: "Atomic top-up settlement result" } },
+        },
+      },
+      "/billing/credits/forecast/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export AI credit usage forecast, top feature consumers, and 14-day IST daily burn series as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],

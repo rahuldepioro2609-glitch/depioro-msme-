@@ -14,6 +14,18 @@ import {
   switchFreePlanAtomic,
 } from "../lib/atomicBilling.js";
 import { biz, requireVerifiedEmail } from "../lib/auth.js";
+import {
+  AI_CREDIT_ALERT_RULE_TYPE,
+  AI_CREDIT_TOPUP_PACK_CODES,
+  computeCreditUsageForecast,
+  evaluateLowCreditAlert,
+  formatCreditForecastCsv,
+  getTopupPackByCode,
+  listTopupPacks,
+  normalizeLowCreditAlertPolicy,
+  settleCreditTopupAtomic,
+  type CreditTopupPackCode,
+} from "../lib/creditTopups.js";
 import { getWorkspaceEntitlementSnapshot } from "../lib/entitlements.js";
 import {
   buildPlanComparisonMatrix,
@@ -777,6 +789,224 @@ billingRouter.get("/international/export", async (req, res) => {
   const csv = formatInternationalBillingCsv(intlPayments);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-international-payments.csv"');
+  res.send(csv);
+});
+
+async function loadWorkspaceCreditForecastContext(businessId: string, currentCredits: number) {
+  const since30d = new Date(Date.now() - 30 * 86400_000);
+  const [sub, ledger, rule, recentTopups] = await Promise.all([
+    prisma.subscription.findUnique({ where: { businessId }, include: { plan: true } }),
+    prisma.aiCreditLedger.findMany({
+      where: { businessId, createdAt: { gte: since30d } },
+      orderBy: { createdAt: "desc" },
+      take: 1000,
+      select: { delta: true, reason: true, createdAt: true },
+    }),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId, type: AI_CREDIT_ALERT_RULE_TYPE } },
+    }),
+    prisma.aiCreditLedger.findMany({
+      where: { businessId, reason: "TOPUP" },
+      orderBy: { createdAt: "desc" },
+      take: 15,
+    }),
+  ]);
+
+  const forecast = computeCreditUsageForecast({
+    currentCredits,
+    monthlyAllowance: sub?.plan?.monthlyCredits ?? 50,
+    currentPeriodEnd: sub?.currentPeriodEnd ?? null,
+    ledger,
+  });
+  const alertPolicy = normalizeLowCreditAlertPolicy(rule?.config);
+  const alertEvaluation = evaluateLowCreditAlert(currentCredits, forecast, alertPolicy);
+  return { sub, forecast, alertPolicy, alertEvaluation, recentTopups };
+}
+
+billingRouter.get("/credits/forecast", async (req, res) => {
+  const b = biz(req);
+  const currency = normalizeBillingCurrency(typeof req.query.currency === "string" ? req.query.currency : "INR");
+  const ctx = await loadWorkspaceCreditForecastContext(b.id, b.aiCredits);
+  res.json({
+    currency,
+    packs: listTopupPacks(currency),
+    forecast: ctx.forecast,
+    alertPolicy: ctx.alertPolicy,
+    alertEvaluation: ctx.alertEvaluation,
+    recentTopups: ctx.recentTopups,
+    razorpaySandbox: !razorpayConfigured(),
+    stripeSandbox: !stripeConfigured(),
+  });
+});
+
+billingRouter.put("/credits/alert-policy", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const existingRule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: AI_CREDIT_ALERT_RULE_TYPE } },
+  });
+  const prev = normalizeLowCreditAlertPolicy(existingRule?.config);
+  const next = normalizeLowCreditAlertPolicy({ ...prev, ...(req.body ?? {}) });
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: AI_CREDIT_ALERT_RULE_TYPE } },
+    update: { enabled: next.enabled, config: next as unknown as Prisma.InputJsonValue },
+    create: {
+      businessId: b.id,
+      type: AI_CREDIT_ALERT_RULE_TYPE,
+      enabled: next.enabled,
+      config: next as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AI_CREDIT_ALERT_POLICY_UPDATED",
+      targetType: "AutomationRule",
+      targetId: AI_CREDIT_ALERT_RULE_TYPE,
+      meta: next as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  const ctx = await loadWorkspaceCreditForecastContext(b.id, b.aiCredits);
+  res.json({ ok: true, alertPolicy: ctx.alertPolicy, alertEvaluation: ctx.alertEvaluation });
+});
+
+billingRouter.post("/credits/check-alerts", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const force = Boolean(req.body?.force);
+  const ctx = await loadWorkspaceCreditForecastContext(b.id, b.aiCredits);
+  const { alertPolicy, alertEvaluation } = ctx;
+
+  let notified = false;
+  if (alertEvaluation.severity !== "OK" && (alertEvaluation.shouldNotify || force)) {
+    const nowIso = new Date().toISOString();
+    await prisma.$transaction(async (tx) => {
+      if (alertPolicy.notifyInApp) {
+        await tx.notification.create({
+          data: {
+            businessId: b.id,
+            title: alertEvaluation.severity === "CRITICAL" ? "Critical: AI Credits Nearly Exhausted" : "Low AI Credits Alert",
+            body: alertEvaluation.reasons.join(" ") || `Remaining balance: ${b.aiCredits} AI credits.`,
+            type: alertEvaluation.severity === "CRITICAL" ? "ERROR" : "WARNING",
+            link: "/billing",
+          },
+        });
+      }
+      const updatedPolicy = { ...alertPolicy, lastAlertedAt: nowIso, lastAlertLevel: alertEvaluation.severity };
+      await tx.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: AI_CREDIT_ALERT_RULE_TYPE } },
+        update: { config: updatedPolicy as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+        create: {
+          businessId: b.id,
+          type: AI_CREDIT_ALERT_RULE_TYPE,
+          enabled: updatedPolicy.enabled,
+          config: updatedPolicy as unknown as Prisma.InputJsonValue,
+          lastRunAt: new Date(),
+        },
+      });
+    });
+    notified = true;
+  }
+
+  res.json({ ok: true, notified, alertEvaluation });
+});
+
+billingRouter.post("/credits/topup/order", requireWorkspacePermission("workspace.billing"), requireVerifiedEmail, async (req, res) => {
+  const b = biz(req);
+  const packEnum = z.enum(AI_CREDIT_TOPUP_PACK_CODES as unknown as [CreditTopupPackCode, ...CreditTopupPackCode[]]);
+  const body = z
+    .object({
+      packCode: packEnum,
+      currency: z.enum(["INR", "USD", "EUR"]).default("INR"),
+    })
+    .parse(req.body ?? {});
+
+  const pack = getTopupPackByCode(body.packCode);
+  if (!pack) throw notFound("Top-up pack");
+
+  const amountMinor = pack.pricesMinor[body.currency];
+  const useRazorpay = body.currency === "INR";
+  const isSandbox = useRazorpay ? !razorpayConfigured() : !stripeConfigured();
+
+  const orderId = isSandbox
+    ? `topup_sbx_${publicId(12)}`
+    : useRazorpay
+      ? (await createRazorpayOrder(amountMinor, `top_${b.id.slice(-8)}_${Date.now()}`, { businessId: b.id, packCode: pack.code, kind: "TOPUP" })).id
+      : `topup_stripe_${publicId(12)}`;
+
+  const payment = await prisma.payment.create({
+    data: {
+      businessId: b.id,
+      provider: useRazorpay ? (isSandbox ? "RAZORPAY_SANDBOX" : "RAZORPAY") : isSandbox ? "STRIPE_SANDBOX" : "STRIPE",
+      razorpayOrderId: orderId,
+      amount: amountMinor,
+      currency: body.currency,
+      status: "CREATED",
+      notes: `AI Credit Top-Up: ${pack.name} (+${pack.totalCredits} credits) [TOPUP:${pack.code}]`,
+    },
+  });
+
+  res.status(201).json({
+    ok: true,
+    sandbox: isSandbox,
+    gateway: useRazorpay ? "RAZORPAY" : "STRIPE",
+    keyId: config.razorpay.keyId || "rzp_test_sandbox",
+    orderId,
+    paymentId: payment.id,
+    amountMinor,
+    currency: body.currency,
+    pack,
+  });
+});
+
+billingRouter.post("/credits/topup/verify", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const packEnum = z.enum(AI_CREDIT_TOPUP_PACK_CODES as unknown as [CreditTopupPackCode, ...CreditTopupPackCode[]]);
+  const body = z
+    .object({
+      orderId: z.string().min(4),
+      gatewayPaymentId: z.string().min(4),
+      gatewaySignature: z.string().optional(),
+      packCode: packEnum,
+    })
+    .parse(req.body ?? {});
+
+  const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: body.orderId } });
+  if (!payment || payment.businessId !== b.id) throw notFound("Top-up order");
+
+  if (payment.provider === "RAZORPAY" && razorpayConfigured()) {
+    const expected = crypto
+      .createHmac("sha256", config.razorpay.keySecret)
+      .update(`${body.orderId}|${body.gatewayPaymentId}`)
+      .digest("hex");
+    if (!body.gatewaySignature || !timingSafeEqualHex(expected, body.gatewaySignature)) {
+      await prisma.payment.update({ where: { id: payment.id }, data: { status: "FAILED", notes: "Top-up signature verification failed" } });
+      throw new HttpError(400, "Top-up signature verification failed");
+    }
+  }
+
+  const settled = await settleCreditTopupAtomic(prisma, {
+    businessId: b.id,
+    paymentId: payment.id,
+    packCode: body.packCode,
+    currency: normalizeBillingCurrency(payment.currency),
+    gatewayPaymentId: body.gatewayPaymentId,
+    gatewaySignature: body.gatewaySignature ?? null,
+    actorId: req.userId,
+    source: payment.provider.includes("SANDBOX") ? "SANDBOX_TOPUP" : "TOPUP_VERIFY_API",
+  });
+
+  res.json({ ok: true, ...settled });
+});
+
+billingRouter.get("/credits/forecast/export", async (req, res) => {
+  const b = biz(req);
+  const ctx = await loadWorkspaceCreditForecastContext(b.id, b.aiCredits);
+  const csv = formatCreditForecastCsv(ctx.forecast);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-ai-credit-forecast.csv"');
   res.send(csv);
 });
 

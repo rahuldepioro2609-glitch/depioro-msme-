@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CreditCard, FileText, Lock, Printer, ShieldCheck, Sparkles, XCircle, Zap } from "lucide-react";
 import { useState } from "react";
 import { BillingLedgerIntegrityCard } from "../components/BillingLedgerIntegrityCard";
+import { CreditTopupForecastCard } from "../components/CreditTopupForecastCard";
 import { InternationalBillingCard } from "../components/InternationalBillingCard";
 import { RazorpaySubscriptionLifecycleCard } from "../components/RazorpaySubscriptionLifecycleCard";
 import { WorkspaceEntitlementsCard } from "../components/WorkspaceEntitlementsCard";
@@ -274,6 +275,7 @@ export function BillingPage() {
             />
           </div>
 
+          <CreditTopupForecastCard />
           <WorkspaceEntitlementsCard />
           <RazorpaySubscriptionLifecycleCard />
           <InternationalBillingCard />
