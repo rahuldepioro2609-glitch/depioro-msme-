@@ -51,6 +51,19 @@ import {
   type ReputationAgentItem,
   type ReputationAgentRun,
 } from "../lib/autonomousReputationAgent.js";
+import {
+  CAMPAIGN_AGENT_CHANNELS,
+  CAMPAIGN_AGENT_LANGUAGES,
+  CAMPAIGN_AGENT_RULE_TYPE,
+  CAMPAIGN_AGENT_WEEKDAYS,
+  computeCampaignAgentSummary,
+  computeIsoWeekKey,
+  formatCampaignProposalsCsv,
+  generateWeeklyCampaignProposals,
+  normalizeCampaignAgentConfig,
+  type CampaignAgentRun,
+  type WeeklyCampaignProposal,
+} from "../lib/autonomousCampaignAgent.js";
 import { biz } from "../lib/auth.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
@@ -1596,5 +1609,436 @@ agentOrchestratorRouter.get("/reputation/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-reputation-agent.csv"');
+  res.send(csv);
+});
+
+// ── Phase 125: Autonomous Campaign Agent (Weekly Proposals + 1-Tap Approval) ──
+
+const campaignAgentConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  weeklyDay: z.enum(CAMPAIGN_AGENT_WEEKDAYS).optional(),
+  language: z.enum(CAMPAIGN_AGENT_LANGUAGES).optional(),
+  maxDiscountPct: z.number().int().min(0).max(50).optional(),
+  preferredChannels: z.array(z.enum(CAMPAIGN_AGENT_CHANNELS)).min(1).max(3).optional(),
+  autoNotifyOwner: z.boolean().optional(),
+});
+
+// GET /api/agents/campaigns — weekly campaign agent policy, KPI summary & proposals queue
+agentOrchestratorRouter.get("/campaigns", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+  });
+  const config = normalizeCampaignAgentConfig(rule?.config);
+  const summary = computeCampaignAgentSummary(config);
+
+  res.json({
+    config: {
+      enabled: config.enabled,
+      weeklyDay: config.weeklyDay,
+      language: config.language,
+      maxDiscountPct: config.maxDiscountPct,
+      preferredChannels: config.preferredChannels,
+      autoNotifyOwner: config.autoNotifyOwner,
+      lastGeneratedAt: config.lastGeneratedAt,
+    },
+    summary,
+    runs: config.runs.slice(0, 15),
+    proposals: config.proposals.slice(0, 60),
+  });
+});
+
+// PUT /api/agents/campaigns/config — update autonomous campaign agent policy
+agentOrchestratorRouter.put(
+  "/campaigns/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = campaignAgentConfigSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeCampaignAgentConfig(existing?.config);
+    const merged = normalizeCampaignAgentConfig({ ...current, ...body });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: CAMPAIGN_AGENT_RULE_TYPE,
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CAMPAIGN_AGENT_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          enabled: merged.enabled,
+          weeklyDay: merged.weeklyDay,
+          language: merged.language,
+          maxDiscountPct: merged.maxDiscountPct,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// POST /api/agents/campaigns/generate — synthesize week-deduplicated campaign proposals from live signals
+agentOrchestratorRouter.post(
+  "/campaigns/generate",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeCampaignAgentConfig(existing?.config);
+    if (!current.enabled) {
+      throw new HttpError(400, "Autonomous Campaign Agent is paused. Enable it to generate weekly proposals.");
+    }
+
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+    const [customers, openLeads, topProducts, recentCampaignsCount30d] = await Promise.all([
+      prisma.customer.findMany({
+        where: { businessId: b.id },
+        select: { balance: true },
+        take: 3000,
+      }),
+      prisma.crmLead.findMany({
+        where: { businessId: b.id, status: "OPEN" },
+        select: { temperature: true },
+        take: 1000,
+      }),
+      prisma.product.findMany({
+        where: { businessId: b.id, active: true },
+        select: { name: true, price: true },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+      }),
+      prisma.campaign.count({
+        where: { businessId: b.id, createdAt: { gte: thirtyDaysAgo } },
+      }),
+    ]);
+
+    let khataDuePaise = 0;
+    let customersWithDueCount = 0;
+    for (const c of customers) {
+      if (c.balance > 0) {
+        khataDuePaise += c.balance;
+        customersWithDueCount += 1;
+      }
+    }
+    const hotLeadsCount = openLeads.filter((l) => l.temperature === "HOT").length;
+
+    const candidates = generateWeeklyCampaignProposals(
+      {
+        businessName: b.name,
+        city: b.city || "",
+        totalCustomers: customers.length,
+        customersWithDueCount,
+        khataDuePaise,
+        openLeadsCount: openLeads.length,
+        hotLeadsCount,
+        topProducts: topProducts.map((p) => ({ name: p.name, pricePaise: p.price })),
+        recentCampaignsCount30d,
+        now,
+      },
+      current,
+    );
+
+    const nowIso = now.toISOString();
+    const weekKey = computeIsoWeekKey(now);
+    const existingFingerprints = new Set(current.proposals.map((p) => p.fingerprint));
+
+    const createdProposals: WeeklyCampaignProposal[] = [];
+    for (const cand of candidates) {
+      if (existingFingerprints.has(cand.fingerprint)) continue;
+      createdProposals.push({
+        id: `cprop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        ...cand,
+        status: "PROPOSED",
+        createdAt: nowIso,
+        decidedAt: null,
+      });
+    }
+
+    const totalReach = createdProposals.reduce((s, p) => s + p.estimatedReach, 0);
+    const run: CampaignAgentRun = {
+      id: `crun_${Date.now().toString(36)}`,
+      weekKey,
+      ranAt: nowIso,
+      proposalsCreated: createdProposals.length,
+      estimatedReach: totalReach,
+    };
+
+    const nextConfig = normalizeCampaignAgentConfig({
+      ...current,
+      lastGeneratedAt: nowIso,
+      runs: [run, ...current.runs].slice(0, 30),
+      proposals: [...createdProposals, ...current.proposals].slice(0, 100),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: CAMPAIGN_AGENT_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    if (createdProposals.length > 0 && current.autoNotifyOwner) {
+      await prisma.notification.create({
+        data: {
+          businessId: b.id,
+          title: `${createdProposals.length} weekly campaign proposal(s) ready (${weekKey})`,
+          body: "Review and 1-tap approve WhatsApp & GBP drafts in Autonomous Campaign Agent.",
+          type: "INFO",
+          link: "/ai?tab=assistant",
+        },
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CAMPAIGN_AGENT_WEEKLY_GENERATED",
+        targetType: "AutomationRule",
+        meta: { weekKey, createdCount: createdProposals.length, estimatedReach: totalReach },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({
+      weekKey,
+      createdCount: createdProposals.length,
+      run,
+      proposals: createdProposals,
+    });
+  },
+);
+
+// POST /api/agents/campaigns/proposals/:proposalId/approve — 1-Tap Approval -> native Campaign & GBP Post drafts
+agentOrchestratorRouter.post(
+  "/campaigns/proposals/:proposalId/approve",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const proposalId = param(req, "proposalId");
+    const rule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeCampaignAgentConfig(rule?.config);
+    const target = current.proposals.find((p) => p.id === proposalId);
+    if (!target) throw new HttpError(404, "Campaign proposal not found");
+    if (target.status !== "PROPOSED") {
+      throw new HttpError(400, "Campaign proposal has already been decided.");
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    let createdCampaignId: string | undefined;
+    let createdPostId: string | undefined;
+
+    if (target.channel === "WHATSAPP" || target.channel === "MULTI_CHANNEL") {
+      const campaign = await prisma.campaign.create({
+        data: {
+          businessId: b.id,
+          name: target.title.slice(0, 120),
+          channel: "WHATSAPP",
+          message: target.messageCopy,
+          audience: target.audience,
+          status: "DRAFT",
+        },
+      });
+      createdCampaignId = campaign.id;
+    }
+
+    if (target.channel === "GBP_POST" || target.channel === "MULTI_CHANNEL") {
+      const scheduledAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      const post = await prisma.googlePost.create({
+        data: {
+          businessId: b.id,
+          summary: target.messageCopy,
+          topicType: target.discountPct > 0 ? "OFFER" : "STANDARD",
+          offerTitle: target.discountPct > 0 ? target.headline.slice(0, 58) : undefined,
+          source: "AGENT",
+          status: "SCHEDULED",
+          scheduledAt,
+        },
+      });
+      createdPostId = post.id;
+    }
+
+    const orchRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+    });
+    const orchConfig = normalizeOrchestratorConfig(orchRule?.config);
+    const tool = getToolByKey("launch_whatsapp_campaign") ?? getToolByKey("publish_gbp_post")!;
+    const orchProp: AgentActionProposal = {
+      id: `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      agentName: "Autonomous Campaign Agent",
+      toolKey: tool.key,
+      toolName: tool.name,
+      riskLevel: tool.riskLevel,
+      title: `1-Tap Approved: ${target.title}`,
+      rationale: target.rationale,
+      payloadSummary: target.messageCopy.slice(0, 240),
+      status: "APPROVED_EXECUTED",
+      autoApproved: false,
+      decisionNote: "1-Tap Approved by owner/manager from Autonomous Campaign Agent.",
+      createdAt: nowIso,
+      decidedAt: nowIso,
+    };
+
+    const nextOrch = normalizeOrchestratorConfig({
+      ...orchConfig,
+      proposals: [orchProp, ...orchConfig.proposals].slice(0, 200),
+    });
+    const nextCampaignConfig = normalizeCampaignAgentConfig({
+      ...current,
+      proposals: current.proposals.map((p) =>
+        p.id === proposalId
+          ? {
+              ...p,
+              status: "APPROVED_DRAFTED" as const,
+              createdCampaignId,
+              createdPostId,
+              orchestratorProposalId: orchProp.id,
+              decidedAt: nowIso,
+            }
+          : p,
+      ),
+    });
+
+    await Promise.all([
+      prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: AGENT_ORCHESTRATOR_RULE_TYPE,
+          enabled: nextOrch.enabled,
+          lastRunAt: now,
+          config: nextOrch as unknown as Prisma.InputJsonValue,
+        },
+        update: { lastRunAt: now, config: nextOrch as unknown as Prisma.InputJsonValue },
+      }),
+      prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: CAMPAIGN_AGENT_RULE_TYPE,
+          enabled: nextCampaignConfig.enabled,
+          config: nextCampaignConfig as unknown as Prisma.InputJsonValue,
+        },
+        update: { config: nextCampaignConfig as unknown as Prisma.InputJsonValue },
+      }),
+    ]);
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CAMPAIGN_AGENT_PROPOSAL_APPROVED",
+        targetType: "AutomationRule",
+        meta: {
+          proposalId,
+          createdCampaignId: createdCampaignId ?? null,
+          createdPostId: createdPostId ?? null,
+          orchestratorProposalId: orchProp.id,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({
+      ok: true,
+      createdCampaignId,
+      createdPostId,
+      orchestratorProposalId: orchProp.id,
+    });
+  },
+);
+
+// POST /api/agents/campaigns/proposals/:proposalId/reject — reject a weekly campaign proposal
+agentOrchestratorRouter.post(
+  "/campaigns/proposals/:proposalId/reject",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const proposalId = param(req, "proposalId");
+    const rule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeCampaignAgentConfig(rule?.config);
+    if (!current.proposals.some((p) => p.id === proposalId)) {
+      throw new HttpError(404, "Campaign proposal not found");
+    }
+    const nowIso = new Date().toISOString();
+    const nextConfig = normalizeCampaignAgentConfig({
+      ...current,
+      proposals: current.proposals.map((p) =>
+        p.id === proposalId ? { ...p, status: "REJECTED" as const, decidedAt: nowIso } : p,
+      ),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: CAMPAIGN_AGENT_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "CAMPAIGN_AGENT_PROPOSAL_REJECTED",
+        targetType: "AutomationRule",
+        meta: { proposalId },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// GET /api/agents/campaigns/export — OWASP formula-safe CSV export of weekly campaign proposals
+agentOrchestratorRouter.get("/campaigns/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: CAMPAIGN_AGENT_RULE_TYPE } },
+  });
+  const config = normalizeCampaignAgentConfig(rule?.config);
+  const csv = formatCampaignProposalsCsv(config.proposals);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-campaign-agent.csv"');
   res.send(csv);
 });

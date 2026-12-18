@@ -3099,6 +3099,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/campaigns": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Autonomous Campaign Agent weekly policy, KPI summary, and pending/approved campaign proposals",
+          responses: { "200": { description: "Campaign agent state and proposals" } },
+        },
+      },
+      "/agents/campaigns/config": {
+        put: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update Autonomous Campaign Agent weekly day, language, max discount guardrail, and owner notification policy (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated campaign agent policy" } },
+        },
+      },
+      "/agents/campaigns/generate": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate week-deduplicated WhatsApp and GBP campaign proposals grounded in live customers, Khata dues, CRM leads, and catalog products (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Generated weekly proposals" } },
+        },
+      },
+      "/agents/campaigns/proposals/{proposalId}/approve": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "1-Tap Approve a weekly campaign proposal, creating native WhatsApp Campaign and/or scheduled GBP Post drafts and logging to Agent Orchestrator (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Created native draft IDs" }, "404": { description: "Proposal not found" } },
+        },
+      },
+      "/agents/campaigns/proposals/{proposalId}/reject": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Reject a pending weekly campaign proposal (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Proposal rejected" }, "404": { description: "Proposal not found" } },
+        },
+      },
+      "/agents/campaigns/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Autonomous Campaign Agent weekly proposals as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
