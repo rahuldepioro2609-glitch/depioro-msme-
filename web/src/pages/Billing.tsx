@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CreditCard, FileText, Lock, Printer, ShieldCheck, Sparkles, XCircle, Zap } from "lucide-react";
 import { useState } from "react";
 import { BillingLedgerIntegrityCard } from "../components/BillingLedgerIntegrityCard";
+import { RazorpaySubscriptionLifecycleCard } from "../components/RazorpaySubscriptionLifecycleCard";
 import { WorkspaceEntitlementsCard } from "../components/WorkspaceEntitlementsCard";
 import { Badge, Button, Card, ConfirmModal, EmptyState, Modal, PageHeader, Spinner, StatCard, cx, errorText, useToast } from "../components/ui";
 import { api, post } from "../lib/api";
@@ -273,6 +274,7 @@ export function BillingPage() {
           </div>
 
           <WorkspaceEntitlementsCard />
+          <RazorpaySubscriptionLifecycleCard />
           <BillingLedgerIntegrityCard />
 
           {sub && sub.plan.code !== "FREE" && !sub.cancelAtPeriodEnd && (

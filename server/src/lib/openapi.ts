@@ -812,6 +812,38 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/billing/subscriptions/webhooks": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Razorpay recurring subscription linkage, webhook readiness, health summary, and recent subscription.* lifecycle events",
+          responses: { "200": { description: "Subscription webhook telemetry and recent events" } },
+        },
+      },
+      "/billing/subscriptions/link": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Link a Razorpay recurring subscription ID (sub_*) or generate a sandbox ID for lifecycle testing (requires workspace.billing)",
+          responses: { "200": { description: "Linked subscription metadata" }, "400": { description: "Invalid subscription ID" } },
+        },
+      },
+      "/billing/subscriptions/simulate-webhook": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Simulate any Razorpay subscription.* lifecycle webhook event through the atomic settlement pipeline in sandbox mode (requires workspace.billing)",
+          responses: { "201": { description: "Simulated webhook outcome and atomic transition summary" }, "403": { description: "Disabled when live Razorpay is active in production" } },
+        },
+      },
+      "/billing/subscriptions/webhooks/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export workspace Razorpay recurring subscription lifecycle webhook logs as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],

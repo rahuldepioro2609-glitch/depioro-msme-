@@ -22,6 +22,17 @@ import {
 } from "../lib/featureGate.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import {
+  RAZORPAY_SUBSCRIPTION_EVENTS,
+  formatSubscriptionWebhookLogCsv,
+  isRazorpaySubscriptionEvent,
+  parseRazorpaySubscriptionWebhook,
+  processRazorpaySubscriptionLifecycleEvent,
+  summarizeSubscriptionWebhookHealth,
+  verifyRazorpayWebhookSignature,
+  type RazorpaySubscriptionEventType,
+  type SubscriptionWebhookLogRow,
+} from "../lib/razorpaySubscriptions.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { adjustCreditsInTx, getCreditCosts } from "../services/credits.js";
 
@@ -391,14 +402,203 @@ billingRouter.get("/entitlements/export", async (req, res) => {
   res.send(csv);
 });
 
-// Razorpay Webhook (idempotent + atomic payment-to-credit settlement)
+async function loadWorkspaceSubscriptionWebhookLogs(
+  businessId: string,
+  razorpaySubId: string | null,
+): Promise<SubscriptionWebhookLogRow[]> {
+  const recent = await prisma.paymentWebhookEvent.findMany({
+    where: { eventType: { startsWith: "subscription." } },
+    orderBy: { processedAt: "desc" },
+    take: 150,
+  });
+
+  const rows: SubscriptionWebhookLogRow[] = [];
+  for (const ev of recent) {
+    const parsed = parseRazorpaySubscriptionWebhook(ev.payload);
+    if (!parsed) continue;
+    const matchesBusiness = parsed.businessId === businessId;
+    const matchesSub = Boolean(razorpaySubId && parsed.razorpaySubId && parsed.razorpaySubId === razorpaySubId);
+    if (!matchesBusiness && !matchesSub) continue;
+    rows.push({
+      id: ev.id,
+      eventId: ev.eventId,
+      eventType: ev.eventType,
+      provider: ev.provider,
+      razorpaySubId: parsed.razorpaySubId,
+      razorpayPaymentId: parsed.razorpayPaymentId,
+      amountPaise: parsed.amountPaise,
+      processedAt: ev.processedAt.toISOString(),
+    });
+    if (rows.length >= 30) break;
+  }
+  return rows;
+}
+
+billingRouter.get("/subscriptions/webhooks", async (req, res) => {
+  const b = biz(req);
+  const sub = await prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } });
+  const events = await loadWorkspaceSubscriptionWebhookLogs(b.id, sub?.razorpaySubId ?? null);
+  const summary = summarizeSubscriptionWebhookHealth(events, sub?.status ?? null);
+
+  res.json({
+    webhookConfigured: Boolean(config.razorpay.webhookSecret),
+    sandboxMode: !razorpayConfigured(),
+    endpointPath: "/api/billing/webhook",
+    supportedEvents: RAZORPAY_SUBSCRIPTION_EVENTS,
+    subscription: sub
+      ? {
+          id: sub.id,
+          razorpaySubId: sub.razorpaySubId,
+          planCode: sub.plan.code,
+          planName: sub.plan.name,
+          billingCycle: sub.billingCycle,
+          status: sub.status,
+          cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+          currentPeriodStart: sub.currentPeriodStart,
+          currentPeriodEnd: sub.currentPeriodEnd,
+        }
+      : null,
+    summary,
+    events,
+  });
+});
+
+billingRouter.post("/subscriptions/link", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      razorpaySubId: z
+        .string()
+        .trim()
+        .regex(/^sub_[A-Za-z0-9_]{6,40}$/, "Must be a valid Razorpay subscription ID (sub_*)")
+        .optional(),
+      generateSandbox: z.boolean().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const sub = await prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } });
+  if (!sub) throw notFound("Subscription");
+
+  const nextSubId = body.razorpaySubId ?? (body.generateSandbox ? `sub_sandbox_${publicId(12)}` : null);
+  if (!nextSubId) throw new HttpError(400, "Provide razorpaySubId or set generateSandbox=true");
+
+  const updated = await prisma.subscription.update({
+    where: { id: sub.id },
+    data: { razorpaySubId: nextSubId },
+    include: { plan: true },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "RAZORPAY_SUBSCRIPTION_LINKED",
+      targetType: "Subscription",
+      targetId: sub.id,
+      meta: { razorpaySubId: nextSubId, sandbox: Boolean(body.generateSandbox) } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.json({ ok: true, razorpaySubId: updated.razorpaySubId, subscription: updated });
+});
+
+billingRouter.post("/subscriptions/simulate-webhook", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  if (config.isProd && razorpayConfigured()) {
+    throw new HttpError(403, "Webhook simulator is disabled when live Razorpay credentials are active in production");
+  }
+
+  const eventEnum = z.enum(
+    RAZORPAY_SUBSCRIPTION_EVENTS as unknown as [RazorpaySubscriptionEventType, ...RazorpaySubscriptionEventType[]],
+  );
+  const body = z
+    .object({
+      eventType: eventEnum,
+      amountPaise: z.number().int().min(0).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const sub = await prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } });
+  if (!sub) throw notFound("Subscription");
+
+  const rzpSubId = sub.razorpaySubId ?? `sub_sandbox_${publicId(10)}`;
+  const now = new Date();
+  const periodDays = sub.billingCycle === "ANNUAL" ? 365 : 30;
+  const nextEnd = new Date(now.getTime() + periodDays * 86400_000);
+  const payId = body.eventType === "subscription.charged" ? `pay_sim_${publicId(10)}` : undefined;
+  const amount = body.amountPaise ?? (sub.billingCycle === "ANNUAL" ? sub.plan.annualPrice : sub.plan.monthlyPrice);
+
+  const syntheticPayload = {
+    event: body.eventType,
+    payload: {
+      subscription: {
+        entity: {
+          id: rzpSubId,
+          status: body.eventType.replace("subscription.", ""),
+          current_start: Math.floor(now.getTime() / 1000),
+          current_end: Math.floor(nextEnd.getTime() / 1000),
+          notes: {
+            businessId: b.id,
+            planCode: sub.plan.code,
+            billingCycle: sub.billingCycle,
+          },
+        },
+      },
+      ...(payId
+        ? {
+            payment: {
+              entity: {
+                id: payId,
+                order_id: `order_sim_${publicId(10)}`,
+                amount,
+                currency: "INR",
+                notes: { businessId: b.id, planCode: sub.plan.code, billingCycle: sub.billingCycle },
+              },
+            },
+          }
+        : {}),
+    },
+  };
+
+  const eventId = `sim_${body.eventType}_${publicId(10)}`;
+  await prisma.paymentWebhookEvent.create({
+    data: {
+      provider: "RAZORPAY_SANDBOX",
+      eventId,
+      eventType: body.eventType,
+      payload: syntheticPayload as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  const parsed = parseRazorpaySubscriptionWebhook(syntheticPayload);
+  if (!parsed) throw new HttpError(400, "Failed to parse simulated subscription webhook");
+
+  const outcome = await processRazorpaySubscriptionLifecycleEvent(prisma, parsed, {
+    actorId: req.userId,
+    source: "SANDBOX_SIMULATOR",
+    now,
+  });
+
+  res.status(201).json({ ok: true, eventId, outcome });
+});
+
+billingRouter.get("/subscriptions/webhooks/export", async (req, res) => {
+  const b = biz(req);
+  const sub = await prisma.subscription.findUnique({ where: { businessId: b.id }, select: { razorpaySubId: true } });
+  const events = await loadWorkspaceSubscriptionWebhookLogs(b.id, sub?.razorpaySubId ?? null);
+  const csv = formatSubscriptionWebhookLogCsv(events);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-razorpay-subscription-webhooks.csv"');
+  res.send(csv);
+});
+
+// Razorpay Webhook (idempotent + atomic payment & recurring subscription lifecycle settlement)
 billingWebhookRouter.post("/webhook", async (req, res) => {
   const signature = String(req.headers["x-razorpay-signature"] ?? "");
   const rawBody = (req as typeof req & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
 
   if (config.razorpay.webhookSecret) {
-    const expected = crypto.createHmac("sha256", config.razorpay.webhookSecret).update(rawBody).digest("hex");
-    if (!timingSafeEqualHex(expected, signature)) {
+    if (!verifyRazorpayWebhookSignature(rawBody, signature, config.razorpay.webhookSecret)) {
       throw new HttpError(400, "Invalid Razorpay webhook signature");
     }
   } else if (config.isProd) {
@@ -406,7 +606,11 @@ billingWebhookRouter.post("/webhook", async (req, res) => {
   }
 
   const eventType = String(req.body?.event ?? "unknown");
-  const entity = req.body?.payload?.payment?.entity ?? req.body?.payload?.refund?.entity ?? {};
+  const entity =
+    req.body?.payload?.payment?.entity ??
+    req.body?.payload?.subscription?.entity ??
+    req.body?.payload?.refund?.entity ??
+    {};
   const eventId = String(req.headers["x-razorpay-event-id"] ?? `${eventType}:${entity?.id ?? Date.now()}`);
 
   const existing = await prisma.paymentWebhookEvent.findUnique({ where: { eventId } });
@@ -415,6 +619,18 @@ billingWebhookRouter.post("/webhook", async (req, res) => {
   await prisma.paymentWebhookEvent.create({
     data: { provider: "RAZORPAY", eventId, eventType, payload: req.body ?? {} },
   });
+
+  // Recurring Subscription lifecycle events (subscription.*)
+  if (isRazorpaySubscriptionEvent(eventType)) {
+    const parsed = parseRazorpaySubscriptionWebhook(req.body);
+    if (parsed) {
+      const lifecycle = await processRazorpaySubscriptionLifecycleEvent(prisma, parsed, {
+        source: "RAZORPAY_WEBHOOK",
+      });
+      return res.json({ ok: true, lifecycle });
+    }
+    return res.json({ ok: true, lifecycle: { handled: false } });
+  }
 
   const orderId = entity?.order_id ? String(entity.order_id) : null;
   if (orderId) {
