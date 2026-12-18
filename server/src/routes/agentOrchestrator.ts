@@ -105,6 +105,14 @@ import {
   type AnomalyAlert,
   type AnomalyScanRun,
 } from "../lib/anomalyDetection.js";
+import {
+  AI_EVAL_HARNESS_RULE_TYPE,
+  AI_EVAL_SUITES,
+  formatAiEvalHistoryCsv,
+  getAgentsBiPosture,
+  normalizeAiEvalConfig,
+  runAiEvaluationBenchmark,
+} from "../lib/aiEvaluationHarness.js";
 import { email } from "../providers/email.js";
 import { whatsapp } from "../providers/whatsapp.js";
 import { biz } from "../lib/auth.js";
@@ -3378,5 +3386,194 @@ agentOrchestratorRouter.get("/anomalies/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-anomaly-alerts.csv"');
+  res.send(csv);
+});
+
+// ── Phase 130: AI Evaluation Harness (Accuracy, Grounding, Latency & Cost Benchmarks) ──
+
+const evalConfigUpdateSchema = z.object({
+  minAccuracyPct: z.number().int().min(50).max(100).optional(),
+  minGroundingPct: z.number().int().min(50).max(100).optional(),
+  maxLatencyMs: z.number().int().min(1).max(10_000).optional(),
+  maxCreditsPerRun: z.number().int().min(1).max(500).optional(),
+  notifyOnSlaBreach: z.boolean().optional(),
+});
+
+const evalRunSchema = z.object({
+  suite: z.enum(AI_EVAL_SUITES).optional(),
+});
+
+// GET /api/agents/evals — SLA config, Stage 13 posture, 30d AI credit burn telemetry & benchmark runs
+agentOrchestratorRouter.get("/evals", async (req, res) => {
+  const b = biz(req);
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const [rule, creditBurns] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AI_EVAL_HARNESS_RULE_TYPE } },
+    }),
+    prisma.aiCreditLedger.findMany({
+      where: { businessId: b.id, delta: { lt: 0 }, createdAt: { gte: thirtyDaysAgo } },
+      select: { delta: true },
+      take: 2000,
+    }),
+  ]);
+  const config = normalizeAiEvalConfig(rule?.config);
+  const creditsBurned30d = creditBurns.reduce((s, e) => s + Math.abs(e.delta), 0);
+  const aiOps30d = creditBurns.length;
+  const avgCreditsPerOp = aiOps30d > 0 ? Math.round((creditsBurned30d / aiOps30d) * 100) / 100 : 0;
+
+  res.json({
+    config: {
+      minAccuracyPct: config.minAccuracyPct,
+      minGroundingPct: config.minGroundingPct,
+      maxLatencyMs: config.maxLatencyMs,
+      maxCreditsPerRun: config.maxCreditsPerRun,
+      notifyOnSlaBreach: config.notifyOnSlaBreach,
+      lastRunAt: config.lastRunAt,
+    },
+    suites: AI_EVAL_SUITES,
+    posture: getAgentsBiPosture(),
+    liveTelemetry: {
+      aiCreditsBalance: b.aiCredits,
+      creditsBurned30d,
+      aiOps30d,
+      avgCreditsPerOp,
+    },
+    runs: config.runs,
+  });
+});
+
+// PUT /api/agents/evals/config — update AI evaluation SLA thresholds
+agentOrchestratorRouter.put(
+  "/evals/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = evalConfigUpdateSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AI_EVAL_HARNESS_RULE_TYPE } },
+    });
+    const current = normalizeAiEvalConfig(existing?.config);
+    const merged = normalizeAiEvalConfig({ ...current, ...body });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: AI_EVAL_HARNESS_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: AI_EVAL_HARNESS_RULE_TYPE,
+        enabled: true,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "AI_EVAL_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          minAccuracyPct: merged.minAccuracyPct,
+          minGroundingPct: merged.minGroundingPct,
+          maxLatencyMs: merged.maxLatencyMs,
+          maxCreditsPerRun: merged.maxCreditsPerRun,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// POST /api/agents/evals/run — execute AI Evaluation Harness benchmark & persist telemetry
+agentOrchestratorRouter.post(
+  "/evals/run",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = evalRunSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AI_EVAL_HARNESS_RULE_TYPE } },
+    });
+    const current = normalizeAiEvalConfig(existing?.config);
+    const now = new Date();
+    const run = runAiEvaluationBenchmark({
+      businessName: b.name,
+      suite: body.suite ?? "FULL_STAGE13",
+      config: current,
+      now,
+    });
+
+    const nextConfig = normalizeAiEvalConfig({
+      ...current,
+      lastRunAt: run.ranAt,
+      runs: [run, ...current.runs].slice(0, 25),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: AI_EVAL_HARNESS_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: AI_EVAL_HARNESS_RULE_TYPE,
+        enabled: true,
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    if (!run.slaPassed && current.notifyOnSlaBreach) {
+      await prisma.notification.create({
+        data: {
+          businessId: b.id,
+          title: `AI Evaluation SLA breach (${run.suite})`,
+          body: `${run.passedCases}/${run.totalCases} passed. ${run.slaBreaches[0] ?? "Inspect AI Evals tab."}`,
+          type: "WARNING",
+          link: "/ai?tab=assistant",
+        },
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "AI_EVAL_RUN_COMPLETED",
+        targetType: "AutomationRule",
+        meta: {
+          runId: run.id,
+          suite: run.suite,
+          overallScore: run.overallScore,
+          accuracyPct: run.accuracyPct,
+          groundingPct: run.groundingPct,
+          p95LatencyMs: run.p95LatencyMs,
+          slaPassed: run.slaPassed,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({ run, posture: getAgentsBiPosture() });
+  },
+);
+
+// GET /api/agents/evals/export — OWASP formula-safe CSV export of AI evaluation runs
+agentOrchestratorRouter.get("/evals/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: AI_EVAL_HARNESS_RULE_TYPE } },
+  });
+  const config = normalizeAiEvalConfig(rule?.config);
+  const csv = formatAiEvalHistoryCsv(config.runs);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-ai-eval-runs.csv"');
   res.send(csv);
 });

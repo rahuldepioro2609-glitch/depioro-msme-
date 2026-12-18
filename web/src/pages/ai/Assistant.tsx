@@ -1,9 +1,10 @@
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, BarChart3, Bot, Eye, FileText, Globe2, Megaphone, MessageSquare, Send, Sparkles, Star, Trash2, Wand2 } from "lucide-react";
+import { Activity, BarChart3, Bot, Eye, FileText, Gauge, Globe2, Megaphone, MessageSquare, Send, Sparkles, Star, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AgentOrchestratorCard } from "../../components/AgentOrchestratorCard";
+import { AiEvaluationHarnessCard } from "../../components/AiEvaluationHarnessCard";
 import { AnomalyDetectionCard } from "../../components/AnomalyDetectionCard";
 import { AutonomousCampaignAgentCard } from "../../components/AutonomousCampaignAgentCard";
 import { AutonomousReputationAgentCard } from "../../components/AutonomousReputationAgentCard";
@@ -32,7 +33,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: history, isLoading } = useQuery({ queryKey: ["ai-chat"], queryFn: () => api<AiChatMessage[]>("/ai/chat") });
-  const [subTab, setSubTab] = useState<"copilot" | "bi" | "reports" | "anomalies" | "seo" | "reputation" | "campaigns" | "watchdog" | "orchestrator" | "chat">("copilot");
+  const [subTab, setSubTab] = useState<"copilot" | "bi" | "reports" | "anomalies" | "evals" | "seo" | "reputation" | "campaigns" | "watchdog" | "orchestrator" | "chat">("copilot");
   const [text, setText] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, Pick<ChatResult, "campaign" | "post">>>({});
@@ -128,6 +129,16 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         </button>
         <button
           type="button"
+          onClick={() => setSubTab("evals")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+            subTab === "evals" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
+          )}
+        >
+          <Gauge className="size-3.5" /> AI Evals
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab("seo")}
           className={cx(
             "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
@@ -196,6 +207,8 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         <ExecutiveReportsCard />
       ) : subTab === "anomalies" ? (
         <AnomalyDetectionCard />
+      ) : subTab === "evals" ? (
+        <AiEvaluationHarnessCard />
       ) : subTab === "seo" ? (
         <AutonomousSeoAgentCard />
       ) : subTab === "reputation" ? (

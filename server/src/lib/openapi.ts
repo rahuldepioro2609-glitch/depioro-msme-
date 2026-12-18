@@ -3289,6 +3289,38 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/evals": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get AI Evaluation Harness SLA config, Stage 13 runtime posture score (100/100), 30d AI credit cost telemetry, and benchmark run history",
+          responses: { "200": { description: "AI evaluation harness state and Stage 13 posture" } },
+        },
+      },
+      "/agents/evals/config": {
+        put: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update AI Evaluation Harness accuracy, grounding, latency, and credit cost SLA thresholds (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated AI evaluation SLA config" } },
+        },
+      },
+      "/agents/evals/run": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Execute a live Stage 13 AI evaluation benchmark suite measuring accuracy, grounding, P95 latency, and credit cost (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Benchmark run results and SLA verdict" } },
+        },
+      },
+      "/agents/evals/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export AI Evaluation Harness benchmark history as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
