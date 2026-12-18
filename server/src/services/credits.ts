@@ -121,6 +121,48 @@ export async function consumeCredits(
 }
 
 /**
+ * Atomically adjusts AI credits inside an existing Prisma interactive transaction.
+ * Guarantees payment settlement, subscription activation, and credit ledger writes commit or roll back together.
+ */
+export async function adjustCreditsInTx(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  delta: number,
+  reason: CreditReason,
+  meta?: Record<string, unknown>,
+): Promise<{ balanceAfter: number; ledgerId: string | null }> {
+  if (!Number.isInteger(delta) || delta === 0) {
+    const b = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { aiCredits: true } });
+    return { balanceAfter: b.aiCredits, ledgerId: null };
+  }
+  if (delta < 0) {
+    const abs = Math.abs(delta);
+    const res = await tx.business.updateMany({
+      where: { id: businessId, aiCredits: { gte: abs } },
+      data: { aiCredits: { decrement: abs } },
+    });
+    if (res.count === 0) throw new HttpError(400, "Cannot deduct more credits than the current balance.");
+  } else {
+    await tx.business.update({
+      where: { id: businessId },
+      data: { aiCredits: { increment: delta } },
+    });
+  }
+  const b = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { aiCredits: true } });
+  const ledger = await tx.aiCreditLedger.create({
+    data: {
+      businessId,
+      delta,
+      balanceAfter: b.aiCredits,
+      reason,
+      meta: (meta ?? {}) as Prisma.InputJsonValue,
+    },
+    select: { id: true },
+  });
+  return { balanceAfter: b.aiCredits, ledgerId: ledger.id };
+}
+
+/**
  * Atomically adds (or deducts, for admin adjustments) AI credits and records an immutable ledger entry.
  */
 export async function adjustCredits(
@@ -134,30 +176,8 @@ export async function adjustCredits(
     return { balanceAfter: b.aiCredits };
   }
   return prisma.$transaction(async (tx) => {
-    if (delta < 0) {
-      const abs = Math.abs(delta);
-      const res = await tx.business.updateMany({
-        where: { id: businessId, aiCredits: { gte: abs } },
-        data: { aiCredits: { decrement: abs } },
-      });
-      if (res.count === 0) throw new HttpError(400, "Cannot deduct more credits than the current balance.");
-    } else {
-      await tx.business.update({
-        where: { id: businessId },
-        data: { aiCredits: { increment: delta } },
-      });
-    }
-    const b = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { aiCredits: true } });
-    await tx.aiCreditLedger.create({
-      data: {
-        businessId,
-        delta,
-        balanceAfter: b.aiCredits,
-        reason,
-        meta: (meta ?? {}) as Prisma.InputJsonValue,
-      },
-    });
-    return { balanceAfter: b.aiCredits };
+    const { balanceAfter } = await adjustCreditsInTx(tx, businessId, delta, reason, meta);
+    return { balanceAfter };
   });
 }
 

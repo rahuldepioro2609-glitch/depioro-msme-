@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CreditCard, FileText, Lock, Printer, ShieldCheck, Sparkles, XCircle, Zap } from "lucide-react";
 import { useState } from "react";
+import { BillingLedgerIntegrityCard } from "../components/BillingLedgerIntegrityCard";
 import { WorkspaceEntitlementsCard } from "../components/WorkspaceEntitlementsCard";
 import { Badge, Button, Card, ConfirmModal, EmptyState, Modal, PageHeader, Spinner, StatCard, cx, errorText, useToast } from "../components/ui";
 import { api, post } from "../lib/api";
@@ -91,6 +92,7 @@ export function BillingPage() {
   async function invalidateAll() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["billing-overview", business.id] }),
+      qc.invalidateQueries({ queryKey: ["billing-integrity", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-plans"] }),
       refresh(),
     ]);
@@ -271,6 +273,7 @@ export function BillingPage() {
           </div>
 
           <WorkspaceEntitlementsCard />
+          <BillingLedgerIntegrityCard />
 
           {sub && sub.plan.code !== "FREE" && !sub.cancelAtPeriodEnd && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">

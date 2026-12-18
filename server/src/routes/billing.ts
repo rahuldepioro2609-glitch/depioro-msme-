@@ -1,13 +1,22 @@
 import crypto from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
+import {
+  evaluateBillingIntegrity,
+  formatBillingLedgerAuditCsv,
+  formatPaymentPlanNote,
+  parsePlanMetaFromNotes,
+  settlePaymentAndGrantCreditsAtomic,
+  switchFreePlanAtomic,
+} from "../lib/atomicBilling.js";
 import { biz, requireVerifiedEmail } from "../lib/auth.js";
 import { HttpError, notFound, param } from "../lib/http.js";
-import { requireWorkspacePermission } from "../lib/rbac.js";
 import { publicId } from "../lib/ids.js";
-import { adjustCredits, getCreditCosts } from "../services/credits.js";
+import { requireWorkspacePermission } from "../lib/rbac.js";
+import { adjustCreditsInTx, getCreditCosts } from "../services/credits.js";
 
 export const billingRouter = Router();
 export const billingWebhookRouter = Router();
@@ -45,6 +54,33 @@ async function createRazorpayOrder(amountPaise: number, receipt: string, notes: 
     throw new HttpError(502, "Could not create Razorpay order. Please check Razorpay credentials.");
   }
   return (await res.json()) as { id: string; amount: number; currency: string };
+}
+
+async function buildWorkspaceIntegrityReport(businessId: string, businessCredits: number) {
+  const [payments, ledger, plans] = await Promise.all([
+    prisma.payment.findMany({
+      where: { businessId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: { subscription: { include: { plan: true } } },
+    }),
+    prisma.aiCreditLedger.findMany({
+      where: { businessId },
+      orderBy: { createdAt: "desc" },
+      take: 250,
+    }),
+    prisma.plan.findMany({ select: { code: true, monthlyCredits: true } }),
+  ]);
+
+  const planCreditsByCode: Record<string, number> = {};
+  for (const p of plans) planCreditsByCode[p.code] = p.monthlyCredits;
+
+  return evaluateBillingIntegrity({
+    businessCredits,
+    payments,
+    ledger,
+    planCreditsByCode,
+  });
 }
 
 billingRouter.get("/plans", async (_req, res) => {
@@ -87,24 +123,23 @@ billingRouter.post("/subscribe", requireWorkspacePermission("workspace.billing")
   if (!plan || !plan.active) throw notFound("Plan");
 
   const amount = billingCycle === "ANNUAL" ? plan.annualPrice : plan.monthlyPrice;
-  const now = new Date();
-  const periodEnd = new Date(now.getTime() + (billingCycle === "ANNUAL" ? 365 : 30) * 86400_000);
 
-  // Free plan or ₹0 switch happens immediately without Razorpay
+  // Free plan or ₹0 switch happens atomically in one $transaction
   if (amount <= 0) {
-    const sub = await prisma.subscription.upsert({
-      where: { businessId: b.id },
-      update: { planId: plan.id, billingCycle, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: periodEnd, cancelAtPeriodEnd: false },
-      create: { businessId: b.id, planId: plan.id, billingCycle, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: periodEnd },
-      include: { plan: true },
+    const result = await switchFreePlanAtomic(prisma, {
+      businessId: b.id,
+      actorId: req.userId,
+      planId: plan.id,
+      planCode: plan.code,
+      monthlyCredits: plan.monthlyCredits,
+      billingCycle,
     });
-    if (b.aiCredits < plan.monthlyCredits) {
-      await adjustCredits(b.id, plan.monthlyCredits - b.aiCredits, "PLAN_GRANT", { planCode: plan.code });
-    }
-    await prisma.auditLog.create({
-      data: { actorId: req.userId, businessId: b.id, action: "SUBSCRIPTION_SWITCH_FREE", targetType: "Subscription", targetId: sub.id, meta: { planCode } },
+    return res.json({
+      free: true,
+      subscription: result.subscription,
+      creditsGranted: result.creditsGranted,
+      balanceAfter: result.balanceAfter,
     });
-    return res.json({ free: true, subscription: sub });
   }
 
   const receipt = `dep_${b.id.slice(-8)}_${Date.now()}`;
@@ -121,7 +156,7 @@ billingRouter.post("/subscribe", requireWorkspacePermission("workspace.billing")
       amount: order.amount,
       currency: order.currency,
       status: "CREATED",
-      notes: `${plan.name} (${billingCycle})`,
+      notes: formatPaymentPlanNote(plan.name, plan.code, billingCycle),
     },
   });
 
@@ -152,7 +187,9 @@ billingRouter.post("/verify", requireWorkspacePermission("workspace.billing"), a
 
   const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: body.razorpay_order_id } });
   if (!payment || payment.businessId !== b.id) throw notFound("Payment order");
-  if (payment.status === "PAID") return res.json({ ok: true, alreadyVerified: true, payment });
+  if (payment.status === "PAID") {
+    return res.json({ ok: true, alreadyVerified: true, payment });
+  }
 
   if (razorpayConfigured()) {
     const expected = crypto
@@ -170,52 +207,33 @@ billingRouter.post("/verify", requireWorkspacePermission("workspace.billing"), a
   const plan = await prisma.plan.findUnique({ where: { code: body.planCode } });
   if (!plan) throw notFound("Plan");
 
-  const now = new Date();
-  const periodEnd = new Date(now.getTime() + (body.billingCycle === "ANNUAL" ? 365 : 30) * 86400_000);
-  const invoiceNumber = `DEP-INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}-${publicId(5).toUpperCase()}`;
-
-  const result = await prisma.$transaction(async (tx) => {
-    const sub = await tx.subscription.upsert({
-      where: { businessId: b.id },
-      update: { planId: plan.id, billingCycle: body.billingCycle, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: periodEnd, cancelAtPeriodEnd: false },
-      create: { businessId: b.id, planId: plan.id, billingCycle: body.billingCycle, status: "ACTIVE", currentPeriodStart: now, currentPeriodEnd: periodEnd },
-      include: { plan: true },
-    });
-    const updatedPayment = await tx.payment.update({
-      where: { id: payment.id },
-      data: {
-        subscriptionId: sub.id,
-        razorpayPaymentId: body.razorpay_payment_id,
-        razorpaySignature: body.razorpay_signature,
-        status: "PAID",
-        invoiceNumber,
-        paidAt: now,
-      },
-    });
-    await tx.notification.create({
-      data: {
-        businessId: b.id,
-        title: `${plan.name} plan activated`,
-        body: `Your ${plan.name} (${body.billingCycle.toLowerCase()}) subscription is active. ${plan.monthlyCredits} AI credits added.`,
-        type: "SUCCESS",
-        link: "/billing",
-      },
-    });
-    await tx.auditLog.create({
-      data: {
-        actorId: req.userId,
-        businessId: b.id,
-        action: "SUBSCRIPTION_PAYMENT_VERIFIED",
-        targetType: "Payment",
-        targetId: updatedPayment.id,
-        meta: { planCode: plan.code, billingCycle: body.billingCycle, amount: updatedPayment.amount, invoiceNumber },
-      },
-    });
-    return { sub, payment: updatedPayment };
+  // Single atomic $transaction: conditional claim -> PAID + subscription upsert + credit grant + ledger + notification + audit log
+  const settled = await settlePaymentAndGrantCreditsAtomic(prisma, {
+    businessId: b.id,
+    paymentId: payment.id,
+    actorId: req.userId,
+    planCode: plan.code,
+    billingCycle: body.billingCycle,
+    razorpayOrderId: body.razorpay_order_id,
+    razorpayPaymentId: body.razorpay_payment_id,
+    razorpaySignature: body.razorpay_signature,
+    source: "VERIFY_API",
   });
 
-  await adjustCredits(b.id, plan.monthlyCredits, "PLAN_GRANT", { planCode: plan.code, invoiceNumber });
-  res.json({ ok: true, subscription: result.sub, payment: result.payment });
+  if (settled.alreadyVerified) {
+    return res.json({ ok: true, alreadyVerified: true, payment: settled.payment, subscription: settled.subscription });
+  }
+
+  res.json({
+    ok: true,
+    alreadyVerified: false,
+    subscription: settled.subscription,
+    payment: settled.payment,
+    creditsGranted: settled.creditsGranted,
+    balanceAfter: settled.balanceAfter,
+    ledgerId: settled.ledgerId,
+    atomicTx: true,
+  });
 });
 
 billingRouter.post("/cancel", requireWorkspacePermission("workspace.billing"), requireVerifiedEmail, async (req, res) => {
@@ -251,7 +269,80 @@ billingRouter.get("/payments/:id/invoice", async (req, res) => {
   });
 });
 
-// Razorpay Webhook (idempotent)
+billingRouter.get("/reconcile", async (req, res) => {
+  const b = biz(req);
+  const report = await buildWorkspaceIntegrityReport(b.id, b.aiCredits);
+  res.json(report);
+});
+
+billingRouter.post("/reconcile", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const before = await buildWorkspaceIntegrityReport(b.id, b.aiCredits);
+  const uncredited = before.rows.filter((r) => r.status === "UNCREDITED" && r.expectedCredits > 0);
+
+  let repairedPayments = 0;
+  let totalCreditsRepaired = 0;
+
+  if (uncredited.length > 0) {
+    await prisma.$transaction(async (tx) => {
+      for (const row of uncredited) {
+        await adjustCreditsInTx(tx, b.id, row.expectedCredits, "PLAN_GRANT", {
+          paymentId: row.paymentId,
+          razorpayOrderId: row.razorpayOrderId,
+          invoiceNumber: row.invoiceNumber,
+          planCode: row.planCode,
+          source: "RECONCILE_JOB",
+          atomicTx: true,
+        });
+        repairedPayments += 1;
+        totalCreditsRepaired += row.expectedCredits;
+      }
+      await tx.notification.create({
+        data: {
+          businessId: b.id,
+          title: "Billing ledger reconciled",
+          body: `Atomically credited ${totalCreditsRepaired} AI credits across ${repairedPayments} previously uncredited payment(s).`,
+          type: "SUCCESS",
+          link: "/billing",
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: b.id,
+          action: "BILLING_LEDGER_RECONCILED",
+          targetType: "Business",
+          targetId: b.id,
+          meta: {
+            repairedPayments,
+            totalCreditsRepaired,
+            paymentIds: uncredited.map((r) => r.paymentId),
+          } as Prisma.InputJsonValue,
+        },
+      });
+    });
+  }
+
+  const freshBiz = await prisma.business.findUniqueOrThrow({ where: { id: b.id }, select: { aiCredits: true } });
+  const after = await buildWorkspaceIntegrityReport(b.id, freshBiz.aiCredits);
+  res.json({
+    ok: true,
+    repairedPayments,
+    totalCreditsRepaired,
+    report: after,
+  });
+});
+
+billingRouter.get("/reconcile/export", async (req, res) => {
+  const b = biz(req);
+  const report = await buildWorkspaceIntegrityReport(b.id, b.aiCredits);
+  const csv = formatBillingLedgerAuditCsv(report);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-billing-integrity-audit.csv"');
+  res.send(csv);
+});
+
+// Razorpay Webhook (idempotent + atomic payment-to-credit settlement)
 billingWebhookRouter.post("/webhook", async (req, res) => {
   const signature = String(req.headers["x-razorpay-signature"] ?? "");
   const rawBody = (req as typeof req & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
@@ -281,10 +372,31 @@ billingWebhookRouter.post("/webhook", async (req, res) => {
     const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: orderId } });
     if (payment) {
       if (eventType === "payment.captured" && payment.status !== "PAID") {
-        await prisma.payment.update({
-          where: { id: payment.id },
-          data: { status: "PAID", razorpayPaymentId: String(entity.id ?? ""), paidAt: new Date() },
-        });
+        const metaFromNotes = parsePlanMetaFromNotes(payment.notes);
+        const rawNotesPlan = entity?.notes?.planCode ? String(entity.notes.planCode).toUpperCase() : null;
+        const planCode =
+          rawNotesPlan === "FREE" || rawNotesPlan === "STARTER" || rawNotesPlan === "PROFESSIONAL" || rawNotesPlan === "BUSINESS"
+            ? rawNotesPlan
+            : metaFromNotes.planCode;
+        const rawCycle = entity?.notes?.billingCycle ? String(entity.notes.billingCycle).toUpperCase() : null;
+        const billingCycle = rawCycle === "ANNUAL" || rawCycle === "MONTHLY" ? rawCycle : metaFromNotes.billingCycle;
+
+        if (planCode) {
+          await settlePaymentAndGrantCreditsAtomic(prisma, {
+            businessId: payment.businessId,
+            paymentId: payment.id,
+            planCode,
+            billingCycle,
+            razorpayOrderId: orderId,
+            razorpayPaymentId: String(entity.id ?? ""),
+            source: "RAZORPAY_WEBHOOK",
+          });
+        } else {
+          await prisma.payment.updateMany({
+            where: { id: payment.id, status: { not: "PAID" } },
+            data: { status: "PAID", razorpayPaymentId: String(entity.id ?? ""), paidAt: new Date() },
+          });
+        }
       } else if (eventType === "payment.failed" && payment.status === "CREATED") {
         await prisma.payment.update({
           where: { id: payment.id },

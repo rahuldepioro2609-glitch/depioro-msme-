@@ -742,6 +742,52 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Plans catalog" } },
         },
       },
+      "/billing/overview": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get active subscription, AI credit balance, payment history, and credit ledger",
+          responses: { "200": { description: "Billing overview" } },
+        },
+      },
+      "/billing/subscribe": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Initiate a Razorpay subscription order or atomically switch to the Free plan (requires workspace.billing)",
+          responses: { "200": { description: "Razorpay order or free plan activation result" } },
+        },
+      },
+      "/billing/verify": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Verify Razorpay payment signature and atomically settle payment, subscription, and AI credit grant in a single $transaction (requires workspace.billing)",
+          responses: { "200": { description: "Atomic settlement result" }, "400": { description: "Invalid signature" } },
+        },
+      },
+      "/billing/reconcile": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Audit PAID payments against AiCreditLedger entries and business credit balance to detect uncredited payments or ledger drift",
+          responses: { "200": { description: "Billing integrity report" } },
+        },
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Atomically repair any uncredited PAID payments by granting missing plan credits inside a single $transaction (requires workspace.billing)",
+          responses: { "200": { description: "Reconciliation repair counts and refreshed integrity report" } },
+        },
+      },
+      "/billing/reconcile/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export payment-to-credit atomic reconciliation audit rows as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
