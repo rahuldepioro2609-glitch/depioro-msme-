@@ -1244,6 +1244,58 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Tenant resolution match and public white-label theme" } },
         },
       },
+      "/agency/client-portal": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "List issued client portal links, approval rate KPIs, and recent client stakeholder decisions",
+          responses: { "200": { description: "Client portal store and KPI summary" } },
+        },
+      },
+      "/agency/client-portal/links": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Issue a SHA-256-hashed, time-expiring scoped client portal link for an accessible client workspace (requires workspace.edit)",
+          responses: { "201": { description: "Issued portal link and one-time access token" }, "403": { description: "Workspace not accessible" } },
+        },
+      },
+      "/agency/client-portal/links/{linkId}": {
+        patch: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Pause, resume, or update module permissions on an issued client portal link (requires workspace.edit)",
+          responses: { "200": { description: "Updated client portal link" } },
+        },
+        delete: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Revoke and delete a client portal access link (requires workspace.edit)",
+          responses: { "200": { description: "Client portal link revoked" } },
+        },
+      },
+      "/agency/client-portal/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export issued client portal links and client approval decisions as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
+      "/public/portal/{slug}": {
+        get: {
+          tags: ["Public"],
+          summary: "Token-authenticated white-labeled Client Portal payload (30d performance report, pending content approvals, and Google reviews)",
+          responses: { "200": { description: "Client portal data" }, "401": { description: "Invalid or expired portal token" } },
+        },
+      },
+      "/public/portal/{slug}/approvals/{postId}": {
+        post: {
+          tags: ["Public"],
+          summary: "Submit a client stakeholder APPROVED or CHANGES_REQUESTED decision on a pending content post via portal token",
+          responses: { "201": { description: "Approval decision recorded and agency notified" }, "401": { description: "Invalid portal token" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],

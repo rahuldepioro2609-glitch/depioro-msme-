@@ -33,6 +33,7 @@ const PublicInvoicePage = lazy(() => import("./pages/public/PublicInvoice").then
 const PublicPayPage = lazy(() => import("./pages/public/PublicPay").then((m) => ({ default: m.PublicPayPage })));
 const PublicReviewFunnelPage = lazy(() => import("./pages/public/PublicReviewFunnel").then((m) => ({ default: m.PublicReviewFunnelPage })));
 const PublicStorePage = lazy(() => import("./pages/public/PublicStore").then((m) => ({ default: m.PublicStorePage })));
+const PublicClientPortalPage = lazy(() => import("./pages/PublicClientPortal").then((m) => ({ default: m.PublicClientPortalPage })));
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { ready, user, business } = useAuth();
@@ -55,6 +56,7 @@ export function App() {
       <Route path="/i/:publicId" element={<PublicInvoicePage />} />
       <Route path="/p/:publicId" element={<PublicPayPage />} />
       <Route path="/r/:slug" element={<PublicReviewFunnelPage />} />
+      <Route path="/portal/:slug" element={<PublicClientPortalPage />} />
       <Route path="/invite/:token" element={<AcceptInvitePage />} />
 
       <Route

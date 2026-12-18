@@ -48,6 +48,15 @@ import {
   normalizeHostname,
   type AgencyCustomDomainState,
 } from "../lib/agencyCustomDomain.js";
+import {
+  AGENCY_CLIENT_PORTAL_RULE_TYPE,
+  buildClientPortalSummary,
+  formatClientPortalAuditCsv,
+  generatePortalAccessToken,
+  normalizeClientPortalStore,
+  type ClientPortalLink,
+  type ClientPortalStore,
+} from "../lib/agencyClientPortal.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
@@ -959,5 +968,196 @@ agencyRouter.get("/domain/export", async (req, res) => {
   const csv = formatCustomDomainAuditCsv(state);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-domain-audit.csv"');
+  res.send(csv);
+});
+
+async function loadClientPortalStore(businessId: string): Promise<ClientPortalStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: AGENCY_CLIENT_PORTAL_RULE_TYPE } },
+  });
+  return normalizeClientPortalStore(rule?.config);
+}
+
+async function saveClientPortalStore(businessId: string, store: ClientPortalStore) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: AGENCY_CLIENT_PORTAL_RULE_TYPE } },
+    update: { enabled: store.enabled, config: store as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId,
+      type: AGENCY_CLIENT_PORTAL_RULE_TYPE,
+      enabled: store.enabled,
+      config: store as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+}
+
+function sanitizePortalStoreForResponse(store: ClientPortalStore) {
+  return {
+    ...store,
+    links: store.links.map(({ tokenHash: _hidden, ...rest }) => rest),
+  };
+}
+
+agencyRouter.get("/client-portal", async (req, res) => {
+  const b = biz(req);
+  const [store, accessible] = await Promise.all([
+    loadClientPortalStore(b.id),
+    loadAccessibleWorkspacesForUser(req.userId!),
+  ]);
+  const summary = buildClientPortalSummary(store);
+  res.json({
+    ok: true,
+    store: sanitizePortalStoreForResponse(store),
+    summary,
+    clients: accessible.map((w) => ({ businessId: w.id, name: w.name, storeSlug: w.storeSlug })),
+  });
+});
+
+agencyRouter.post("/client-portal/links", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      businessId: z.string().min(4),
+      label: z.string().trim().min(2).max(80).default("Client Stakeholder Portal"),
+      expiresInDays: z.number().int().min(1).max(365).default(30),
+      allowApprovals: z.boolean().default(true),
+      allowReports: z.boolean().default(true),
+      allowReviews: z.boolean().default(true),
+    })
+    .parse(req.body ?? {});
+
+  const [store, accessible] = await Promise.all([
+    loadClientPortalStore(b.id),
+    loadAccessibleWorkspacesForUser(req.userId!),
+  ]);
+
+  const target = accessible.find((w) => w.id === body.businessId);
+  if (!target) {
+    throw new HttpError(403, "Target client workspace is not accessible by your account.");
+  }
+
+  const { rawToken, tokenHash, tokenPrefix } = generatePortalAccessToken();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + body.expiresInDays * 86400_000).toISOString();
+  const newLink: ClientPortalLink = {
+    id: `prt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    businessId: target.id,
+    businessName: target.name,
+    slug: target.storeSlug,
+    label: body.label,
+    tokenHash,
+    tokenPrefix,
+    enabled: true,
+    allowApprovals: body.allowApprovals,
+    allowReports: body.allowReports,
+    allowReviews: body.allowReviews,
+    expiresAt,
+    createdAt: now.toISOString(),
+    lastAccessedAt: null,
+  };
+
+  const next: ClientPortalStore = {
+    ...store,
+    links: [newLink, ...store.links].slice(0, 50),
+    updatedAt: now.toISOString(),
+  };
+
+  await saveClientPortalStore(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_PORTAL_LINK_CREATED",
+      targetType: "Business",
+      targetId: target.id,
+      meta: { linkId: newLink.id, label: newLink.label, expiresAt } as Prisma.InputJsonValue,
+    },
+  });
+
+  const { tokenHash: _h, ...safeLink } = newLink;
+  res.status(201).json({
+    ok: true,
+    link: safeLink,
+    accessToken: rawToken,
+    portalPath: `/portal/${target.storeSlug}?token=${rawToken}`,
+    store: sanitizePortalStoreForResponse(next),
+    summary: buildClientPortalSummary(next),
+  });
+});
+
+agencyRouter.patch("/client-portal/links/:linkId", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const linkId = String(req.params.linkId ?? "");
+  const body = z
+    .object({
+      enabled: z.boolean().optional(),
+      allowApprovals: z.boolean().optional(),
+      allowReports: z.boolean().optional(),
+      allowReviews: z.boolean().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const store = await loadClientPortalStore(b.id);
+  const exists = store.links.some((l) => l.id === linkId);
+  if (!exists) throw new HttpError(404, "Client portal link not found.");
+
+  const next: ClientPortalStore = {
+    ...store,
+    links: store.links.map((l) => (l.id === linkId ? { ...l, ...body } : l)),
+    updatedAt: new Date().toISOString(),
+  };
+  await saveClientPortalStore(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_PORTAL_LINK_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { linkId, ...body } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.json({
+    ok: true,
+    store: sanitizePortalStoreForResponse(next),
+    summary: buildClientPortalSummary(next),
+  });
+});
+
+agencyRouter.delete("/client-portal/links/:linkId", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const linkId = String(req.params.linkId ?? "");
+  const store = await loadClientPortalStore(b.id);
+  const next: ClientPortalStore = {
+    ...store,
+    links: store.links.filter((l) => l.id !== linkId),
+    updatedAt: new Date().toISOString(),
+  };
+  await saveClientPortalStore(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_PORTAL_LINK_REVOKED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { linkId } as Prisma.InputJsonValue,
+    },
+  });
+  res.json({
+    ok: true,
+    store: sanitizePortalStoreForResponse(next),
+    summary: buildClientPortalSummary(next),
+  });
+});
+
+agencyRouter.get("/client-portal/export", async (req, res) => {
+  const b = biz(req);
+  const store = await loadClientPortalStore(b.id);
+  const csv = formatClientPortalAuditCsv(store);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-client-portal-audit.csv"');
   res.send(csv);
 });

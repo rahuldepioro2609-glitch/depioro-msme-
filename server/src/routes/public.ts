@@ -35,10 +35,17 @@ import {
   normalizeCustomDomainState,
   resolveTenantByHost,
 } from "../lib/agencyCustomDomain.js";
+import type { Prisma } from "@prisma/client";
 import {
   AGENCY_WHITE_LABEL_RULE_TYPE,
   normalizeWhiteLabelConfig,
 } from "../lib/agencyWhiteLabel.js";
+import {
+  AGENCY_CLIENT_PORTAL_RULE_TYPE,
+  PORTAL_APPROVAL_DECISIONS,
+  evaluatePortalLinkAccess,
+  normalizeClientPortalStore,
+} from "../lib/agencyClientPortal.js";
 
 /** Unauthenticated endpoints used by customers: online store, shared bills and pay pages. */
 export const publicRouter = Router();
@@ -756,4 +763,265 @@ publicRouter.get("/tenant-resolve", async (req, res) => {
   const result = resolveTenantByHost({ hostHeader: rawHost, records });
   res.setHeader("Cache-Control", "public, max-age=60");
   res.json({ ok: true, ...result });
+});
+
+// ---------------------------------------------------------------- public white-label client portal (Phase 145)
+
+async function resolveClientPortalSession(slug: string, rawToken: string) {
+  const cleanSlug = slug.trim();
+  const cleanToken = rawToken.trim();
+  if (!cleanSlug || !cleanToken) {
+    throw new HttpError(401, "Invalid or missing client portal access token.");
+  }
+
+  const portalRules = await prisma.automationRule.findMany({
+    where: { type: AGENCY_CLIENT_PORTAL_RULE_TYPE, enabled: true },
+    include: { business: { select: { id: true, name: true, email: true, archivedAt: true } } },
+    take: 200,
+  });
+
+  for (const rule of portalRules) {
+    if (rule.business.archivedAt) continue;
+    const store = normalizeClientPortalStore(rule.config);
+    if (!store.enabled) continue;
+    const matchingLinks = store.links.filter((l) => l.slug === cleanSlug);
+    for (const link of matchingLinks) {
+      const check = evaluatePortalLinkAccess(link, cleanToken);
+      if (check.allowed) {
+        return { rule, agencyBusiness: rule.business, store, link };
+      }
+      if (check.code === "DISABLED" || check.code === "EXPIRED") {
+        throw new HttpError(403, check.reason);
+      }
+    }
+  }
+
+  throw new HttpError(401, "Invalid or missing client portal access token.");
+}
+
+publicRouter.get("/portal/:slug", async (req, res) => {
+  const slug = param(req, "slug");
+  const rawToken = String(req.query.token ?? req.headers["x-portal-token"] ?? "");
+  const session = await resolveClientPortalSession(slug, rawToken);
+  const { agencyBusiness, store, link } = session;
+
+  const clientWorkspace = await prisma.business.findUnique({
+    where: { id: link.businessId },
+    select: { id: true, name: true, city: true, category: true, archivedAt: true },
+  });
+  if (!clientWorkspace || clientWorkspace.archivedAt) {
+    throw notFound("Client workspace");
+  }
+
+  // Record lastAccessedAt best-effort without blocking response
+  const nowIso = new Date().toISOString();
+  const updatedLinks = store.links.map((l) => (l.id === link.id ? { ...l, lastAccessedAt: nowIso } : l));
+  prisma.automationRule
+    .update({
+      where: { businessId_type: { businessId: agencyBusiness.id, type: AGENCY_CLIENT_PORTAL_RULE_TYPE } },
+      data: { config: { ...store, links: updatedLinks, updatedAt: nowIso } as unknown as Prisma.InputJsonValue },
+    })
+    .catch(() => {});
+
+  const since30d = new Date(Date.now() - 30 * 86_400_000);
+  const [wlRule, orderAgg, openLeads, wonLeads30d, reviewAgg, posts, reviews] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: agencyBusiness.id, type: AGENCY_WHITE_LABEL_RULE_TYPE } },
+    }),
+    link.allowReports
+      ? prisma.order.aggregate({
+          where: { businessId: clientWorkspace.id, createdAt: { gte: since30d }, status: { not: "CANCELLED" } },
+          _sum: { total: true },
+          _count: { _all: true },
+        })
+      : Promise.resolve(null),
+    link.allowReports
+      ? prisma.crmLead.count({
+          where: { businessId: clientWorkspace.id, status: "OPEN" },
+        })
+      : Promise.resolve(0),
+    link.allowReports
+      ? prisma.crmLead.count({
+          where: { businessId: clientWorkspace.id, status: "WON", updatedAt: { gte: since30d } },
+        })
+      : Promise.resolve(0),
+    link.allowReports
+      ? prisma.googleReview.aggregate({
+          where: { businessId: clientWorkspace.id },
+          _avg: { rating: true },
+          _count: { _all: true },
+        })
+      : Promise.resolve(null),
+    link.allowApprovals
+      ? prisma.socialPost.findMany({
+          where: { businessId: clientWorkspace.id, status: { in: ["DRAFT", "SCHEDULED"] } },
+          orderBy: [{ scheduledAt: "asc" }, { createdAt: "desc" }],
+          take: 25,
+          select: { id: true, headline: true, caption: true, status: true, scheduledAt: true },
+        })
+      : Promise.resolve([]),
+    link.allowReviews
+      ? prisma.googleReview.findMany({
+          where: { businessId: clientWorkspace.id },
+          orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+          take: 15,
+          select: { id: true, author: true, rating: true, text: true, replyStatus: true, reply: true, createdAt: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const wl = normalizeWhiteLabelConfig(wlRule?.config, {
+    agencyName: agencyBusiness.name,
+    email: agencyBusiness.email,
+  });
+
+  const approvals = posts.map((post) => {
+    const latest = store.decisions.find((d) => d.businessId === clientWorkspace.id && d.postId === post.id) ?? null;
+    return {
+      id: post.id,
+      headline: post.headline,
+      caption: post.caption,
+      status: post.status,
+      scheduledAt: post.scheduledAt ? post.scheduledAt.toISOString() : null,
+      latestDecision: latest
+        ? {
+            decision: latest.decision,
+            clientName: latest.clientName,
+            comment: latest.comment,
+            timestamp: latest.timestamp,
+          }
+        : null,
+    };
+  });
+
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({
+    ok: true,
+    welcomeMessage: store.welcomeMessage,
+    branding: {
+      brandName: wl.brandName,
+      tagline: wl.tagline,
+      logoUrl: wl.logoUrl,
+      primaryColor: wl.primaryColor,
+      secondaryColor: wl.secondaryColor,
+      accentColor: wl.accentColor,
+      hideDepioroBranding: wl.hideDepioroBranding,
+    },
+    workspace: {
+      name: clientWorkspace.name,
+      city: clientWorkspace.city,
+      category: clientWorkspace.category,
+    },
+    permissions: {
+      allowReports: link.allowReports,
+      allowApprovals: link.allowApprovals,
+      allowReviews: link.allowReviews,
+    },
+    report: link.allowReports
+      ? {
+          revenuePaise30d: orderAgg?._sum.total ?? 0,
+          ordersCount30d: orderAgg?._count._all ?? 0,
+          openLeads,
+          wonLeads30d,
+          avgRating: reviewAgg?._avg.rating != null ? Number(reviewAgg._avg.rating.toFixed(2)) : null,
+          totalReviews: reviewAgg?._count._all ?? 0,
+        }
+      : null,
+    approvals,
+    reviews: reviews.map((r) => ({
+      id: r.id,
+      author: r.author,
+      rating: r.rating,
+      text: r.text,
+      replyStatus: r.replyStatus,
+      reply: r.reply,
+      createdAt: r.createdAt.toISOString(),
+    })),
+  });
+});
+
+const portalApprovalDecisionSchema = z.object({
+  decision: z.enum(PORTAL_APPROVAL_DECISIONS),
+  clientName: z.string().trim().min(1).max(80).default("Client Stakeholder"),
+  comment: z.string().trim().max(400).optional().default(""),
+});
+
+publicRouter.post("/portal/:slug/approvals/:postId", async (req, res) => {
+  const slug = param(req, "slug");
+  const postId = param(req, "postId");
+  const rawToken = String(req.query.token ?? req.headers["x-portal-token"] ?? "");
+  const session = await resolveClientPortalSession(slug, rawToken);
+  const { agencyBusiness, store, link } = session;
+
+  if (!link.allowApprovals) {
+    throw new HttpError(403, "Content approvals are not enabled for this client portal link.");
+  }
+
+  const body = portalApprovalDecisionSchema.parse(req.body ?? {});
+  const post = await prisma.socialPost.findFirst({
+    where: { id: postId, businessId: link.businessId },
+    select: { id: true, headline: true, status: true },
+  });
+  if (!post) throw notFound("Social post");
+
+  const nowIso = new Date().toISOString();
+  const decisionEntry = {
+    id: `dec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    businessId: link.businessId,
+    postId: post.id,
+    postHeadline: (post.headline || "Social Post").slice(0, 140),
+    decision: body.decision,
+    clientName: body.clientName,
+    comment: body.comment,
+  };
+
+  const nextStore = {
+    ...store,
+    decisions: [decisionEntry, ...store.decisions].slice(0, 100),
+    updatedAt: nowIso,
+  };
+
+  await prisma.automationRule.update({
+    where: { businessId_type: { businessId: agencyBusiness.id, type: AGENCY_CLIENT_PORTAL_RULE_TYPE } },
+    data: { config: nextStore as unknown as Prisma.InputJsonValue },
+  });
+
+  if (body.decision === "CHANGES_REQUESTED" && post.status === "SCHEDULED") {
+    await prisma.socialPost
+      .update({ where: { id: post.id }, data: { status: "DRAFT" } })
+      .catch(() => {});
+  }
+
+  await Promise.all([
+    prisma.notification
+      .create({
+        data: {
+          businessId: agencyBusiness.id,
+          type: body.decision === "APPROVED" ? "INFO" : "WARNING",
+          title: `Client Portal: ${body.clientName} ${body.decision === "APPROVED" ? "approved" : "requested changes on"} "${decisionEntry.postHeadline}"`,
+          body: body.comment || `Workspace: ${link.businessName}`,
+          link: "/agency",
+        },
+      })
+      .catch(() => {}),
+    prisma.auditLog
+      .create({
+        data: {
+          businessId: agencyBusiness.id,
+          action: "CLIENT_PORTAL_APPROVAL_DECISION",
+          targetType: "SocialPost",
+          targetId: post.id,
+          meta: {
+            clientBusinessId: link.businessId,
+            decision: body.decision,
+            clientName: body.clientName,
+            comment: body.comment,
+          },
+        },
+      })
+      .catch(() => {}),
+  ]);
+
+  res.status(201).json({ ok: true, decision: decisionEntry });
 });
