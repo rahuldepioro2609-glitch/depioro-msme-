@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, CalendarDays, FileText, Gift, MessageCircle, PackageSearch, PhoneCall, PhoneMissed, Play, Receipt, ShoppingBag, Zap } from "lucide-react";
+import { BellRing, CalendarDays, FileText, Gift, GitBranch, MessageCircle, PackageSearch, PhoneCall, PhoneMissed, Play, Receipt, ShoppingBag, Zap } from "lucide-react";
 import { useState } from "react";
+import { LeadDripSequencesCard } from "../components/LeadDripSequencesCard";
 import { MissedCallResponderCard } from "../components/MissedCallResponderCard";
 import { OccasionJourneysCard } from "../components/OccasionJourneysCard";
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Toggle, cx, errorText, useToast } from "../components/ui";
@@ -14,7 +15,7 @@ const ICONS = { PAYMENT_REMINDER: BellRing, INVOICE_WHATSAPP: FileText, PAYMENT_
 export function AutomationPage() {
   const qc = useQueryClient();
   const toast = useToast();
-  const [activeTab, setActiveTab] = useState<"workflows" | "occasions" | "responder" | "rules">("workflows");
+  const [activeTab, setActiveTab] = useState<"workflows" | "occasions" | "responder" | "drips" | "rules">("workflows");
   const { data, isLoading } = useQuery({ queryKey: ["automations"], queryFn: () => api<{ rules: AutomationRule[]; providers: { whatsapp: string; voice: string } }>("/automations") });
   const [channel, setChannel] = useState<"" | "WHATSAPP" | "CALL">("");
   const { data: messages } = useQuery({ queryKey: ["messages", channel], queryFn: () => api<MessageLog[]>(`/messages${channel ? `?channel=${channel}` : ""}`) });
@@ -74,6 +75,16 @@ export function AutomationPage() {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab("drips")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
+            activeTab === "drips" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
+          )}
+        >
+          <GitBranch className="size-4" /> Drip Sequences
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab("rules")}
           className={cx(
             "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
@@ -90,6 +101,8 @@ export function AutomationPage() {
         <OccasionJourneysCard />
       ) : activeTab === "responder" ? (
         <MissedCallResponderCard />
+      ) : activeTab === "drips" ? (
+        <LeadDripSequencesCard />
       ) : (
         <>
       <div className="mb-4 grid gap-3 sm:grid-cols-2">

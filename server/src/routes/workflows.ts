@@ -26,6 +26,19 @@ import {
   WORKFLOW_TRIGGER_TYPES,
 } from "../lib/workflowEngine.js";
 import {
+  buildDripDispatchPlan,
+  computeDripSummary,
+  DRIP_CHANNELS,
+  DRIP_LANGUAGES,
+  formatDripLogsCsv,
+  LEAD_DRIP_RULE_TYPE,
+  normalizeDripConfig,
+  normalizeDripSteps,
+  type DripDispatchLog,
+  type DripEnrollment,
+  type DripSequence,
+} from "../lib/leadDripSequences.js";
+import {
   computeResponderSummary,
   DEFAULT_RESPONDER_TEMPLATES,
   evaluateMissedCallEvent,
@@ -181,6 +194,37 @@ const missedCallIngestSchema = z.object({
 const recoverAbandonedSchema = z.object({
   dryRun: z.boolean().optional(),
   maxBatch: z.number().int().min(1).max(50).optional(),
+});
+
+const dripStepSchema = z.object({
+  id: z.string().trim().max(64).optional(),
+  title: z.string().trim().min(2).max(80),
+  delayHours: z.number().int().min(0).max(2160),
+  channel: z.enum(DRIP_CHANNELS),
+  message: z.string().trim().min(5).max(1000),
+});
+
+const saveDripSequenceSchema = z.object({
+  id: z.string().trim().max(64).optional(),
+  name: z.string().trim().min(2).max(100),
+  description: z.string().trim().max(300).optional(),
+  language: z.enum(DRIP_LANGUAGES).optional(),
+  enabled: z.boolean().optional(),
+  exitOnWon: z.boolean().optional(),
+  exitOnLost: z.boolean().optional(),
+  respectQuietHours: z.boolean().optional(),
+  steps: z.array(dripStepSchema).min(1).max(10),
+});
+
+const enrollDripSchema = z.object({
+  sequenceId: z.string().trim().min(2).max(64),
+  leadIds: z.array(z.string().trim().min(2).max(64)).min(1).max(50),
+});
+
+const runDripsSchema = z.object({
+  dryRun: z.boolean().optional(),
+  ignoreQuietHours: z.boolean().optional(),
+  maxDispatches: z.number().int().min(1).max(50).optional(),
 });
 
 const triggerWorkflowSchema = z.object({
@@ -1054,6 +1098,481 @@ workflowsRouter.get("/responder/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-responder-events.csv"');
+  res.send(csv);
+});
+
+// GET /api/workflows/drips — Lead Nurture Drip Sequences dashboard payload
+workflowsRouter.get("/drips", async (req, res) => {
+  const b = biz(req);
+  const [rule, leads] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+    }),
+    prisma.crmLead.findMany({
+      where: { businessId: b.id },
+      select: { id: true, name: true, phone: true, status: true, source: true },
+      orderBy: { updatedAt: "desc" },
+      take: 200,
+    }),
+  ]);
+
+  const config = normalizeDripConfig(rule?.config);
+  const leadsById = new Map(leads.map((l) => [l.id, l]));
+  const storeUrl = b.storeSlug ? `/s/${b.storeSlug}` : "";
+  const plan = buildDripDispatchPlan({
+    config,
+    leadsById,
+    businessName: b.name,
+    businessPhone: b.phone,
+    storeUrl,
+    maxDispatches: 50,
+  });
+  const summary = computeDripSummary(config, plan.planned.length);
+
+  res.json({
+    config: { sequences: config.sequences },
+    summary,
+    dueDispatches: plan.planned,
+    autoExitsPending: plan.autoExits,
+    skippedQuietHours: plan.skippedQuietHours,
+    activeEnrollments: config.enrollments.filter((e) => e.status === "ACTIVE").slice(0, 100),
+    allEnrollmentsCount: config.enrollments.length,
+    availableLeads: leads.filter((l) => l.status === "OPEN" && l.phone).slice(0, 100),
+    recentLogs: config.recentLogs.slice(0, 40),
+  });
+});
+
+// POST /api/workflows/drips/sequences — create or update a multi-step drip sequence
+workflowsRouter.post(
+  "/drips/sequences",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = saveDripSequenceSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+    });
+    const current = normalizeDripConfig(existing?.config);
+    const seqId =
+      body.id?.trim() || `seq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const normalizedSteps = normalizeDripSteps(body.steps);
+    if (normalizedSteps.length === 0) throw new HttpError(400, "Sequence requires at least one valid step");
+
+    const nextSeq: DripSequence = {
+      id: seqId,
+      name: body.name,
+      description: body.description ?? "",
+      language: body.language ?? "HINGLISH",
+      enabled: body.enabled ?? true,
+      exitOnWon: body.exitOnWon ?? true,
+      exitOnLost: body.exitOnLost ?? true,
+      respectQuietHours: body.respectQuietHours ?? true,
+      steps: normalizedSteps,
+      createdAt:
+        current.sequences.find((s) => s.id === seqId)?.createdAt ?? new Date().toISOString(),
+    };
+
+    const filtered = current.sequences.filter((s) => s.id !== seqId);
+    const nextConfig = normalizeDripConfig({ ...current, sequences: [nextSeq, ...filtered] });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: LEAD_DRIP_RULE_TYPE,
+        enabled: true,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "DRIP_SEQUENCE_SAVED",
+        targetType: "AutomationRule",
+        meta: { sequenceId: seqId, name: nextSeq.name, stepCount: nextSeq.steps.length },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({ sequence: nextSeq });
+  },
+);
+
+// DELETE /api/workflows/drips/sequences/:seqId — delete a drip sequence
+workflowsRouter.delete(
+  "/drips/sequences/:seqId",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const seqId = param(req, "seqId");
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+    });
+    const current = normalizeDripConfig(existing?.config);
+    const remaining = current.sequences.filter((s) => s.id !== seqId);
+    if (remaining.length === current.sequences.length) {
+      throw new HttpError(404, "Drip sequence not found");
+    }
+
+    const nextConfig = normalizeDripConfig({
+      ...current,
+      sequences: remaining,
+      enrollments: current.enrollments.filter((e) => e.sequenceId !== seqId),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: LEAD_DRIP_RULE_TYPE,
+        enabled: true,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "DRIP_SEQUENCE_DELETED",
+        targetType: "AutomationRule",
+        meta: { sequenceId: seqId },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// POST /api/workflows/drips/enroll — enroll open CRM leads into a drip sequence
+workflowsRouter.post(
+  "/drips/enroll",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = enrollDripSchema.parse(req.body ?? {});
+    const [existing, leads] = await Promise.all([
+      prisma.automationRule.findUnique({
+        where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+      }),
+      prisma.crmLead.findMany({
+        where: { businessId: b.id, id: { in: body.leadIds } },
+        select: { id: true, name: true, phone: true, status: true },
+      }),
+    ]);
+
+    const current = normalizeDripConfig(existing?.config);
+    const seq = current.sequences.find((s) => s.id === body.sequenceId);
+    if (!seq) throw new HttpError(404, "Drip sequence not found");
+
+    const activeSet = new Set(
+      current.enrollments
+        .filter((e) => e.sequenceId === seq.id && e.status === "ACTIVE")
+        .map((e) => e.leadId),
+    );
+    const nowIso = new Date().toISOString();
+    const added: DripEnrollment[] = [];
+    let skippedDuplicate = 0;
+    let skippedNoPhone = 0;
+
+    for (const lead of leads) {
+      if (activeSet.has(lead.id)) {
+        skippedDuplicate += 1;
+        continue;
+      }
+      if (!lead.phone || !lead.phone.trim()) {
+        skippedNoPhone += 1;
+        continue;
+      }
+      added.push({
+        id: `enr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        sequenceId: seq.id,
+        leadId: lead.id,
+        contactName: lead.name,
+        contactPhone: lead.phone.trim(),
+        status: "ACTIVE",
+        currentStepIndex: 0,
+        enrolledAt: nowIso,
+        lastSentAt: null,
+        completedAt: null,
+      });
+    }
+
+    const nextConfig = normalizeDripConfig({
+      ...current,
+      enrollments: [...added, ...current.enrollments].slice(0, 500),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: LEAD_DRIP_RULE_TYPE,
+        enabled: true,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "DRIP_LEADS_ENROLLED",
+        targetType: "AutomationRule",
+        meta: {
+          sequenceId: seq.id,
+          enrolledCount: added.length,
+          skippedDuplicate,
+          skippedNoPhone,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({
+      enrolledCount: added.length,
+      skippedDuplicate,
+      skippedNoPhone,
+      enrollments: added,
+    });
+  },
+);
+
+// POST /api/workflows/drips/enrollments/:enrollmentId/exit — manually remove a lead from a drip sequence
+workflowsRouter.post(
+  "/drips/enrollments/:enrollmentId/exit",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const enrollmentId = param(req, "enrollmentId");
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+    });
+    const current = normalizeDripConfig(existing?.config);
+    const target = current.enrollments.find((e) => e.id === enrollmentId);
+    if (!target) throw new HttpError(404, "Enrollment not found");
+
+    const nowIso = new Date().toISOString();
+    const updatedEnrollments = current.enrollments.map((e) =>
+      e.id === enrollmentId
+        ? {
+            ...e,
+            status: "EXITED_MANUAL" as const,
+            completedAt: nowIso,
+            exitReason: "Manually exited by workspace team.",
+          }
+        : e,
+    );
+
+    const nextConfig = normalizeDripConfig({ ...current, enrollments: updatedEnrollments });
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: LEAD_DRIP_RULE_TYPE,
+        enabled: true,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "DRIP_ENROLLMENT_EXITED",
+        targetType: "AutomationRule",
+        meta: { enrollmentId, leadId: target.leadId },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// POST /api/workflows/drips/run — dry-run preview or dispatch due drip steps + auto-exit converted leads
+workflowsRouter.post(
+  "/drips/run",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = runDripsSchema.parse(req.body ?? {});
+    const dryRun = Boolean(body.dryRun);
+    const [existing, leads] = await Promise.all([
+      prisma.automationRule.findUnique({
+        where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+      }),
+      prisma.crmLead.findMany({
+        where: { businessId: b.id },
+        select: { id: true, name: true, phone: true, status: true },
+        take: 250,
+      }),
+    ]);
+
+    const current = normalizeDripConfig(existing?.config);
+    const leadsById = new Map(leads.map((l) => [l.id, l]));
+    const storeUrl = b.storeSlug ? `/s/${b.storeSlug}` : "";
+    const plan = buildDripDispatchPlan({
+      config: current,
+      leadsById,
+      businessName: b.name,
+      businessPhone: b.phone,
+      storeUrl,
+      maxDispatches: body.maxDispatches ?? 50,
+      ignoreQuietHours: Boolean(body.ignoreQuietHours),
+    });
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const newLogs: DripDispatchLog[] = [];
+    const enrollmentUpdates = new Map<string, Partial<DripEnrollment>>();
+
+    for (const ex of plan.autoExits) {
+      enrollmentUpdates.set(ex.enrollmentId, {
+        status: ex.newStatus,
+        completedAt: nowIso,
+        exitReason: ex.reason,
+      });
+      newLogs.push({
+        id: `drp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        sequenceId: ex.sequenceId,
+        sequenceName: ex.sequenceName,
+        enrollmentId: ex.enrollmentId,
+        leadId: ex.leadId,
+        contactName: ex.contactName,
+        contactPhone: "",
+        stepOrder: 0,
+        stepTitle: "Auto-Exit Goal",
+        channel: "WHATSAPP",
+        message: ex.reason,
+        status: "AUTO_EXITED",
+        sentAt: nowIso,
+      });
+    }
+
+    for (const p of plan.planned) {
+      if (!dryRun) {
+        await prisma.messageLog.create({
+          data: {
+            businessId: b.id,
+            channel: p.channel,
+            kind: "DRIP_SEQUENCE_STEP",
+            to: p.contactPhone,
+            body: p.message,
+            status: "SENT",
+            provider: "lead_drip_sequence",
+            automated: true,
+          },
+        });
+        await prisma.crmLead.updateMany({
+          where: { id: p.leadId, businessId: b.id },
+          data: { lastContactedAt: now },
+        });
+        await prisma.crmLeadActivity.create({
+          data: {
+            businessId: b.id,
+            leadId: p.leadId,
+            actorId: req.userId ?? null,
+            type: p.channel,
+            title: `Drip Step #${p.stepOrder}: ${p.stepTitle}`,
+            body: p.message,
+          },
+        });
+        enrollmentUpdates.set(p.enrollmentId, {
+          currentStepIndex: p.stepIndex + 1,
+          lastSentAt: nowIso,
+          ...(p.isFinalStep ? { status: "COMPLETED" as const, completedAt: nowIso } : {}),
+        });
+      }
+
+      newLogs.push({
+        id: `drp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        sequenceId: p.sequenceId,
+        sequenceName: p.sequenceName,
+        enrollmentId: p.enrollmentId,
+        leadId: p.leadId,
+        contactName: p.contactName,
+        contactPhone: p.contactPhone,
+        stepOrder: p.stepOrder,
+        stepTitle: p.stepTitle,
+        channel: p.channel,
+        message: p.message,
+        status: dryRun ? "DRY_RUN" : "SENT",
+        sentAt: nowIso,
+      });
+    }
+
+    if (!dryRun && (newLogs.length > 0 || enrollmentUpdates.size > 0)) {
+      const nextEnrollments = current.enrollments.map((e) => {
+        const patch = enrollmentUpdates.get(e.id);
+        return patch ? { ...e, ...patch } : e;
+      });
+      const nextConfig = normalizeDripConfig({
+        ...current,
+        enrollments: nextEnrollments,
+        recentLogs: [...newLogs, ...current.recentLogs].slice(0, 150),
+      });
+
+      await prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: LEAD_DRIP_RULE_TYPE,
+          enabled: true,
+          lastRunAt: now,
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+        update: {
+          lastRunAt: now,
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: b.id,
+          action: "DRIP_SEQUENCES_DISPATCHED",
+          targetType: "AutomationRule",
+          meta: {
+            sentCount: plan.planned.length,
+            autoExitedCount: plan.autoExits.length,
+            skippedQuietHours: plan.skippedQuietHours,
+          },
+          ip: req.ip,
+        },
+      });
+    }
+
+    res.status(201).json({
+      dryRun,
+      dispatchedCount: plan.planned.length,
+      autoExitedCount: plan.autoExits.length,
+      skippedQuietHours: plan.skippedQuietHours,
+      skippedNoPhone: plan.skippedNoPhone,
+      logs: newLogs,
+    });
+  },
+);
+
+// GET /api/workflows/drips/export — OWASP formula-safe CSV export of drip logs
+workflowsRouter.get("/drips/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: LEAD_DRIP_RULE_TYPE } },
+  });
+  const config = normalizeDripConfig(rule?.config);
+  const csv = formatDripLogsCsv(config.recentLogs);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-drip-sequences.csv"');
   res.send(csv);
 });
 

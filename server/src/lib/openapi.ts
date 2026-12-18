@@ -2733,6 +2733,62 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/workflows/drips": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Lead Nurture Drip Sequences, active enrollments, due steps, pending auto-exits, KPIs, and recent dispatch logs",
+          responses: { "200": { description: "Drip sequences dashboard payload" } },
+        },
+      },
+      "/workflows/drips/sequences": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create or update a multi-step WhatsApp/SMS Lead Nurture Drip Sequence with delayHours and auto-exit rules (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Saved drip sequence" } },
+        },
+      },
+      "/workflows/drips/sequences/{seqId}": {
+        delete: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a Lead Nurture Drip Sequence and its active enrollments (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Deleted drip sequence" } },
+        },
+      },
+      "/workflows/drips/enroll": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Enroll up to 50 open CRM leads into a Lead Nurture Drip Sequence with duplicate & phone checks (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Enrollment counts and created records" } },
+        },
+      },
+      "/workflows/drips/enrollments/{enrollmentId}/exit": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Manually exit an enrolled lead from a drip sequence (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Enrollment exited" } },
+        },
+      },
+      "/workflows/drips/run": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dry-run preview or dispatch due drip sequence steps respecting IST quiet hours and auto-exiting WON/LOST leads (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Dispatch and auto-exit summary" } },
+        },
+      },
+      "/workflows/drips/export": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Lead Nurture Drip Sequence dispatch logs as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/workflows/runs": {
         get: {
           tags: ["Marketing Automation"],
