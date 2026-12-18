@@ -29,6 +29,16 @@ import {
 } from "../lib/crmFollowUpTasks.js";
 import { captureLeadIntoCrm, getOrCreateCaptureConfig } from "../services/crmCapture.js";
 import { onOrderPlaced } from "../services/automation.js";
+import {
+  AGENCY_CUSTOM_DOMAIN_RULE_TYPE,
+  DEFAULT_CNAME_TARGET,
+  normalizeCustomDomainState,
+  resolveTenantByHost,
+} from "../lib/agencyCustomDomain.js";
+import {
+  AGENCY_WHITE_LABEL_RULE_TYPE,
+  normalizeWhiteLabelConfig,
+} from "../lib/agencyWhiteLabel.js";
 
 /** Unauthenticated endpoints used by customers: online store, shared bills and pay pages. */
 export const publicRouter = Router();
@@ -698,4 +708,52 @@ publicRouter.get("/crm/calendar/:slug.ics", async (req, res) => {
   res.setHeader("Content-Type", "text/calendar; charset=utf-8");
   res.setHeader("Cache-Control", "private, max-age=120");
   res.send(ics);
+});
+
+// ---------------------------------------------------------------- public custom agency domain tenant resolution (Phase 144)
+
+publicRouter.get("/tenant-resolve", async (req, res) => {
+  const rawHost = String(
+    req.query.host ?? req.headers["x-forwarded-host"] ?? req.headers.host ?? "",
+  ).split(",")[0];
+
+  const domainRules = await prisma.automationRule.findMany({
+    where: { type: AGENCY_CUSTOM_DOMAIN_RULE_TYPE, enabled: true },
+    include: { business: { select: { id: true, name: true, email: true, archivedAt: true } } },
+    take: 200,
+  });
+
+  const activeRules = domainRules.filter((r) => !r.business.archivedAt);
+  const bizIds = activeRules.map((r) => r.businessId);
+  const wlRules = bizIds.length
+    ? await prisma.automationRule.findMany({
+        where: { businessId: { in: bizIds }, type: AGENCY_WHITE_LABEL_RULE_TYPE },
+      })
+    : [];
+  const wlMap = new Map(wlRules.map((w) => [w.businessId, w.config]));
+
+  const records = activeRules.map((r) => {
+    const wl = normalizeWhiteLabelConfig(wlMap.get(r.businessId), {
+      agencyName: r.business.name,
+      email: r.business.email,
+    });
+    return {
+      businessId: r.businessId,
+      domainState: normalizeCustomDomainState(r.config, DEFAULT_CNAME_TARGET),
+      branding: {
+        brandName: wl.brandName,
+        tagline: wl.tagline,
+        logoUrl: wl.logoUrl,
+        primaryColor: wl.primaryColor,
+        secondaryColor: wl.secondaryColor,
+        accentColor: wl.accentColor,
+        hideDepioroBranding: wl.hideDepioroBranding,
+        supportUrl: wl.supportUrl,
+      },
+    };
+  });
+
+  const result = resolveTenantByHost({ hostHeader: rawHost, records });
+  res.setHeader("Cache-Control", "public, max-age=60");
+  res.json({ ok: true, ...result });
 });

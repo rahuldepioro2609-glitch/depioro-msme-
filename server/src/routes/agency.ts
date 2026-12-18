@@ -1,3 +1,4 @@
+import dns from "node:dns/promises";
 import type { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
@@ -35,6 +36,18 @@ import {
   renderWhiteLabelPdfHtml,
   type WhiteLabelBrandingConfig,
 } from "../lib/agencyWhiteLabel.js";
+import {
+  AGENCY_CUSTOM_DOMAIN_RULE_TYPE,
+  DEFAULT_CNAME_TARGET,
+  SSL_MODES,
+  buildRequiredDnsRecords,
+  evaluateDnsVerificationResult,
+  formatCustomDomainAuditCsv,
+  generateDomainVerificationToken,
+  normalizeCustomDomainState,
+  normalizeHostname,
+  type AgencyCustomDomainState,
+} from "../lib/agencyCustomDomain.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
@@ -737,5 +750,214 @@ agencyRouter.get("/white-label/export", async (req, res) => {
   const csv = formatWhiteLabelAuditCsv(config, readiness);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-white-label.csv"');
+  res.send(csv);
+});
+
+async function loadCustomDomainState(businessId: string): Promise<AgencyCustomDomainState> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: AGENCY_CUSTOM_DOMAIN_RULE_TYPE } },
+  });
+  return normalizeCustomDomainState(rule?.config, DEFAULT_CNAME_TARGET);
+}
+
+async function saveCustomDomainState(businessId: string, state: AgencyCustomDomainState) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: AGENCY_CUSTOM_DOMAIN_RULE_TYPE } },
+    update: { enabled: state.enabled, config: state as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId,
+      type: AGENCY_CUSTOM_DOMAIN_RULE_TYPE,
+      enabled: state.enabled,
+      config: state as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+}
+
+agencyRouter.get("/domain", async (req, res) => {
+  const b = biz(req);
+  const state = await loadCustomDomainState(b.id);
+  res.json({ ok: true, state, cnameTarget: DEFAULT_CNAME_TARGET });
+});
+
+agencyRouter.put("/domain", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      primaryDomain: z.string().trim().min(3).max(253),
+      sslMode: z.enum(SSL_MODES).default("MANAGED_LETS_ENCRYPT"),
+      forceHttps: z.boolean().default(true),
+      hstsEnabled: z.boolean().default(false),
+    })
+    .parse(req.body ?? {});
+
+  const check = normalizeHostname(body.primaryDomain);
+  if (!check.valid) {
+    throw new HttpError(400, check.reason || "Invalid custom domain hostname.");
+  }
+
+  const prev = await loadCustomDomainState(b.id);
+  const sameHost = prev.primaryDomain === check.hostname;
+  const token = generateDomainVerificationToken(b.id, check.hostname);
+  const nowIso = new Date().toISOString();
+  const nextStatus: AgencyCustomDomainState["status"] =
+    sameHost && prev.status === "ACTIVE" ? "ACTIVE" : "PENDING_DNS";
+  const next: AgencyCustomDomainState = {
+    ...prev,
+    enabled: true,
+    primaryDomain: check.hostname,
+    status: nextStatus,
+    sslMode: body.sslMode,
+    sslStatus: sameHost && prev.sslStatus === "ACTIVE" ? "ACTIVE" : "NOT_ISSUED",
+    forceHttps: body.forceHttps,
+    hstsEnabled: body.hstsEnabled,
+    verificationToken: token,
+    cnameTarget: DEFAULT_CNAME_TARGET,
+    dnsRecords: buildRequiredDnsRecords(check.hostname, token, DEFAULT_CNAME_TARGET),
+    lastError: null,
+    history: [
+      {
+        id: `dom_evt_${Date.now()}`,
+        timestamp: nowIso,
+        action: sameHost ? "DOMAIN_POLICY_UPDATED" : "DOMAIN_CONFIGURED",
+        status: nextStatus,
+        detail: `Configured ${check.hostname} (${body.sslMode}, HTTPS=${body.forceHttps ? "ON" : "OFF"})`,
+      },
+      ...prev.history,
+    ].slice(0, 30),
+    updatedAt: nowIso,
+  };
+
+  await saveCustomDomainState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_DOMAIN_CONFIGURED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { primaryDomain: next.primaryDomain, sslMode: next.sslMode, status: next.status } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.json({ ok: true, state: next, cnameTarget: DEFAULT_CNAME_TARGET });
+});
+
+agencyRouter.post("/domain/verify", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = z.object({ simulateVerified: z.boolean().default(false) }).parse(req.body ?? {});
+  const prev = await loadCustomDomainState(b.id);
+  if (!prev.primaryDomain || !prev.verificationToken) {
+    throw new HttpError(400, "Configure a custom agency hostname before verifying DNS.");
+  }
+
+  let cnameTargets: string[] = [];
+  let txtRecords: string[] = [];
+
+  if (body.simulateVerified && process.env.NODE_ENV !== "production") {
+    cnameTargets = [prev.cnameTarget];
+    txtRecords = [prev.verificationToken];
+  } else {
+    const [cnames, txts] = await Promise.all([
+      dns.resolveCname(prev.primaryDomain).catch(() => [] as string[]),
+      dns.resolveTxt(`_depioro-verify.${prev.primaryDomain}`).catch(() => [] as string[][]),
+    ]);
+    cnameTargets = cnames;
+    txtRecords = txts.map((parts) => parts.join(""));
+  }
+
+  const verification = evaluateDnsVerificationResult({
+    cnameTargets,
+    txtRecords,
+    expectedCname: prev.cnameTarget,
+    expectedToken: prev.verificationToken,
+  });
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresIso = new Date(now.getTime() + 90 * 86400_000).toISOString();
+
+  const next: AgencyCustomDomainState = {
+    ...prev,
+    status: verification.nextStatus,
+    sslStatus: verification.nextSslStatus,
+    sslIssuedAt: verification.verified ? nowIso : prev.sslIssuedAt,
+    sslExpiresAt: verification.verified ? expiresIso : prev.sslExpiresAt,
+    lastCheckedAt: nowIso,
+    lastError: verification.verified ? null : verification.summary,
+    history: [
+      {
+        id: `dom_evt_${Date.now()}`,
+        timestamp: nowIso,
+        action: verification.verified ? "DOMAIN_SSL_ACTIVE" : "DNS_CHECK_PENDING",
+        status: verification.nextStatus,
+        detail: verification.summary,
+      },
+      ...prev.history,
+    ].slice(0, 30),
+    updatedAt: nowIso,
+  };
+
+  await saveCustomDomainState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: verification.verified ? "AGENCY_DOMAIN_VERIFIED" : "AGENCY_DOMAIN_CHECKED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { primaryDomain: next.primaryDomain, verified: verification.verified, status: next.status } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.json({ ok: true, state: next, verification, cnameTarget: DEFAULT_CNAME_TARGET });
+});
+
+agencyRouter.delete("/domain", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const prev = await loadCustomDomainState(b.id);
+  const nowIso = new Date().toISOString();
+  const next = normalizeCustomDomainState(
+    {
+      enabled: false,
+      primaryDomain: "",
+      status: "UNCONFIGURED",
+      sslStatus: "NOT_ISSUED",
+      history: [
+        {
+          id: `dom_evt_${Date.now()}`,
+          timestamp: nowIso,
+          action: "DOMAIN_REMOVED",
+          status: "UNCONFIGURED",
+          detail: `Removed custom domain ${prev.primaryDomain || "(none)"}`,
+        },
+        ...prev.history,
+      ].slice(0, 30),
+      updatedAt: nowIso,
+    },
+    DEFAULT_CNAME_TARGET,
+  );
+
+  await saveCustomDomainState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_DOMAIN_REMOVED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { removedDomain: prev.primaryDomain } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.json({ ok: true, state: next, cnameTarget: DEFAULT_CNAME_TARGET });
+});
+
+agencyRouter.get("/domain/export", async (req, res) => {
+  const b = biz(req);
+  const state = await loadCustomDomainState(b.id);
+  const csv = formatCustomDomainAuditCsv(state);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-domain-audit.csv"');
   res.send(csv);
 });

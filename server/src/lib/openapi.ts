@@ -1201,6 +1201,49 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agency/domain": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get agency custom domain configuration, required CNAME/TXT DNS records, SSL certificate status, and history",
+          responses: { "200": { description: "Custom domain and SSL state" } },
+        },
+        put: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Bind an RFC-1035 custom agency hostname and SSL/HTTPS/HSTS policy, generating deterministic DNS verification records (requires workspace.edit)",
+          responses: { "200": { description: "Saved custom domain state and required DNS records" }, "400": { description: "Invalid or reserved hostname" } },
+        },
+        delete: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Remove the custom agency domain binding (requires workspace.edit)",
+          responses: { "200": { description: "Custom domain removed" } },
+        },
+      },
+      "/agency/domain/verify": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Verify live CNAME & TXT DNS ownership records and activate managed SSL certificate (supports sandbox verification outside production; requires workspace.edit)",
+          responses: { "200": { description: "DNS verification outcome and updated SSL state" } },
+        },
+      },
+      "/agency/domain/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export custom agency domain, DNS records, and SSL verification history as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
+      "/public/tenant-resolve": {
+        get: {
+          tags: ["Public"],
+          summary: "Resolve an incoming custom agency Host header (or ?host=) to its active tenant white-label branding and SSL posture",
+          responses: { "200": { description: "Tenant resolution match and public white-label theme" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
