@@ -57,6 +57,24 @@ import {
   type ClientPortalLink,
   type ClientPortalStore,
 } from "../lib/agencyClientPortal.js";
+import {
+  AGENCY_BULK_ACTIONS_RULE_TYPE,
+  BULK_ACTION_CATALOG,
+  BULK_ACTION_TYPES,
+  buildBulkActionPreview,
+  buildBulkActionSummary,
+  buildStandardBusinessHoursJson,
+  formatBulkActionsAuditCsv,
+  interpolateLocationTemplate,
+  normalizeBulkActionStore,
+  validateBulkActionRequest,
+  type BulkActionLocationResult,
+  type BulkActionPayload,
+  type BulkActionRunRecord,
+  type BulkActionStore,
+  type BulkActionType,
+  type BulkLocationTarget,
+} from "../lib/agencyBulkActions.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
@@ -1159,5 +1177,340 @@ agencyRouter.get("/client-portal/export", async (req, res) => {
   const csv = formatClientPortalAuditCsv(store);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-client-portal-audit.csv"');
+  res.send(csv);
+});
+
+const bulkActionRequestSchema = z.object({
+  actionType: z.enum(BULK_ACTION_TYPES),
+  businessIds: z.array(z.string().min(4)).min(1).max(60),
+  payload: z
+    .object({
+      title: z.string().trim().max(140).optional(),
+      body: z.string().trim().max(2200).optional(),
+      ctaType: z.string().trim().max(32).optional(),
+      offerCoupon: z.string().trim().max(48).optional(),
+      scheduledAt: z.string().trim().max(64).optional(),
+      channels: z.array(z.enum(["FACEBOOK", "INSTAGRAM"])).max(2).optional(),
+      hoursNote: z.string().trim().max(160).optional(),
+      openTime: z.string().trim().max(8).optional(),
+      closeTime: z.string().trim().max(8).optional(),
+      closedDays: z.array(z.string().trim().max(12)).max(7).optional(),
+      autoReplyEnabled: z.boolean().optional(),
+      minAutoReplyStars: z.number().int().min(3).max(5).optional(),
+    })
+    .default({}),
+});
+
+async function loadBulkActionStore(businessId: string): Promise<BulkActionStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: AGENCY_BULK_ACTIONS_RULE_TYPE } },
+  });
+  return normalizeBulkActionStore(rule?.config);
+}
+
+async function saveBulkActionStore(businessId: string, store: BulkActionStore) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: AGENCY_BULK_ACTIONS_RULE_TYPE } },
+    update: { enabled: true, config: store as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId,
+      type: AGENCY_BULK_ACTIONS_RULE_TYPE,
+      enabled: true,
+      config: store as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+}
+
+async function loadBulkLocationTargets(
+  userId: string,
+  activeBiz: { id: string; name: string; email?: string | null; phone?: string | null },
+): Promise<BulkLocationTarget[]> {
+  const [state, accessible] = await Promise.all([
+    loadAgencyState(activeBiz.id, {
+      businessName: activeBiz.name,
+      email: activeBiz.email,
+      phone: activeBiz.phone,
+    }),
+    loadAccessibleWorkspacesForUser(userId),
+  ]);
+  const groupByBiz = new Map(state.bindings.map((b) => [b.businessId, b.groupName]));
+  return accessible.map((w) => ({
+    businessId: w.id,
+    name: w.name,
+    city: w.city,
+    branchLabel: w.branchLabel,
+    phone: w.phone,
+    groupName: groupByBiz.get(w.id) ?? state.groups[0] ?? "Headquarters",
+    gbpConnected: w.gbpConnected,
+  }));
+}
+
+agencyRouter.get("/bulk-actions", async (req, res) => {
+  const b = biz(req);
+  const [store, locations] = await Promise.all([
+    loadBulkActionStore(b.id),
+    loadBulkLocationTargets(req.userId!, b),
+  ]);
+  const summary = buildBulkActionSummary(store);
+  res.json({
+    ok: true,
+    catalog: BULK_ACTION_CATALOG,
+    locations,
+    store,
+    summary,
+  });
+});
+
+agencyRouter.post("/bulk-actions/preview", async (req, res) => {
+  const b = biz(req);
+  const body = bulkActionRequestSchema.parse(req.body ?? {});
+  const locations = await loadBulkLocationTargets(req.userId!, b);
+  const accessibleSet = new Set(locations.map((l) => l.businessId));
+  const validation = validateBulkActionRequest(
+    { actionType: body.actionType, businessIds: body.businessIds, payload: body.payload as BulkActionPayload },
+    accessibleSet,
+  );
+  if (validation.unauthorizedIds.length > 0) {
+    throw new HttpError(403, validation.errors[0] || "One or more target workspaces are inaccessible.");
+  }
+  if (!validation.valid) {
+    throw new HttpError(400, validation.errors[0] || "Invalid bulk action request.");
+  }
+
+  const locMap = new Map(locations.map((l) => [l.businessId, l]));
+  const selectedTargets = validation.authorizedIds
+    .map((id) => locMap.get(id))
+    .filter((x): x is BulkLocationTarget => Boolean(x));
+
+  const preview = buildBulkActionPreview(
+    { actionType: body.actionType, businessIds: validation.authorizedIds, payload: body.payload as BulkActionPayload },
+    selectedTargets,
+  );
+  res.json({ ok: true, preview, authorizedCount: selectedTargets.length });
+});
+
+agencyRouter.post("/bulk-actions/execute", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = bulkActionRequestSchema.parse(req.body ?? {});
+  const [locations, prevStore, actor] = await Promise.all([
+    loadBulkLocationTargets(req.userId!, b),
+    loadBulkActionStore(b.id),
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } }),
+  ]);
+
+  const accessibleSet = new Set(locations.map((l) => l.businessId));
+  const validation = validateBulkActionRequest(
+    { actionType: body.actionType, businessIds: body.businessIds, payload: body.payload as BulkActionPayload },
+    accessibleSet,
+  );
+  if (validation.unauthorizedIds.length > 0) {
+    throw new HttpError(403, validation.errors[0] || "One or more target workspaces are inaccessible.");
+  }
+  if (!validation.valid) {
+    throw new HttpError(400, validation.errors[0] || "Invalid bulk action request.");
+  }
+
+  const locMap = new Map(locations.map((l) => [l.businessId, l]));
+  const selectedTargets = validation.authorizedIds
+    .map((id) => locMap.get(id))
+    .filter((x): x is BulkLocationTarget => Boolean(x));
+
+  const p = body.payload as BulkActionPayload;
+  const scheduledAt = p.scheduledAt && !Number.isNaN(Date.parse(p.scheduledAt))
+    ? new Date(p.scheduledAt)
+    : new Date(Date.now() + 3_600_000);
+
+  const results: BulkActionLocationResult[] = [];
+  let succeeded = 0;
+  let failed = 0;
+  let skipped = 0;
+
+  for (const loc of selectedTargets) {
+    try {
+      if (body.actionType === "GBP_POST_BROADCAST") {
+        const renderedTitle = interpolateLocationTemplate(p.title || "Special Update at {{businessName}}", loc).slice(0, 100);
+        const renderedBody = interpolateLocationTemplate(p.body || "", loc).slice(0, 1400);
+        const post = await prisma.googlePost.create({
+          data: {
+            businessId: loc.businessId,
+            summary: renderedBody,
+            topicType: p.offerCoupon ? "OFFER" : "STANDARD",
+            ctaType: p.ctaType || "CALL",
+            offerTitle: p.offerCoupon ? renderedTitle : null,
+            couponCode: p.offerCoupon || null,
+            source: "MANUAL",
+            status: "SCHEDULED",
+            scheduledAt,
+          },
+        });
+        succeeded += 1;
+        results.push({
+          businessId: loc.businessId,
+          businessName: loc.name,
+          status: "SUCCESS",
+          detail: `Scheduled GBP post (${post.id.slice(0, 8)})`,
+        });
+      } else if (body.actionType === "SOCIAL_POST_BROADCAST") {
+        const renderedTitle = interpolateLocationTemplate(p.title || "{{businessName}} Update", loc).slice(0, 120);
+        const renderedBody = interpolateLocationTemplate(p.body || "", loc).slice(0, 2000);
+        const post = await prisma.socialPost.create({
+          data: {
+            businessId: loc.businessId,
+            kind: "OFFER",
+            language: "hinglish",
+            caption: renderedBody,
+            headline: renderedTitle,
+            subtext: loc.city ? `${loc.name} · ${loc.city}` : loc.name,
+            channels: p.channels?.length ? p.channels : ["FACEBOOK", "INSTAGRAM"],
+            status: p.scheduledAt ? "SCHEDULED" : "DRAFT",
+            scheduledAt: p.scheduledAt ? scheduledAt : null,
+            aiGenerated: false,
+            source: "MANUAL",
+          },
+        });
+        succeeded += 1;
+        results.push({
+          businessId: loc.businessId,
+          businessName: loc.name,
+          status: "SUCCESS",
+          detail: `Queued social post (${post.id.slice(0, 8)})`,
+        });
+      } else if (body.actionType === "HOURS_SYNC") {
+        const hoursJson = buildStandardBusinessHoursJson({
+          openTime: p.openTime || "09:30",
+          closeTime: p.closeTime || "20:30",
+          closedDays: p.closedDays ?? [],
+        });
+        await prisma.business.update({
+          where: { id: loc.businessId },
+          data: { businessHours: hoursJson as unknown as Prisma.InputJsonValue },
+        });
+        succeeded += 1;
+        results.push({
+          businessId: loc.businessId,
+          businessName: loc.name,
+          status: "SUCCESS",
+          detail: `Synced hours (${p.openTime || "09:30"}–${p.closeTime || "20:30"})`,
+        });
+      } else if (body.actionType === "REVIEW_AUTO_REPLY_SYNC") {
+        const enabled = p.autoReplyEnabled !== false;
+        const minStars = Math.max(3, Math.min(5, Number(p.minAutoReplyStars ?? 4)));
+        const existingRule = await prisma.automationRule.findUnique({
+          where: { businessId_type: { businessId: loc.businessId, type: "REVIEW_AUTOMATION_POLICY" } },
+        });
+        const prevCfg =
+          existingRule?.config && typeof existingRule.config === "object"
+            ? (existingRule.config as Record<string, unknown>)
+            : {};
+        await prisma.automationRule.upsert({
+          where: { businessId_type: { businessId: loc.businessId, type: "REVIEW_AUTOMATION_POLICY" } },
+          update: {
+            enabled,
+            config: { ...prevCfg, autoReplyEnabled: enabled, minAutoReplyStars: minStars } as Prisma.InputJsonValue,
+            lastRunAt: new Date(),
+          },
+          create: {
+            businessId: loc.businessId,
+            type: "REVIEW_AUTOMATION_POLICY",
+            enabled,
+            config: { autoReplyEnabled: enabled, minAutoReplyStars: minStars } as Prisma.InputJsonValue,
+            lastRunAt: new Date(),
+          },
+        });
+        succeeded += 1;
+        results.push({
+          businessId: loc.businessId,
+          businessName: loc.name,
+          status: "SUCCESS",
+          detail: `Review auto-reply ${enabled ? "ENABLED" : "PAUSED"} (${minStars}★+)`,
+        });
+      } else {
+        const renderedNote = interpolateLocationTemplate(p.body || "", loc).slice(0, 280);
+        await prisma.business.update({
+          where: { id: loc.businessId },
+          data: { storeDeliveryNote: renderedNote },
+        });
+        succeeded += 1;
+        results.push({
+          businessId: loc.businessId,
+          businessName: loc.name,
+          status: "SUCCESS",
+          detail: "Updated storefront banner/delivery note",
+        });
+      }
+    } catch (err) {
+      failed += 1;
+      results.push({
+        businessId: loc.businessId,
+        businessName: loc.name,
+        status: "FAILED",
+        detail: err instanceof Error ? err.message.slice(0, 160) : "Unexpected database error",
+      });
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const run: BulkActionRunRecord = {
+    id: `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    actionType: body.actionType as BulkActionType,
+    actorName: actor?.name || actor?.email || "Agency Admin",
+    totalTargets: selectedTargets.length,
+    succeeded,
+    failed,
+    skipped,
+    summary: `${body.actionType.replace(/_/g, " ")}: ${succeeded}/${selectedTargets.length} locations updated${failed > 0 ? `, ${failed} failed` : ""}`,
+    results,
+  };
+
+  const nextStore: BulkActionStore = {
+    runs: [run, ...prevStore.runs].slice(0, 50),
+    updatedAt: nowIso,
+  };
+
+  await saveBulkActionStore(b.id, nextStore);
+
+  await prisma.notification.create({
+    data: {
+      businessId: b.id,
+      title: `Bulk action completed (${succeeded}/${selectedTargets.length})`,
+      body: run.summary,
+      type: failed > 0 ? "WARNING" : "INFO",
+      link: "/agency",
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_BULK_ACTION_EXECUTED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        runId: run.id,
+        actionType: run.actionType,
+        totalTargets: run.totalTargets,
+        succeeded: run.succeeded,
+        failed: run.failed,
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.status(201).json({
+    ok: true,
+    run,
+    store: nextStore,
+    summary: buildBulkActionSummary(nextStore),
+  });
+});
+
+agencyRouter.get("/bulk-actions/export", async (req, res) => {
+  const b = biz(req);
+  const store = await loadBulkActionStore(b.id);
+  const csv = formatBulkActionsAuditCsv(store);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-bulk-actions.csv"');
   res.send(csv);
 });

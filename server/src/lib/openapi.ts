@@ -1296,6 +1296,38 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "201": { description: "Approval decision recorded and agency notified" }, "401": { description: "Invalid portal token" } },
         },
       },
+      "/agency/bulk-actions": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Bulk Multi-Location Actions catalog, accessible branch locations, run history, and KPI summary",
+          responses: { "200": { description: "Bulk actions catalog, target locations, and execution summary" } },
+        },
+      },
+      "/agency/bulk-actions/preview": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Zero-write dry-run preview of a multi-location bulk action with per-branch template token interpolation and tenant-isolation checks",
+          responses: { "200": { description: "Dry-run preview per selected location" }, "400": { description: "Validation error" }, "403": { description: "Unauthorized workspace ID" } },
+        },
+      },
+      "/agency/bulk-actions/execute": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Execute a bulk action across up to 50 authorized branch workspaces with isolated per-location error handling, audit log, and notification (requires workspace.edit)",
+          responses: { "201": { description: "Bulk execution run record with per-location results" }, "400": { description: "Validation error" }, "403": { description: "Unauthorized workspace ID" } },
+        },
+      },
+      "/agency/bulk-actions/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export bulk multi-location execution audit history as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
