@@ -13,6 +13,7 @@ import { MarketingPage } from "./pages/Marketing";
 import { OnboardingPage } from "./pages/Onboarding";
 
 const AdminPage = lazy(() => import("./pages/Admin").then((m) => ({ default: m.AdminPage })));
+const AgencyPage = lazy(() => import("./pages/Agency").then((m) => ({ default: m.AgencyPage })));
 const BillingPage = lazy(() => import("./pages/Billing").then((m) => ({ default: m.BillingPage })));
 const AutomationPage = lazy(() => import("./pages/Automation").then((m) => ({ default: m.AutomationPage })));
 const CustomerDetailPage = lazy(() => import("./pages/CustomerDetail").then((m) => ({ default: m.CustomerDetailPage })));
@@ -94,6 +95,7 @@ export function App() {
         <Route path="products" element={<ProductsPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="agency" element={<AgencyPage />} />
         <Route path="billing" element={<BillingPage />} />
         <Route path="support" element={<SupportPage />} />
         {BUSINESS_TOOLS && (

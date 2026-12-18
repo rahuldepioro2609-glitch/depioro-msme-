@@ -213,6 +213,12 @@
 | **P139** | Self-Serve Billing Portal (Web + Mobile Checkout Parity) | Yes | Yes | Yes | Yes | Built zero-dependency `billingPortal.ts` + 4 unit tests (`buildBillingPortalSnapshot` 0–100 health score & parity flags, `buildCheckoutParityPayload` with GST-inclusive INR breakdown & promo discount preview, OWASP formula-safe `formatBillingPortalSummaryCsv`); added 3 routes in `routes/billing.ts` (`GET /billing/portal`, `POST /billing/portal/checkout-preview`, `GET /billing/portal/export`) & OpenAPI 3.1; built `BillingPortalSummaryCard.tsx` mounted on `Billing.tsx`; upgraded Mobile `BillingScreen` (`mobile/src/screens/More.tsx`) with Monthly/Annual toggle, Portal Health badge, referral code, interactive plan activation & sandbox checkout, and promo code redemption; **481/481 total tests** (**474/474 server** across 86 suites + **7/7 shared**, 0 failures) + full server/web/mobile builds passing (`PHASE139_MOBILE_OK`). |
 | **P140** | Billing Reconciliation, Refund Workflow & Idempotency Tests | Yes | Yes | Yes | Yes | Built zero-dependency `billingPosture.ts` + 4 unit tests (`evaluateRefundEligibility` with 30d window, partial refund bounds & safe non-negative credit clawback capping; conditional-claim `$transaction` `processRefundAtomic` preventing duplicate clawbacks on retry with `Notification` + `AuditLog`; OWASP formula-safe `formatRefundReconciliationCsv`; runtime `getBillingPosture()` reporting 100/100 across all 10 Stage 14 controls); exposed `billingPosture` on `GET /api/ready` (`app.ts`); wired `GET /billing/posture`, `POST /billing/payments/:id/refund` (`workspace.billing` RBAC), and `GET /billing/refunds/export` in `routes/billing.ts` + OpenAPI 3.1; added `verify:billing` script in `server/package.json` (all 10 Stage 14 suites passing); built `BillingReconciliationRefundCard.tsx` mounted on `Billing.tsx`; verified **485/485 total tests** (**478/478 server** across 87 suites + **7/7 shared**, 0 failures) + full server/web/mobile builds passing (`PHASE140_ALL_BUILDS_OK`). **Stage 14 Complete.** |
 
+## Stage 15: Agency & Multi-Branch Management (P141–P150)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P141** | Agency Account Architecture (Multi-Client Workspaces) | Yes | Yes | Yes | Yes | Built zero-dependency `agencyArchitecture.ts` + 4 unit tests (`AGENCY_ACCOUNT_PROFILE` rule type, `AGENCY`/`MULTI_BRANCH`/`FRANCHISE` modes, deterministic `CLI-`/`BRN-`/`FRN-` client codes, `buildAgencyPortfolioSnapshot` KPIs & group rollups with strict tenant-isolation filtering, `evaluateClientEnrollmentGuard` capacity & cross-tenant access guard, OWASP formula-safe `formatAgencyClientsCsv`); created `routes/agency.ts` mounted at `/api/agency` & `/api/v1/agency` (`GET /overview`, `PUT /profile`, `POST /clients`, `DELETE /clients/:businessId`, atomic `POST /clients/create-workspace`, `GET /clients/export` + `workspace.edit` RBAC + `AuditLog`) & OpenAPI 3.1; created `Agency.tsx` (`/agency` route + sidebar nav) & `AgencyArchitectureCard.tsx`; verified **489/489 total tests** (**482/482 server** across 88 suites + **7/7 shared**, 0 failures) + full server/web/mobile builds passing (`PHASE141_ALL_BUILDS_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -230,7 +236,7 @@
 | Stage 12 | P111–P120 | Marketing Automation | Complete (10/10) |
 | Stage 13 | P121–P130 | AI Agents & Business Intelligence | Complete (10/10) |
 | Stage 14 | P131–P140 | Subscription, Billing & Credits | Complete (10/10) |
-| Stage 15 | P141–P150 | Agency & Multi-Branch Management | Not Started |
+| Stage 15 | P141–P150 | Agency & Multi-Branch Management | In Progress (1/10) |
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Not Started |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Not Started |
 | Stage 18 | P171–P180 | Performance & Scalability | Not Started |

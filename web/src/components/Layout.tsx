@@ -109,6 +109,7 @@ const BUSINESS_NAV: NavItem[] = [
 ];
 
 const ACCOUNT: NavItem[] = [
+  { label: tr("Agency & Branches"), icon: Building2, to: "/agency" },
   { label: tr("Billing & Credits"), icon: CreditCard, to: "/billing", permission: "workspace.billing" },
   { label: tr("Help & Support"), icon: LifeBuoy, to: "/support" },
   { label: tr("Business Settings"), icon: Settings, to: "/settings" },

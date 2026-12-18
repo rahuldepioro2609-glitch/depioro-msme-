@@ -1099,6 +1099,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agency/overview": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Agency & Multi-Branch portfolio snapshot, KPIs, group rollups, and accessible client workspaces",
+          responses: { "200": { description: "Agency profile state and portfolio snapshot" } },
+        },
+      },
+      "/agency/profile": {
+        put: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update agency mode (AGENCY, MULTI_BRANCH, FRANCHISE), capacity, groups, and contact metadata (requires workspace.edit)",
+          responses: { "200": { description: "Updated agency profile and portfolio snapshot" } },
+        },
+      },
+      "/agency/clients": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Enroll or update an accessible client/branch workspace in the agency directory with cross-tenant isolation guard (requires workspace.edit)",
+          responses: { "200": { description: "Updated client binding" }, "201": { description: "Enrolled client binding" }, "403": { description: "Workspace not accessible" } },
+        },
+      },
+      "/agency/clients/{businessId}": {
+        delete: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Remove a client/branch binding from the agency directory without deleting the workspace (requires workspace.edit)",
+          responses: { "200": { description: "Client binding removed" } },
+        },
+      },
+      "/agency/clients/create-workspace": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Provision a new client/branch Business workspace atomically and enroll it into the agency directory (requires workspace.edit)",
+          responses: { "201": { description: "Created workspace and client binding" } },
+        },
+      },
+      "/agency/clients/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export agency client & branch workspace directory as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
