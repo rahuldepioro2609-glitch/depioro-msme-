@@ -1,9 +1,10 @@
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Globe2, Megaphone, MessageSquare, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { Bot, Globe2, Megaphone, MessageSquare, Send, Sparkles, Star, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AgentOrchestratorCard } from "../../components/AgentOrchestratorCard";
+import { AutonomousReputationAgentCard } from "../../components/AutonomousReputationAgentCard";
 import { AutonomousSeoAgentCard } from "../../components/AutonomousSeoAgentCard";
 import { GrowthCopilotCard } from "../../components/GrowthCopilotCard";
 import { Button, Card, Spinner, cx, errorText, useToast } from "../../components/ui";
@@ -26,7 +27,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: history, isLoading } = useQuery({ queryKey: ["ai-chat"], queryFn: () => api<AiChatMessage[]>("/ai/chat") });
-  const [subTab, setSubTab] = useState<"copilot" | "seo" | "orchestrator" | "chat">("copilot");
+  const [subTab, setSubTab] = useState<"copilot" | "seo" | "reputation" | "orchestrator" | "chat">("copilot");
   const [text, setText] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, Pick<ChatResult, "campaign" | "post">>>({});
@@ -102,6 +103,16 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         </button>
         <button
           type="button"
+          onClick={() => setSubTab("reputation")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+            subTab === "reputation" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
+          )}
+        >
+          <Star className="size-3.5" /> Reputation Agent
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab("orchestrator")}
           className={cx(
             "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
@@ -126,6 +137,8 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         <GrowthCopilotCard />
       ) : subTab === "seo" ? (
         <AutonomousSeoAgentCard />
+      ) : subTab === "reputation" ? (
+        <AutonomousReputationAgentCard />
       ) : subTab === "orchestrator" ? (
         <AgentOrchestratorCard />
       ) : (

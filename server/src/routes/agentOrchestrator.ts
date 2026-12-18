@@ -40,6 +40,17 @@ import {
   type SeoAgentAction,
   type SeoAgentRun,
 } from "../lib/autonomousSeoAgent.js";
+import {
+  REPUTATION_AGENT_RULE_TYPE,
+  REPUTATION_LANGUAGES,
+  REPUTATION_TONES,
+  computeReputationAgentSummary,
+  evaluateReputationAgentSignals,
+  formatReputationAgentCsv,
+  normalizeReputationAgentConfig,
+  type ReputationAgentItem,
+  type ReputationAgentRun,
+} from "../lib/autonomousReputationAgent.js";
 import { biz } from "../lib/auth.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
@@ -1140,5 +1151,450 @@ agentOrchestratorRouter.get("/seo/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-seo-agent-actions.csv"');
+  res.send(csv);
+});
+
+// ── Phase 124: Autonomous Reputation Agent ────────────────────────────────────
+
+const reputationConfigUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  autoDraftPositiveMinStars: z.number().int().min(4).max(5).optional(),
+  escalateMaxStars: z.number().int().min(1).max(3).optional(),
+  slaHours: z.number().int().min(2).max(72).optional(),
+  tone: z.enum(REPUTATION_TONES).optional(),
+  language: z.enum(REPUTATION_LANGUAGES).optional(),
+  autoQueueDraftsToGate: z.boolean().optional(),
+});
+
+async function loadReputationLiveSignals(businessId: string, businessName: string) {
+  const [reviews, funnelResponses] = await Promise.all([
+    prisma.googleReview.findMany({
+      where: { businessId },
+      select: { id: true, author: true, rating: true, text: true, repliedAt: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 300,
+    }),
+    prisma.reviewFunnelResponse.findMany({
+      where: { businessId, resolved: false, routeTaken: "PRIVATE_FEEDBACK" },
+      select: { id: true, customerName: true, rating: true, feedbackText: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+  ]);
+
+  return {
+    businessName,
+    reviews,
+    unresolvedFunnelFeedback: funnelResponses.map((f) => ({
+      id: f.id,
+      customerName: f.customerName,
+      rating: f.rating,
+      feedback: f.feedbackText,
+      createdAt: f.createdAt,
+    })),
+  };
+}
+
+// GET /api/agents/reputation — autonomous reputation agent policy, live metrics & reply queue
+agentOrchestratorRouter.get("/reputation", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+  });
+  const config = normalizeReputationAgentConfig(rule?.config);
+  const signals = await loadReputationLiveSignals(b.id, b.name);
+  const liveEval = evaluateReputationAgentSignals(signals, config);
+  const summary = computeReputationAgentSummary(config, liveEval.healthScore);
+
+  res.json({
+    config: {
+      enabled: config.enabled,
+      autoDraftPositiveMinStars: config.autoDraftPositiveMinStars,
+      escalateMaxStars: config.escalateMaxStars,
+      slaHours: config.slaHours,
+      tone: config.tone,
+      language: config.language,
+      autoQueueDraftsToGate: config.autoQueueDraftsToGate,
+      lastRunAt: config.lastRunAt,
+    },
+    summary,
+    liveMetrics: {
+      avgRating: liveEval.avgRating,
+      replyRatePct: liveEval.replyRatePct,
+      unrepliedCount: liveEval.unrepliedCount,
+      slaBreachedCount: liveEval.slaBreachedCount,
+    },
+    runs: config.runs.slice(0, 15),
+    items: config.items.slice(0, 60),
+  });
+});
+
+// PUT /api/agents/reputation/config — update autonomous reputation agent settings
+agentOrchestratorRouter.put(
+  "/reputation/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = reputationConfigUpdateSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeReputationAgentConfig(existing?.config);
+    const merged = normalizeReputationAgentConfig({ ...current, ...body });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: REPUTATION_AGENT_RULE_TYPE,
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "REPUTATION_AGENT_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: { enabled: merged.enabled, slaHours: merged.slaHours, language: merged.language, tone: merged.tone },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// POST /api/agents/reputation/run — scan live reviews & funnel feedback, draft replies & detect SLA breaches
+agentOrchestratorRouter.post(
+  "/reputation/run",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeReputationAgentConfig(existing?.config);
+    if (!current.enabled) {
+      throw new HttpError(400, "Autonomous Reputation Agent is paused. Enable it to run scans.");
+    }
+
+    const signals = await loadReputationLiveSignals(b.id, b.name);
+    const evaluation = evaluateReputationAgentSignals(signals, current);
+    const now = new Date();
+    const nowIso = now.toISOString();
+
+    const activeFingerprints = new Set(
+      current.items.filter((i) => i.status === "OPEN" || i.status === "PROPOSED").map((i) => i.fingerprint),
+    );
+    const newItems: ReputationAgentItem[] = [];
+    let autoQueuedCount = 0;
+
+    const orchRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+    });
+    let orchConfig = normalizeOrchestratorConfig(orchRule?.config);
+    let orchDirty = false;
+
+    for (const cand of evaluation.candidates) {
+      if (activeFingerprints.has(cand.fingerprint)) continue;
+      const item: ReputationAgentItem = {
+        id: `rep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        ...cand,
+        status: "OPEN",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const tool = getToolByKey(cand.toolKey);
+      if (current.autoQueueDraftsToGate && tool && orchConfig.enabled) {
+        const orchSummary = computeOrchestratorSummary(orchConfig);
+        const gate = evaluateToolApprovalPolicy({
+          config: orchConfig,
+          toolKey: tool.key,
+          autoActionsExecutedToday: orchSummary.autoExecutedToday,
+        });
+        if (gate.allowed) {
+          const prop: AgentActionProposal = {
+            id: `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            agentName: "Autonomous Reputation Agent",
+            toolKey: tool.key,
+            toolName: tool.name,
+            riskLevel: tool.riskLevel,
+            title: `Reply to ${cand.author} (${cand.rating}★)`,
+            rationale: cand.rationale,
+            payloadSummary: cand.draftReply.slice(0, 240),
+            status: gate.requiresApproval ? "PENDING_APPROVAL" : "APPROVED_EXECUTED",
+            autoApproved: !gate.requiresApproval,
+            decisionNote: gate.requiresApproval ? undefined : gate.reason,
+            createdAt: nowIso,
+            decidedAt: gate.requiresApproval ? null : nowIso,
+          };
+          orchConfig = normalizeOrchestratorConfig({
+            ...orchConfig,
+            proposals: [prop, ...orchConfig.proposals].slice(0, 200),
+          });
+          orchDirty = true;
+          item.status = "PROPOSED";
+          item.proposalId = prop.id;
+          autoQueuedCount += 1;
+        }
+      }
+
+      newItems.push(item);
+    }
+
+    const criticalSlaCount = newItems.filter((i) => i.priority === "CRITICAL" || i.slaBreached).length;
+    const run: ReputationAgentRun = {
+      id: `reprun_${Date.now().toString(36)}`,
+      ranAt: nowIso,
+      healthScore: evaluation.healthScore,
+      grade: evaluation.grade,
+      newItemsCount: newItems.length,
+      criticalSlaCount,
+      autoQueuedCount,
+    };
+
+    const nextConfig = normalizeReputationAgentConfig({
+      ...current,
+      lastRunAt: nowIso,
+      lastHealthScore: evaluation.healthScore,
+      runs: [run, ...current.runs].slice(0, 30),
+      items: [...newItems, ...current.items].slice(0, 100),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: REPUTATION_AGENT_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    if (orchDirty) {
+      await prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: AGENT_ORCHESTRATOR_RULE_TYPE,
+          enabled: orchConfig.enabled,
+          lastRunAt: now,
+          config: orchConfig as unknown as Prisma.InputJsonValue,
+        },
+        update: { lastRunAt: now, config: orchConfig as unknown as Prisma.InputJsonValue },
+      });
+    }
+
+    if (criticalSlaCount > 0) {
+      await prisma.notification.create({
+        data: {
+          businessId: b.id,
+          title: `Reputation Agent flagged ${criticalSlaCount} urgent low-rating review(s)`,
+          body: `Reputation Health Score is ${evaluation.healthScore}/100 (${evaluation.grade}). AI recovery drafts are ready.`,
+          type: "WARNING",
+          link: "/ai?tab=assistant",
+        },
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "REPUTATION_AGENT_RUN_COMPLETED",
+        targetType: "AutomationRule",
+        meta: { healthScore: evaluation.healthScore, newItemsCount: newItems.length, criticalSlaCount },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({ run, newItems });
+  },
+);
+
+// POST /api/agents/reputation/items/:itemId/apply — apply draft reply to GoogleReview and/or route via Approval Gate
+agentOrchestratorRouter.post(
+  "/reputation/items/:itemId/apply",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const itemId = param(req, "itemId");
+    const repRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+    });
+    const repConfig = normalizeReputationAgentConfig(repRule?.config);
+    const target = repConfig.items.find((i) => i.id === itemId);
+    if (!target) throw new HttpError(404, "Reputation agent item not found");
+    if (target.status !== "OPEN") throw new HttpError(400, "Item has already been processed.");
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    let appliedToReview = false;
+
+    if (target.reviewId) {
+      const review = await prisma.googleReview.findFirst({
+        where: { id: target.reviewId, businessId: b.id },
+      });
+      if (review) {
+        await prisma.googleReview.update({
+          where: { id: review.id },
+          data: { reply: target.draftReply, repliedAt: now },
+        });
+        appliedToReview = true;
+      }
+    }
+
+    const orchRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+    });
+    const orchConfig = normalizeOrchestratorConfig(orchRule?.config);
+    const tool = getToolByKey(target.toolKey) ?? getToolByKey("draft_review_reply")!;
+    const orchSummary = computeOrchestratorSummary(orchConfig);
+    const gate = evaluateToolApprovalPolicy({
+      config: orchConfig,
+      toolKey: tool.key,
+      autoActionsExecutedToday: orchSummary.autoExecutedToday,
+    });
+
+    const proposal: AgentActionProposal = {
+      id: `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      agentName: "Autonomous Reputation Agent",
+      toolKey: tool.key,
+      toolName: tool.name,
+      riskLevel: tool.riskLevel,
+      title: `${appliedToReview ? "Applied reply" : "Recovery action"} for ${target.author} (${target.rating}★)`,
+      rationale: target.rationale,
+      payloadSummary: target.draftReply.slice(0, 240),
+      status: appliedToReview || !gate.requiresApproval ? "APPROVED_EXECUTED" : "PENDING_APPROVAL",
+      autoApproved: !appliedToReview && !gate.requiresApproval,
+      decisionNote: appliedToReview ? "Applied by owner/manager from Reputation Agent." : gate.reason,
+      createdAt: nowIso,
+      decidedAt: appliedToReview || !gate.requiresApproval ? nowIso : null,
+    };
+
+    const nextOrch = normalizeOrchestratorConfig({
+      ...orchConfig,
+      proposals: [proposal, ...orchConfig.proposals].slice(0, 200),
+    });
+    const nextRep = normalizeReputationAgentConfig({
+      ...repConfig,
+      items: repConfig.items.map((i) =>
+        i.id === itemId
+          ? { ...i, status: appliedToReview ? "APPLIED" : "PROPOSED", proposalId: proposal.id, updatedAt: nowIso }
+          : i,
+      ),
+    });
+
+    await Promise.all([
+      prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: AGENT_ORCHESTRATOR_RULE_TYPE,
+          enabled: nextOrch.enabled,
+          lastRunAt: now,
+          config: nextOrch as unknown as Prisma.InputJsonValue,
+        },
+        update: { lastRunAt: now, config: nextOrch as unknown as Prisma.InputJsonValue },
+      }),
+      prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: REPUTATION_AGENT_RULE_TYPE,
+          enabled: nextRep.enabled,
+          config: nextRep as unknown as Prisma.InputJsonValue,
+        },
+        update: { config: nextRep as unknown as Prisma.InputJsonValue },
+      }),
+    ]);
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: appliedToReview ? "REPUTATION_AGENT_REPLY_APPLIED" : "REPUTATION_AGENT_ACTION_PROPOSED",
+        targetType: "AutomationRule",
+        meta: { itemId, reviewId: target.reviewId ?? null, proposalId: proposal.id },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true, appliedToReview, autoApproved: proposal.autoApproved, proposalId: proposal.id });
+  },
+);
+
+// POST /api/agents/reputation/items/:itemId/dismiss — dismiss a reputation queue item
+agentOrchestratorRouter.post(
+  "/reputation/items/:itemId/dismiss",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const itemId = param(req, "itemId");
+    const repRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+    });
+    const repConfig = normalizeReputationAgentConfig(repRule?.config);
+    if (!repConfig.items.some((i) => i.id === itemId)) {
+      throw new HttpError(404, "Reputation agent item not found");
+    }
+    const nowIso = new Date().toISOString();
+    const nextRep = normalizeReputationAgentConfig({
+      ...repConfig,
+      items: repConfig.items.map((i) =>
+        i.id === itemId ? { ...i, status: "DISMISSED", updatedAt: nowIso } : i,
+      ),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: REPUTATION_AGENT_RULE_TYPE,
+        enabled: nextRep.enabled,
+        config: nextRep as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextRep as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "REPUTATION_AGENT_ITEM_DISMISSED",
+        targetType: "AutomationRule",
+        meta: { itemId },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// GET /api/agents/reputation/export — OWASP formula-safe CSV export of reputation agent items
+agentOrchestratorRouter.get("/reputation/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: REPUTATION_AGENT_RULE_TYPE } },
+  });
+  const config = normalizeReputationAgentConfig(rule?.config);
+  const csv = formatReputationAgentCsv(config.items);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-reputation-agent.csv"');
   res.send(csv);
 });

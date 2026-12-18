@@ -3051,6 +3051,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/reputation": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Autonomous Reputation Agent policy, live review SLA metrics, health score, run history, and drafted reply queue",
+          responses: { "200": { description: "Reputation agent state" } },
+        },
+      },
+      "/agents/reputation/config": {
+        put: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update Autonomous Reputation Agent SLA hours, language, tone, star escalation threshold, and gate auto-queuing (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated reputation agent policy" } },
+        },
+      },
+      "/agents/reputation/run": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run an autonomous scan across Google Reviews and Smart Funnel private feedback to draft replies and flag SLA breaches (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Reputation scan run and newly drafted items" } },
+        },
+      },
+      "/agents/reputation/items/{itemId}/apply": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Apply a Reputation Agent drafted reply onto the GoogleReview and/or log it through the Agent Orchestrator Approval Gate (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Applied/proposed outcome" }, "404": { description: "Item not found" } },
+        },
+      },
+      "/agents/reputation/items/{itemId}/dismiss": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dismiss an open Reputation Agent queue item (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Item dismissed" }, "404": { description: "Item not found" } },
+        },
+      },
+      "/agents/reputation/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Autonomous Reputation Agent queue and drafted replies as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
