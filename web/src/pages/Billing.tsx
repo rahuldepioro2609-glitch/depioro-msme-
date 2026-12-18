@@ -3,6 +3,7 @@ import { Check, CreditCard, FileText, Lock, Printer, ShieldCheck, Sparkles, XCir
 import { useState } from "react";
 import { BillingLedgerIntegrityCard } from "../components/BillingLedgerIntegrityCard";
 import { BillingPortalSummaryCard } from "../components/BillingPortalSummaryCard";
+import { BillingReconciliationRefundCard } from "../components/BillingReconciliationRefundCard";
 import { CouponsReferralsCard } from "../components/CouponsReferralsCard";
 import { CreditTopupForecastCard } from "../components/CreditTopupForecastCard";
 import { GstInvoiceRegisterCard } from "../components/GstInvoiceRegisterCard";
@@ -121,6 +122,7 @@ export function BillingPage() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["billing-overview", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-portal", business.id] }),
+      qc.invalidateQueries({ queryKey: ["billing-posture", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-integrity", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-gst-register", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-lifecycle", business.id] }),
@@ -312,6 +314,7 @@ export function BillingPage() {
           <WorkspaceEntitlementsCard />
           <RazorpaySubscriptionLifecycleCard />
           <InternationalBillingCard />
+          <BillingReconciliationRefundCard />
           <BillingLedgerIntegrityCard />
 
           {sub && sub.plan.code !== "FREE" && !sub.cancelAtPeriodEnd && (

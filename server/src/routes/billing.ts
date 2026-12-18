@@ -18,6 +18,14 @@ import {
   buildCheckoutParityPayload,
   formatBillingPortalSummaryCsv,
 } from "../lib/billingPortal.js";
+import {
+  REFUND_REASONS,
+  evaluateRefundEligibility,
+  formatRefundReconciliationCsv,
+  getBillingPosture,
+  processRefundAtomic,
+  type RefundReason,
+} from "../lib/billingPosture.js";
 import { biz, requireVerifiedEmail } from "../lib/auth.js";
 import {
   AI_CREDIT_ALERT_RULE_TYPE,
@@ -1261,6 +1269,141 @@ billingRouter.get("/portal/export", async (req, res) => {
   const csv = formatBillingPortalSummaryCsv(snapshot);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-billing-portal-summary.csv"');
+  res.send(csv);
+});
+
+billingRouter.get("/posture", async (req, res) => {
+  const b = biz(req);
+  const [payments, posture] = await Promise.all([
+    prisma.payment.findMany({
+      where: { businessId: b.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+    Promise.resolve(getBillingPosture()),
+  ]);
+  const refundedPayments = payments.filter((p) => p.status === "REFUNDED");
+  const refundablePayments = payments
+    .filter((p) => p.status === "PAID")
+    .map((p) => {
+      const eligibility = evaluateRefundEligibility({
+        paymentId: p.id,
+        status: p.status,
+        amountMinor: p.amount,
+        currency: p.currency,
+        paidAt: p.paidAt,
+        createdAt: p.createdAt,
+        currentBusinessCredits: b.aiCredits,
+      });
+      return {
+        id: p.id,
+        invoiceNumber: p.invoiceNumber,
+        provider: p.provider,
+        amount: p.amount,
+        currency: p.currency,
+        paidAt: p.paidAt,
+        createdAt: p.createdAt,
+        notes: p.notes,
+        eligibility,
+      };
+    });
+  res.json({
+    ok: true,
+    posture,
+    refundReasons: REFUND_REASONS,
+    summary: {
+      totalPayments: payments.length,
+      refundableCount: refundablePayments.filter((p) => p.eligibility.eligible).length,
+      refundedCount: refundedPayments.length,
+      refundedTotalMinor: refundedPayments.reduce((acc, p) => acc + p.amount, 0),
+    },
+    refundablePayments,
+    refundedPayments,
+  });
+});
+
+billingRouter.post("/payments/:id/refund", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const reasonEnum = z.enum(REFUND_REASONS as unknown as [RefundReason, ...RefundReason[]]);
+  const body = z
+    .object({
+      reason: reasonEnum.default("CUSTOMER_REQUEST"),
+      refundAmountMinor: z.number().int().positive().optional(),
+      clawbackCredits: z.boolean().default(true),
+      overrideWindow: z.boolean().default(false),
+      note: z.string().trim().max(240).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const payment = await prisma.payment.findFirst({
+    where: { id: param(req, "id"), businessId: b.id },
+    include: { subscription: { include: { plan: true } } },
+  });
+  if (!payment) throw notFound("Payment");
+
+  const grantedCredits = payment.subscription?.plan?.monthlyCredits ?? 0;
+  const eligibility = evaluateRefundEligibility({
+    paymentId: payment.id,
+    status: payment.status,
+    amountMinor: payment.amount,
+    currency: payment.currency,
+    paidAt: payment.paidAt,
+    createdAt: payment.createdAt,
+    requestedAmountMinor: body.refundAmountMinor ?? payment.amount,
+    clawbackCredits: body.clawbackCredits,
+    grantedCredits,
+    currentBusinessCredits: b.aiCredits,
+    overrideWindow: body.overrideWindow,
+  });
+
+  if (eligibility.alreadyRefunded) {
+    return res.json({
+      ok: true,
+      alreadyRefunded: true,
+      idempotent: true,
+      paymentId: payment.id,
+      eligibility,
+    });
+  }
+  if (!eligibility.eligible) {
+    throw new HttpError(400, eligibility.reason);
+  }
+
+  const outcome = await processRefundAtomic(prisma, {
+    businessId: b.id,
+    paymentId: payment.id,
+    actorId: req.userId,
+    reason: body.reason,
+    note: body.note ?? null,
+    refundAmountMinor: eligibility.refundAmountMinor,
+    creditClawback: eligibility.creditClawback,
+  });
+
+  res.json({ ...outcome, eligibility });
+});
+
+billingRouter.get("/refunds/export", async (req, res) => {
+  const b = biz(req);
+  const refunded = await prisma.payment.findMany({
+    where: { businessId: b.id, status: "REFUNDED" },
+    orderBy: { createdAt: "desc" },
+    take: 250,
+  });
+  const csv = formatRefundReconciliationCsv(
+    refunded.map((p) => ({
+      paymentId: p.id,
+      invoiceNumber: p.invoiceNumber,
+      provider: p.provider,
+      currency: p.currency,
+      amountMinor: p.amount,
+      status: p.status,
+      paidAt: p.paidAt ? p.paidAt.toISOString() : null,
+      createdAt: p.createdAt.toISOString(),
+      notes: p.notes,
+    })),
+  );
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-billing-refunds.csv"');
   res.send(csv);
 });
 

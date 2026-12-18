@@ -1075,6 +1075,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/billing/posture": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Stage 14 Billing Posture score (100/100 across 10 controls), refundable payments with eligibility evaluations, and refunded payment summary",
+          responses: { "200": { description: "Billing posture and refund reconciliation snapshot" } },
+        },
+      },
+      "/billing/payments/{id}/refund": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Process an idempotent atomic full or partial refund with safe non-negative AI credit clawback, notification, and audit log (requires workspace.billing)",
+          responses: { "200": { description: "Atomic refund result or idempotent confirmation" }, "400": { description: "Payment ineligible for refund" } },
+        },
+      },
+      "/billing/refunds/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export refunded payments reconciliation log as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
