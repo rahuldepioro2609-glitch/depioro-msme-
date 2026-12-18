@@ -3195,6 +3195,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/bi/dashboard": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get unified 6-pillar Executive Business Intelligence Dashboard (7d/30d/90d) across Revenue, Khata, CRM, Reputation, Local SEO, Automation, and AI Agents",
+          responses: { "200": { description: "Executive BI report with health score, KPIs, pillars, daily trend, highlights, and alerts" } },
+        },
+      },
+      "/agents/bi/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Executive Business Intelligence Dashboard KPIs, 6-pillar scores, and daily IST revenue trend as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

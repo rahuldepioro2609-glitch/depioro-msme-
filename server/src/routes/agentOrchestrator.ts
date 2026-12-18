@@ -75,6 +75,14 @@ import {
   type WatchdogAlert,
   type WatchdogScanRun,
 } from "../lib/competitorWatchdogAgent.js";
+import {
+  buildExecutiveBiDashboard,
+  formatExecutiveBiCsv,
+  normalizeBiWindow,
+  toIstDateKey,
+  type BiDailyPoint,
+  type BiWindowDays,
+} from "../lib/executiveBiDashboard.js";
 import { biz } from "../lib/auth.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
@@ -2480,5 +2488,258 @@ agentOrchestratorRouter.get("/watchdog/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-competitor-watchdog.csv"');
+  res.send(csv);
+});
+
+// ── Phase 127: Executive Business Intelligence Dashboard ──────────────────────
+
+async function loadExecutiveBiReport(
+  business: { id: string; name: string; city: string | null; aiCredits: number },
+  windowDays: BiWindowDays,
+) {
+  const now = new Date();
+  const msDay = 24 * 60 * 60 * 1000;
+  const currentStart = new Date(now.getTime() - windowDays * msDay);
+  const previousStart = new Date(now.getTime() - windowDays * 2 * msDay);
+
+  const [
+    invoices,
+    orders,
+    customers,
+    leads,
+    reviews,
+    keywords,
+    latestGeo,
+    gbpPostsCurrent,
+    activeWorkflowsCount,
+    workflowRuns,
+    messages,
+    creditBurns,
+    orchRule,
+  ] = await Promise.all([
+    prisma.invoice.findMany({
+      where: { businessId: business.id, status: "PAID", updatedAt: { gte: previousStart } },
+      select: { total: true, updatedAt: true },
+      take: 3000,
+    }),
+    prisma.order.findMany({
+      where: { businessId: business.id, status: { not: "CANCELLED" }, createdAt: { gte: previousStart } },
+      select: { total: true, createdAt: true },
+      take: 3000,
+    }),
+    prisma.customer.findMany({
+      where: { businessId: business.id },
+      select: { balance: true },
+      take: 3000,
+    }),
+    prisma.crmLead.findMany({
+      where: { businessId: business.id },
+      select: {
+        status: true,
+        temperature: true,
+        estimatedValuePaise: true,
+        createdAt: true,
+        wonAt: true,
+        lostAt: true,
+        updatedAt: true,
+        stage: { select: { winProbability: true } },
+      },
+      take: 2000,
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId: business.id },
+      select: { rating: true, repliedAt: true, createdAt: true },
+      take: 1000,
+    }),
+    prisma.keywordRank.findMany({
+      where: { businessId: business.id },
+      select: { rank: true },
+      take: 200,
+    }),
+    prisma.geoGridScan.findFirst({
+      where: { businessId: business.id },
+      orderBy: { createdAt: "desc" },
+      select: { solv: true },
+    }),
+    prisma.googlePost.count({
+      where: { businessId: business.id, createdAt: { gte: currentStart } },
+    }),
+    prisma.marketingWorkflow.count({
+      where: { businessId: business.id, status: "ACTIVE" },
+    }),
+    prisma.workflowRun.findMany({
+      where: { businessId: business.id, createdAt: { gte: currentStart } },
+      select: { status: true },
+      take: 2000,
+    }),
+    prisma.messageLog.findMany({
+      where: { businessId: business.id, createdAt: { gte: currentStart } },
+      select: { status: true },
+      take: 3000,
+    }),
+    prisma.aiCreditLedger.findMany({
+      where: { businessId: business.id, delta: { lt: 0 }, createdAt: { gte: currentStart } },
+      select: { delta: true },
+      take: 2000,
+    }),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: business.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+    }),
+  ]);
+
+  const dailyMap = new Map<string, BiDailyPoint>();
+  const trendDays = Math.min(windowDays, 30);
+  for (let i = trendDays - 1; i >= 0; i -= 1) {
+    const dk = toIstDateKey(new Date(now.getTime() - i * msDay));
+    dailyMap.set(dk, { date: dk, revenuePaise: 0, ordersCount: 0, leadsCount: 0 });
+  }
+
+  let revenueCurrentPaise = 0;
+  let revenuePreviousPaise = 0;
+  let paidInvoicesCount = 0;
+  for (const inv of invoices) {
+    if (inv.updatedAt.getTime() >= currentStart.getTime()) {
+      revenueCurrentPaise += inv.total;
+      paidInvoicesCount += 1;
+      const bucket = dailyMap.get(toIstDateKey(inv.updatedAt));
+      if (bucket) bucket.revenuePaise += inv.total;
+    } else {
+      revenuePreviousPaise += inv.total;
+    }
+  }
+
+  let ordersCurrentCount = 0;
+  let ordersPreviousCount = 0;
+  for (const ord of orders) {
+    if (ord.createdAt.getTime() >= currentStart.getTime()) {
+      revenueCurrentPaise += ord.total;
+      ordersCurrentCount += 1;
+      const bucket = dailyMap.get(toIstDateKey(ord.createdAt));
+      if (bucket) {
+        bucket.revenuePaise += ord.total;
+        bucket.ordersCount += 1;
+      }
+    } else {
+      revenuePreviousPaise += ord.total;
+      ordersPreviousCount += 1;
+    }
+  }
+
+  let khataDuePaise = 0;
+  let customersWithDueCount = 0;
+  for (const c of customers) {
+    if (c.balance > 0) {
+      khataDuePaise += c.balance;
+      customersWithDueCount += 1;
+    }
+  }
+
+  let openLeadsCount = 0;
+  let hotLeadsCount = 0;
+  let weightedPipelinePaise = 0;
+  let wonLeadsCurrent = 0;
+  let wonLeadsPrevious = 0;
+  let lostLeadsCurrent = 0;
+  for (const l of leads) {
+    const cBucket = dailyMap.get(toIstDateKey(l.createdAt));
+    if (cBucket) cBucket.leadsCount += 1;
+    if (l.status === "OPEN") {
+      openLeadsCount += 1;
+      if (l.temperature === "HOT") hotLeadsCount += 1;
+      const prob = (l.stage?.winProbability ?? 25) / 100;
+      weightedPipelinePaise += Math.round((l.estimatedValuePaise || 0) * prob);
+    } else if (l.status === "WON") {
+      const ts = (l.wonAt ?? l.updatedAt).getTime();
+      if (ts >= currentStart.getTime()) wonLeadsCurrent += 1;
+      else if (ts >= previousStart.getTime()) wonLeadsPrevious += 1;
+    } else if (l.status === "LOST") {
+      const ts = (l.lostAt ?? l.updatedAt).getTime();
+      if (ts >= currentStart.getTime()) lostLeadsCurrent += 1;
+    }
+  }
+
+  const totalReviews = reviews.length;
+  const avgRating =
+    totalReviews > 0 ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / totalReviews) * 10) / 10 : 0;
+  const repliedReviewsCount = reviews.filter((r) => Boolean(r.repliedAt)).length;
+  const newReviewsCurrent = reviews.filter((r) => r.createdAt.getTime() >= currentStart.getTime()).length;
+
+  const top3Keywords = keywords.filter((k) => k.rank !== null && k.rank >= 1 && k.rank <= 3).length;
+  const workflowRunsCompleted = workflowRuns.filter((r) => r.status === "COMPLETED").length;
+  const messagesSentCurrent = messages.filter((m) => m.status === "SENT").length;
+  const messagesFailedCurrent = messages.filter((m) => m.status === "FAILED").length;
+  const aiCreditsBurnedCurrent = creditBurns.reduce((s, e) => s + Math.abs(e.delta), 0);
+
+  const orchConfig = normalizeOrchestratorConfig(orchRule?.config);
+  const orchSummary = computeOrchestratorSummary(orchConfig);
+
+  return buildExecutiveBiDashboard({
+    businessName: business.name,
+    city: business.city || "",
+    windowDays,
+    now,
+    revenueCurrentPaise,
+    revenuePreviousPaise,
+    paidInvoicesCount,
+    ordersCurrentCount,
+    ordersPreviousCount,
+    khataDuePaise,
+    customersTotal: customers.length,
+    customersWithDueCount,
+    openLeadsCount,
+    hotLeadsCount,
+    weightedPipelinePaise,
+    wonLeadsCurrent,
+    wonLeadsPrevious,
+    lostLeadsCurrent,
+    totalReviews,
+    newReviewsCurrent,
+    avgRating,
+    repliedReviewsCount,
+    trackedKeywords: keywords.length,
+    top3Keywords,
+    latestGeoGridSolv: latestGeo ? latestGeo.solv : null,
+    gbpPostsCurrent,
+    activeWorkflowsCount,
+    workflowRunsCurrent: workflowRuns.length,
+    workflowRunsCompleted,
+    messagesSentCurrent,
+    messagesFailedCurrent,
+    aiCreditsBalance: business.aiCredits,
+    aiCreditsBurnedCurrent,
+    pendingAgentApprovals: orchSummary.pendingApprovals,
+    executedAgentActions: orchSummary.approvedExecuted,
+    dailySeries: Array.from(dailyMap.values()),
+  });
+}
+
+// GET /api/agents/bi/dashboard?days=7|30|90 — unified 6-pillar Executive BI Dashboard
+agentOrchestratorRouter.get("/bi/dashboard", async (req, res) => {
+  const b = biz(req);
+  const windowDays = normalizeBiWindow(req.query.days);
+  const report = await loadExecutiveBiReport(b, windowDays);
+  res.json(report);
+});
+
+// GET /api/agents/bi/export?days=7|30|90 — OWASP formula-safe CSV export of Executive BI Dashboard
+agentOrchestratorRouter.get("/bi/export", async (req, res) => {
+  const b = biz(req);
+  const windowDays = normalizeBiWindow(req.query.days);
+  const report = await loadExecutiveBiReport(b, windowDays);
+  const csv = formatExecutiveBiCsv(report);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "BI_DASHBOARD_EXPORTED",
+      targetType: "Business",
+      meta: { windowDays, overallScore: report.overallScore },
+      ip: req.ip,
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-executive-bi-${windowDays}d.csv"`);
   res.send(csv);
 });
