@@ -4,6 +4,7 @@ import {
   WORKSPACE_FEATURES,
   evaluateQuota,
   resolveWorkspaceEntitlements,
+  type FeatureCategory,
   type PlanCode,
   type QuotaUsageStatus,
   type WorkspaceFeatureKey,
@@ -12,11 +13,12 @@ import { prisma } from "../db.js";
 import { biz } from "./auth.js";
 import { HttpError } from "./http.js";
 
-export type QuotaResource = "members" | "apiKeys" | "webhooks" | "businesses";
+export type QuotaResource = "members" | "apiKeys" | "webhooks" | "businesses" | "workflows" | "leads";
 
 export interface WorkspaceEntitlementSnapshot {
   businessId: string;
   planCode: PlanCode;
+  effectivePlanCode: PlanCode;
   planName: string;
   subscriptionStatus: string;
   aiCredits: number;
@@ -26,6 +28,7 @@ export interface WorkspaceEntitlementSnapshot {
     label: string;
     description: string;
     minPlan: PlanCode;
+    category: FeatureCategory;
     enabled: boolean;
     overridden: boolean;
   }>;
@@ -34,6 +37,8 @@ export interface WorkspaceEntitlementSnapshot {
     apiKeys: QuotaUsageStatus;
     webhooks: QuotaUsageStatus;
     businesses: QuotaUsageStatus;
+    workflows: QuotaUsageStatus;
+    leads: QuotaUsageStatus;
     monthlyCredits: number;
   };
 }
@@ -52,18 +57,28 @@ export function buildEntitlementSnapshot(input: {
     apiKeys: number;
     webhooks: number;
     businesses: number;
+    workflows?: number;
+    leads?: number;
   };
 }): WorkspaceEntitlementSnapshot {
-  const resolved = resolveWorkspaceEntitlements(input.planCode, input.featureOverrides, {
+  const rawPlanCode: PlanCode =
+    input.planCode === "STARTER" || input.planCode === "PROFESSIONAL" || input.planCode === "BUSINESS"
+      ? input.planCode
+      : "FREE";
+  const subscriptionStatus = input.subscriptionStatus ?? "ACTIVE";
+
+  const resolved = resolveWorkspaceEntitlements(rawPlanCode, input.featureOverrides, {
     ...(input.planMaxBusinesses ? { maxBusinesses: input.planMaxBusinesses } : {}),
     ...(input.planMonthlyCredits ? { monthlyCredits: input.planMonthlyCredits } : {}),
+    subscriptionStatus,
   });
 
   return {
     businessId: input.businessId,
-    planCode: resolved.planCode,
-    planName: input.planName ?? resolved.planCode,
-    subscriptionStatus: input.subscriptionStatus ?? "ACTIVE",
+    planCode: rawPlanCode,
+    effectivePlanCode: resolved.planCode,
+    planName: input.planName ?? rawPlanCode,
+    subscriptionStatus,
     aiCredits: input.aiCredits,
     overrides: resolved.overrides,
     features: WORKSPACE_FEATURES.map((key) => ({
@@ -76,6 +91,8 @@ export function buildEntitlementSnapshot(input: {
       apiKeys: evaluateQuota(input.usage.apiKeys, resolved.quotas.maxApiKeys),
       webhooks: evaluateQuota(input.usage.webhooks, resolved.quotas.maxWebhooks),
       businesses: evaluateQuota(input.usage.businesses, resolved.quotas.maxBusinesses),
+      workflows: evaluateQuota(input.usage.workflows ?? 0, resolved.quotas.maxWorkflows),
+      leads: evaluateQuota(input.usage.leads ?? 0, resolved.quotas.maxLeads),
       monthlyCredits: resolved.quotas.monthlyCredits,
     },
   };
@@ -88,17 +105,19 @@ export function assertFeatureAllowed(
   const entry = snapshot.features.find((f) => f.key === feature);
   if (!entry?.enabled) {
     const meta = WORKSPACE_FEATURE_META[feature];
-    throw new HttpError(
-      402,
-      `${meta.label} requires the ${meta.minPlan} plan or higher. Upgrade in Billing & Plans to unlock this feature.`,
-      undefined,
-      {
-        code: "FEATURE_NOT_ENTITLED",
-        feature,
-        requiredPlan: meta.minPlan,
-        currentPlan: snapshot.planCode,
-      },
-    );
+    const degraded = snapshot.effectivePlanCode !== snapshot.planCode;
+    const msg = degraded
+      ? `${meta.label} is paused because your ${snapshot.planName} subscription is ${snapshot.subscriptionStatus}. Renew in Billing & Plans to restore access.`
+      : `${meta.label} requires the ${meta.minPlan} plan or higher. Upgrade in Billing & Plans to unlock this feature.`;
+    throw new HttpError(402, msg, undefined, {
+      code: "FEATURE_NOT_ENTITLED",
+      feature,
+      requiredPlan: meta.minPlan,
+      currentPlan: snapshot.planCode,
+      effectivePlan: snapshot.effectivePlanCode,
+      subscriptionStatus: snapshot.subscriptionStatus,
+      upgradeUrl: "/billing",
+    });
   }
 }
 
@@ -113,6 +132,8 @@ export function assertQuotaAvailable(
       apiKeys: "active API keys",
       webhooks: "outbound webhooks",
       businesses: "active business profiles",
+      workflows: "automation workflows",
+      leads: "CRM leads",
     };
     throw new HttpError(
       402,
@@ -124,6 +145,8 @@ export function assertQuotaAvailable(
         used: status.used,
         limit: status.limit,
         currentPlan: snapshot.planCode,
+        effectivePlan: snapshot.effectivePlanCode,
+        upgradeUrl: "/billing",
       },
     );
   }
@@ -145,16 +168,25 @@ export async function getWorkspaceEntitlementSnapshot(
     },
   });
 
-  const [memberCount, pendingInviteCount, apiKeyCount, webhookCount, ownedBusinessCount] =
-    await Promise.all([
-      prisma.workspaceMember.count({ where: { businessId } }),
-      prisma.workspaceInvite.count({
-        where: { businessId, status: "PENDING", expiresAt: { gt: new Date() } },
-      }),
-      prisma.workspaceApiKey.count({ where: { businessId, revokedAt: null } }),
-      prisma.workspaceWebhook.count({ where: { businessId } }),
-      prisma.business.count({ where: { ownerId: business.ownerId, archivedAt: null } }),
-    ]);
+  const [
+    memberCount,
+    pendingInviteCount,
+    apiKeyCount,
+    webhookCount,
+    ownedBusinessCount,
+    workflowCount,
+    leadCount,
+  ] = await Promise.all([
+    prisma.workspaceMember.count({ where: { businessId } }),
+    prisma.workspaceInvite.count({
+      where: { businessId, status: "PENDING", expiresAt: { gt: new Date() } },
+    }),
+    prisma.workspaceApiKey.count({ where: { businessId, revokedAt: null } }),
+    prisma.workspaceWebhook.count({ where: { businessId } }),
+    prisma.business.count({ where: { ownerId: business.ownerId, archivedAt: null } }),
+    prisma.marketingWorkflow.count({ where: { businessId, status: { not: "ARCHIVED" } } }),
+    prisma.crmLead.count({ where: { businessId } }),
+  ]);
 
   return buildEntitlementSnapshot({
     businessId,
@@ -170,6 +202,8 @@ export async function getWorkspaceEntitlementSnapshot(
       apiKeys: apiKeyCount,
       webhooks: webhookCount,
       businesses: ownedBusinessCount,
+      workflows: workflowCount,
+      leads: leadCount,
     },
   });
 }

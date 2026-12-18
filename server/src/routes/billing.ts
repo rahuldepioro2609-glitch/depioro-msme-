@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { WORKSPACE_FEATURES, type WorkspaceFeatureKey } from "@depioro/shared";
 import type { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
@@ -13,6 +14,12 @@ import {
   switchFreePlanAtomic,
 } from "../lib/atomicBilling.js";
 import { biz, requireVerifiedEmail } from "../lib/auth.js";
+import { getWorkspaceEntitlementSnapshot } from "../lib/entitlements.js";
+import {
+  buildPlanComparisonMatrix,
+  evaluateFeatureGateAccess,
+  formatEntitlementMatrixCsv,
+} from "../lib/featureGate.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
@@ -339,6 +346,48 @@ billingRouter.get("/reconcile/export", async (req, res) => {
   const csv = formatBillingLedgerAuditCsv(report);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-billing-integrity-audit.csv"');
+  res.send(csv);
+});
+
+billingRouter.get("/entitlements/matrix", async (req, res) => {
+  const b = biz(req);
+  const [snapshot, matrix] = await Promise.all([
+    getWorkspaceEntitlementSnapshot(b.id),
+    Promise.resolve(buildPlanComparisonMatrix()),
+  ]);
+  res.json({
+    currentPlan: snapshot.planCode,
+    effectivePlan: snapshot.effectivePlanCode,
+    subscriptionStatus: snapshot.subscriptionStatus,
+    matrix,
+  });
+});
+
+billingRouter.post("/entitlements/check", async (req, res) => {
+  const b = biz(req);
+  const featureEnum = z.enum(WORKSPACE_FEATURES as unknown as [WorkspaceFeatureKey, ...WorkspaceFeatureKey[]]);
+  const body = z
+    .object({
+      features: z.array(featureEnum).min(1).max(WORKSPACE_FEATURES.length),
+    })
+    .parse(req.body ?? {});
+
+  const snapshot = await getWorkspaceEntitlementSnapshot(b.id);
+  const results = body.features.map((f) => evaluateFeatureGateAccess(snapshot, f));
+  res.json({
+    currentPlan: snapshot.planCode,
+    effectivePlan: snapshot.effectivePlanCode,
+    subscriptionStatus: snapshot.subscriptionStatus,
+    results,
+  });
+});
+
+billingRouter.get("/entitlements/export", async (req, res) => {
+  const b = biz(req);
+  const snapshot = await getWorkspaceEntitlementSnapshot(b.id);
+  const csv = formatEntitlementMatrixCsv(snapshot);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-plan-entitlements.csv"');
   res.send(csv);
 });
 

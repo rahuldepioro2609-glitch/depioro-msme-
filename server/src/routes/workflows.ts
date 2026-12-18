@@ -7,6 +7,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { biz } from "../lib/auth.js";
+import { requirePlanQuota } from "../lib/featureGate.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import {
@@ -2422,7 +2423,7 @@ workflowsRouter.get("/runs/export", async (req, res) => {
 });
 
 // POST /api/workflows — create a new event-driven workflow
-workflowsRouter.post("/", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+workflowsRouter.post("/", requireWorkspacePermission("workspace.marketing.manage"), requirePlanQuota("workflows"), async (req, res) => {
   const b = biz(req);
   const body = createWorkflowSchema.parse(req.body);
   const parsedSteps = normalizeWorkflowSteps(body.steps);

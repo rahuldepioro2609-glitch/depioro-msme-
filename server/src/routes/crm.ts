@@ -83,6 +83,7 @@ import {
   filterAndSortLeads,
   validateBulkStageMove,
 } from "../lib/crmPipelineBoard.js";
+import { requirePlanQuota } from "../lib/featureGate.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import {
@@ -249,7 +250,7 @@ crmRouter.get("/leads/export", async (req, res) => {
 });
 
 // POST /api/crm/leads — create a new lead with auto-scoring, customer match, activity log & audit trail
-crmRouter.post("/leads", requireWorkspacePermission("workspace.operations.write"), async (req, res) => {
+crmRouter.post("/leads", requireWorkspacePermission("workspace.operations.write"), requirePlanQuota("leads"), async (req, res) => {
   const b = biz(req);
   const data = createLeadSchema.parse(req.body);
   const pipeline = await ensureDefaultCrmSetup(b.id);

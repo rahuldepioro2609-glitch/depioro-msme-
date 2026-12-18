@@ -203,6 +203,7 @@
 | Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P131** | Atomic Payment-to-Credit `$transaction` Fix (`billing.ts`) | Yes | Yes | Yes | Yes | Added transactional `adjustCreditsInTx` in `services/credits.ts`; built zero-dependency `atomicBilling.ts` + 4 unit tests (`settlePaymentAndGrantCreditsAtomic` with compare-and-swap `status: { not: "PAID" }` guard uniting payment settlement, subscription upsert, AI credit grant, `AiCreditLedger`, `Notification`, and `AuditLog` inside one `$transaction`; `switchFreePlanAtomic`; `evaluateBillingIntegrity` drift/uncredited/duplicate detector; `formatBillingLedgerAuditCsv` with OWASP formula neutralization); refactored `routes/billing.ts` (`/subscribe`, `/verify`, Razorpay `payment.captured` webhook) and added `GET/POST /billing/reconcile` + `GET /billing/reconcile/export` (`workspace.billing` RBAC + `AuditLog`) & OpenAPI 3.1; built `BillingLedgerIntegrityCard.tsx` mounted on `Billing.tsx`; **449/449 total tests** (**442/442 server** across 81 suites + **7/7 shared**, 0 failures) + full server/web/mobile builds passing (`PHASE131_VERIFIED_OK`). |
+| **P132** | Plan Entitlements & Feature Gating Middleware | Yes | Yes | Yes | Yes | Extended `@depioro/shared` `entitlements.ts` to 14 canonical platform features across `WORKSPACE`/`GROWTH`/`AI_AGENTS`, added `PLAN_TIER_ORDER`, `maxWorkflows` & `maxLeads` quotas, and `resolveEffectivePlanCode` (auto-degrading `CANCELLED`/`PAST_DUE` subscriptions to `FREE` while honoring admin `featureOverrides`); upgraded `server/src/lib/entitlements.ts` with live `workflows`/`leads` quotas & structured HTTP `402` payloads (`effectivePlan`, `subscriptionStatus`, `upgradeUrl`); built zero-dependency `featureGate.ts` + 4 unit tests (per-request Symbol-memoized `loadRequestEntitlements`, `evaluateFeatureGateAccess`, Express middlewares `requirePlanFeature`/`requirePlanQuota`/`requireMinimumPlan` with `X-Depioro-Plan` & `X-Depioro-Feature` headers, `buildPlanComparisonMatrix`, OWASP formula-safe `formatEntitlementMatrixCsv`); wired `requirePlanQuota("workflows")` onto `POST /api/workflows` and `requirePlanQuota("leads")` onto `POST /api/crm/leads`; added `GET /api/billing/entitlements/matrix`, `POST /api/billing/entitlements/check`, `GET /api/billing/entitlements/export` & OpenAPI 3.1; upgraded `WorkspaceEntitlementsCard.tsx` (6 live quota bars, 14 grouped features, degradation banner, CSV export, interactive 4-tier matrix); **453/453 total tests** (**446/446 server** across 82 suites + **7/7 shared**, 0 failures) + full server/web/mobile builds passing (`PHASE132_VERIFIED_OK`). |
 
 ## Stage Overview (Stages 02–20)
 
@@ -220,7 +221,7 @@
 | Stage 11 | P101–P110 | CRM & Lead Management | Complete (10/10) |
 | Stage 12 | P111–P120 | Marketing Automation | Complete (10/10) |
 | Stage 13 | P121–P130 | AI Agents & Business Intelligence | Complete (10/10) |
-| Stage 14 | P131–P140 | Subscription, Billing & Credits | In Progress (1/10) |
+| Stage 14 | P131–P140 | Subscription, Billing & Credits | In Progress (2/10) |
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Not Started |
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Not Started |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Not Started |

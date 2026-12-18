@@ -788,6 +788,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/billing/entitlements/matrix": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get canonical 4-tier × 14-feature + 7-quota plan comparison matrix alongside the workspace's effective plan status",
+          responses: { "200": { description: "Plan comparison matrix and effective plan metadata" } },
+        },
+      },
+      "/billing/entitlements/check": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Non-throwing dry-run evaluation of one or more workspace feature flags against effective plan entitlements and overrides",
+          responses: { "200": { description: "Feature gate evaluation results with requiredPlan and upgradeUrl" } },
+        },
+      },
+      "/billing/entitlements/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export workspace plan feature entitlements and live quota utilization as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
