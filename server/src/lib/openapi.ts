@@ -1163,6 +1163,44 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agency/white-label": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get agency white-label branding config, WCAG contrast readiness score, and CSS custom property tokens",
+          responses: { "200": { description: "White-label branding configuration and readiness report" } },
+        },
+        put: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update agency white-label logo, colors, email sender identity, and PDF branding settings (requires workspace.edit)",
+          responses: { "200": { description: "Saved white-label branding config and readiness report" } },
+        },
+      },
+      "/agency/white-label/preview-pdf": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render XSS-escaped, print/PDF-ready A4 white-label agency executive report HTML with strict CSP headers",
+          responses: { "200": { description: "Branded A4 HTML report" } },
+        },
+      },
+      "/agency/white-label/preview-email": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render live white-label email sender header, reply-to, subject, and branded HTML preview",
+          responses: { "200": { description: "Branded email preview payload" } },
+        },
+      },
+      "/agency/white-label/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export white-label branding configuration and readiness audit as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],

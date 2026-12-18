@@ -23,6 +23,18 @@ import {
   type AgencyDashboardWindow,
   type AgencyWorkspaceMetricInput,
 } from "../lib/agencyCommandDashboard.js";
+import {
+  AGENCY_WHITE_LABEL_RULE_TYPE,
+  WHITE_LABEL_PDF_STYLES,
+  WHITE_LABEL_SURFACE_THEMES,
+  buildWhiteLabelCssTokens,
+  evaluateWhiteLabelReadiness,
+  formatWhiteLabelAuditCsv,
+  normalizeWhiteLabelConfig,
+  renderWhiteLabelEmailPreviewHtml,
+  renderWhiteLabelPdfHtml,
+  type WhiteLabelBrandingConfig,
+} from "../lib/agencyWhiteLabel.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
@@ -572,5 +584,158 @@ agencyRouter.get("/command-dashboard/export", async (req, res) => {
   const csv = formatAgencyCommandCsv(dashboard.clients);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-agency-command-${windowDays}d.csv"`);
+  res.send(csv);
+});
+
+async function loadWhiteLabelConfig(
+  businessId: string,
+  fallback: { agencyName: string; email?: string | null },
+): Promise<WhiteLabelBrandingConfig> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: AGENCY_WHITE_LABEL_RULE_TYPE } },
+  });
+  return normalizeWhiteLabelConfig(rule?.config, fallback);
+}
+
+function formatInrPaise(paise: number): string {
+  return `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+}
+
+agencyRouter.get("/white-label", async (req, res) => {
+  const b = biz(req);
+  const state = await loadAgencyState(b.id, { businessName: b.name, email: b.email, phone: b.phone });
+  const config = await loadWhiteLabelConfig(b.id, {
+    agencyName: state.profile.agencyName,
+    email: state.profile.supportEmail || b.email,
+  });
+  const readiness = evaluateWhiteLabelReadiness(config);
+  const cssTokens = buildWhiteLabelCssTokens(config);
+  res.json({ ok: true, config, readiness, cssTokens });
+});
+
+agencyRouter.put("/white-label", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      enabled: z.boolean().optional(),
+      brandName: z.string().trim().min(2).max(100).optional(),
+      tagline: z.string().trim().max(160).optional(),
+      logoUrl: z.string().trim().max(250_000).optional(),
+      faviconUrl: z.string().trim().max(250_000).optional(),
+      primaryColor: z.string().trim().max(16).optional(),
+      secondaryColor: z.string().trim().max(16).optional(),
+      accentColor: z.string().trim().max(16).optional(),
+      surfaceTheme: z.enum(WHITE_LABEL_SURFACE_THEMES).optional(),
+      hideDepioroBranding: z.boolean().optional(),
+      emailSenderName: z.string().trim().max(80).optional(),
+      emailSenderAddress: z.string().trim().max(120).optional(),
+      emailReplyTo: z.string().trim().max(120).optional(),
+      emailFooterText: z.string().trim().max(240).optional(),
+      supportUrl: z.string().trim().max(300).optional(),
+      pdfHeaderStyle: z.enum(WHITE_LABEL_PDF_STYLES).optional(),
+      pdfFooterNote: z.string().trim().max(240).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const state = await loadAgencyState(b.id, { businessName: b.name, email: b.email, phone: b.phone });
+  const fallback = { agencyName: state.profile.agencyName, email: state.profile.supportEmail || b.email };
+  const prev = await loadWhiteLabelConfig(b.id, fallback);
+  const next = normalizeWhiteLabelConfig({ ...prev, ...body, updatedAt: new Date().toISOString() }, fallback);
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: AGENCY_WHITE_LABEL_RULE_TYPE } },
+    update: { enabled: next.enabled, config: next as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId: b.id,
+      type: AGENCY_WHITE_LABEL_RULE_TYPE,
+      enabled: next.enabled,
+      config: next as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_WHITE_LABEL_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        brandName: next.brandName,
+        primaryColor: next.primaryColor,
+        hideDepioroBranding: next.hideDepioroBranding,
+        pdfHeaderStyle: next.pdfHeaderStyle,
+      } as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  const readiness = evaluateWhiteLabelReadiness(next);
+  const cssTokens = buildWhiteLabelCssTokens(next);
+  res.json({ ok: true, config: next, readiness, cssTokens });
+});
+
+agencyRouter.get("/white-label/preview-pdf", async (req, res) => {
+  const b = biz(req);
+  const [state, dashboard] = await Promise.all([
+    loadAgencyState(b.id, { businessName: b.name, email: b.email, phone: b.phone }),
+    loadAgencyCommandDashboard(req.userId!, b, 30),
+  ]);
+  const config = await loadWhiteLabelConfig(b.id, {
+    agencyName: state.profile.agencyName,
+    email: state.profile.supportEmail || b.email,
+  });
+  const html = renderWhiteLabelPdfHtml(config, {
+    clientName: b.name,
+    city: b.city || "India",
+    periodLabel: "Last 30 Days",
+    avgHealthScore: dashboard.kpis.avgHealthScore,
+    totalClients: dashboard.kpis.totalClients,
+    revenueFormatted: formatInrPaise(dashboard.kpis.totalRevenuePaise),
+    retainerFormatted: `${formatInrPaise(dashboard.kpis.totalRetainerPaise)}/mo`,
+    rows: dashboard.clients.slice(0, 12).map((c) => ({
+      name: c.name,
+      group: c.groupName,
+      healthScore: c.healthScore,
+      revenueFormatted: formatInrPaise(c.revenuePaise),
+      rating: c.avgRating !== null ? `${c.avgRating.toFixed(1)}★` : "—",
+    })),
+  });
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:;");
+  res.send(html);
+});
+
+agencyRouter.get("/white-label/preview-email", async (req, res) => {
+  const b = biz(req);
+  const [state, dashboard] = await Promise.all([
+    loadAgencyState(b.id, { businessName: b.name, email: b.email, phone: b.phone }),
+    loadAgencyCommandDashboard(req.userId!, b, 30),
+  ]);
+  const config = await loadWhiteLabelConfig(b.id, {
+    agencyName: state.profile.agencyName,
+    email: state.profile.supportEmail || b.email,
+  });
+  const preview = renderWhiteLabelEmailPreviewHtml(config, {
+    clientName: b.name,
+    monthLabel: new Date().toLocaleString("en-IN", { month: "long", year: "numeric" }),
+    healthScore: dashboard.kpis.avgHealthScore,
+    revenueFormatted: formatInrPaise(dashboard.kpis.totalRevenuePaise),
+    openLeads: dashboard.kpis.totalOpenLeads,
+  });
+  res.json({ ok: true, ...preview });
+});
+
+agencyRouter.get("/white-label/export", async (req, res) => {
+  const b = biz(req);
+  const state = await loadAgencyState(b.id, { businessName: b.name, email: b.email, phone: b.phone });
+  const config = await loadWhiteLabelConfig(b.id, {
+    agencyName: state.profile.agencyName,
+    email: state.profile.supportEmail || b.email,
+  });
+  const readiness = evaluateWhiteLabelReadiness(config);
+  const csv = formatWhiteLabelAuditCsv(config, readiness);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-white-label.csv"');
   res.send(csv);
 });

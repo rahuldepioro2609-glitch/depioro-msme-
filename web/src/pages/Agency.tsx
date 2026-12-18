@@ -1,10 +1,11 @@
-import { Building2, LayoutDashboard } from "lucide-react";
+import { Building2, LayoutDashboard, Palette } from "lucide-react";
 import { useState } from "react";
 import { AgencyArchitectureCard } from "../components/AgencyArchitectureCard";
 import { AgencyCommandDashboardCard } from "../components/AgencyCommandDashboardCard";
+import { AgencyWhiteLabelCard } from "../components/AgencyWhiteLabelCard";
 import { PageHeader, cx } from "../components/ui";
 
-type AgencyTab = "command" | "architecture";
+type AgencyTab = "command" | "architecture" | "whitelabel";
 
 export function AgencyPage() {
   const [tab, setTab] = useState<AgencyTab>("command");
@@ -13,10 +14,10 @@ export function AgencyPage() {
     <div className="space-y-6">
       <PageHeader
         title="Agency & Multi-Branch Command Center"
-        subtitle="Monitor cross-workspace health, revenue, leads, and reviews, and manage multi-client branch hierarchies from one place."
+        subtitle="Monitor cross-workspace health, revenue, leads, and reviews, configure white-label branding, and manage multi-client branch hierarchies."
       />
 
-      <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 shadow-sm">
+      <div className="inline-flex flex-wrap rounded-full border border-slate-200 bg-white p-1 shadow-sm">
         <button
           type="button"
           onClick={() => setTab("command")}
@@ -37,9 +38,21 @@ export function AgencyPage() {
         >
           <Building2 className="size-3.5" /> Clients & Architecture
         </button>
+        <button
+          type="button"
+          onClick={() => setTab("whitelabel")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition",
+            tab === "whitelabel" ? "bg-night text-white" : "text-slate-600 hover:text-slate-900",
+          )}
+        >
+          <Palette className="size-3.5" /> White-Label Branding
+        </button>
       </div>
 
-      {tab === "command" ? <AgencyCommandDashboardCard /> : <AgencyArchitectureCard />}
+      {tab === "command" && <AgencyCommandDashboardCard />}
+      {tab === "architecture" && <AgencyArchitectureCard />}
+      {tab === "whitelabel" && <AgencyWhiteLabelCard />}
     </div>
   );
 }
