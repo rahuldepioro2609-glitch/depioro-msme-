@@ -1,6 +1,6 @@
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Bot, Eye, Globe2, Megaphone, MessageSquare, Send, Sparkles, Star, Trash2, Wand2 } from "lucide-react";
+import { BarChart3, Bot, Eye, FileText, Globe2, Megaphone, MessageSquare, Send, Sparkles, Star, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AgentOrchestratorCard } from "../../components/AgentOrchestratorCard";
@@ -9,6 +9,7 @@ import { AutonomousReputationAgentCard } from "../../components/AutonomousReputa
 import { AutonomousSeoAgentCard } from "../../components/AutonomousSeoAgentCard";
 import { CompetitorWatchdogAgentCard } from "../../components/CompetitorWatchdogAgentCard";
 import { ExecutiveBiDashboardCard } from "../../components/ExecutiveBiDashboardCard";
+import { ExecutiveReportsCard } from "../../components/ExecutiveReportsCard";
 import { GrowthCopilotCard } from "../../components/GrowthCopilotCard";
 import { Button, Card, Spinner, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
@@ -30,7 +31,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: history, isLoading } = useQuery({ queryKey: ["ai-chat"], queryFn: () => api<AiChatMessage[]>("/ai/chat") });
-  const [subTab, setSubTab] = useState<"copilot" | "bi" | "seo" | "reputation" | "campaigns" | "watchdog" | "orchestrator" | "chat">("copilot");
+  const [subTab, setSubTab] = useState<"copilot" | "bi" | "reports" | "seo" | "reputation" | "campaigns" | "watchdog" | "orchestrator" | "chat">("copilot");
   const [text, setText] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, Pick<ChatResult, "campaign" | "post">>>({});
@@ -106,6 +107,16 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         </button>
         <button
           type="button"
+          onClick={() => setSubTab("reports")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+            subTab === "reports" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
+          )}
+        >
+          <FileText className="size-3.5" /> Auto Reports
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab("seo")}
           className={cx(
             "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
@@ -170,6 +181,8 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         <GrowthCopilotCard />
       ) : subTab === "bi" ? (
         <ExecutiveBiDashboardCard />
+      ) : subTab === "reports" ? (
+        <ExecutiveReportsCard />
       ) : subTab === "seo" ? (
         <AutonomousSeoAgentCard />
       ) : subTab === "reputation" ? (

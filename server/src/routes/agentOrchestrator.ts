@@ -83,6 +83,20 @@ import {
   type BiDailyPoint,
   type BiWindowDays,
 } from "../lib/executiveBiDashboard.js";
+import {
+  EXEC_REPORT_CADENCES,
+  EXEC_REPORT_LANGUAGES,
+  EXEC_REPORT_RULE_TYPE,
+  EXEC_REPORT_WEEKDAYS,
+  formatExecReportHistoryCsv,
+  normalizeExecReportConfig,
+  renderExecutiveReportEmail,
+  renderExecutiveReportHtml,
+  renderExecutiveReportWhatsApp,
+  type ExecReportDeliveryRecord,
+} from "../lib/executiveReportDispatch.js";
+import { email } from "../providers/email.js";
+import { whatsapp } from "../providers/whatsapp.js";
 import { biz } from "../lib/auth.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
@@ -2741,5 +2755,259 @@ agentOrchestratorRouter.get("/bi/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-executive-bi-${windowDays}d.csv"`);
+  res.send(csv);
+});
+
+// ── Phase 128: Automated Weekly/Monthly Executive PDF, Email & WhatsApp Reports ──
+
+const execReportConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  cadence: z.enum(EXEC_REPORT_CADENCES).optional(),
+  weeklyDay: z.enum(EXEC_REPORT_WEEKDAYS).optional(),
+  monthlyDay: z.number().int().min(1).max(28).optional(),
+  language: z.enum(EXEC_REPORT_LANGUAGES).optional(),
+  emailRecipients: z.array(z.string().trim().max(120)).max(10).optional(),
+  whatsappRecipients: z.array(z.string().trim().max(30)).max(10).optional(),
+  whiteLabelName: z.string().trim().max(80).optional(),
+  accentHex: z.string().trim().max(16).optional(),
+  hideDepioroBranding: z.boolean().optional(),
+});
+
+const execReportSendSchema = z.object({
+  windowDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
+});
+
+// GET /api/agents/reports/config — schedule, recipients, white-label branding & live WhatsApp preview
+agentOrchestratorRouter.get("/reports/config", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: EXEC_REPORT_RULE_TYPE } },
+  });
+  const config = normalizeExecReportConfig(rule?.config);
+  const windowDays: BiWindowDays = config.cadence === "WEEKLY" ? 7 : 30;
+  const report = await loadExecutiveBiReport(b, windowDays);
+  const whatsappPreview = renderExecutiveReportWhatsApp(report, config.language);
+
+  res.json({
+    config: {
+      enabled: config.enabled,
+      cadence: config.cadence,
+      weeklyDay: config.weeklyDay,
+      monthlyDay: config.monthlyDay,
+      language: config.language,
+      emailRecipients: config.emailRecipients,
+      whatsappRecipients: config.whatsappRecipients,
+      whiteLabelName: config.whiteLabelName,
+      accentHex: config.accentHex,
+      hideDepioroBranding: config.hideDepioroBranding,
+      lastSentAt: config.lastSentAt,
+    },
+    whatsappPreview,
+    history: config.history,
+  });
+});
+
+// PUT /api/agents/reports/config — save cadence, recipients & white-label settings
+agentOrchestratorRouter.put(
+  "/reports/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = execReportConfigSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: EXEC_REPORT_RULE_TYPE } },
+    });
+    const current = normalizeExecReportConfig(existing?.config);
+    const merged = normalizeExecReportConfig({ ...current, ...body });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: EXEC_REPORT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: EXEC_REPORT_RULE_TYPE,
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "EXEC_REPORT_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          enabled: merged.enabled,
+          cadence: merged.cadence,
+          emailCount: merged.emailRecipients.length,
+          whatsappCount: merged.whatsappRecipients.length,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// GET /api/agents/reports/pdf-html?days=7|30|90 — XSS-escaped print/PDF-ready HTML executive brief
+agentOrchestratorRouter.get("/reports/pdf-html", async (req, res) => {
+  const b = biz(req);
+  const windowDays = normalizeBiWindow(req.query.days);
+  const [rule, report] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: EXEC_REPORT_RULE_TYPE } },
+    }),
+    loadExecutiveBiReport(b, windowDays),
+  ]);
+  const config = normalizeExecReportConfig(rule?.config);
+  const html = renderExecutiveReportHtml(report, {
+    whiteLabelName: config.whiteLabelName,
+    accentHex: config.accentHex,
+    hideDepioroBranding: config.hideDepioroBranding,
+  });
+
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:;");
+  res.send(html);
+});
+
+// POST /api/agents/reports/send-now — dispatch executive brief via Email & WhatsApp and log delivery history
+agentOrchestratorRouter.post("/reports/send-now", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = execReportSendSchema.parse(req.body ?? {});
+  const existing = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: EXEC_REPORT_RULE_TYPE } },
+  });
+  const current = normalizeExecReportConfig(existing?.config);
+  const windowDays: BiWindowDays = body.windowDays ?? (current.cadence === "WEEKLY" ? 7 : 30);
+  const report = await loadExecutiveBiReport(b, windowDays);
+
+  const emailTargets =
+    current.emailRecipients.length > 0
+      ? current.emailRecipients
+      : b.email
+        ? [b.email.trim().toLowerCase()]
+        : [];
+  const whatsappTargets =
+    current.whatsappRecipients.length > 0
+      ? current.whatsappRecipients
+      : b.phone
+        ? normalizeExecReportConfig({ whatsappRecipients: [b.phone] }).whatsappRecipients
+        : [];
+
+  if (emailTargets.length === 0 && whatsappTargets.length === 0) {
+    throw new HttpError(400, "Add at least one email or WhatsApp recipient before dispatching.");
+  }
+
+  const emailPayload = renderExecutiveReportEmail(report, {
+    whiteLabelName: current.whiteLabelName,
+    accentHex: current.accentHex,
+    hideDepioroBranding: current.hideDepioroBranding,
+    language: current.language,
+  });
+  const waBody = renderExecutiveReportWhatsApp(report, current.language);
+
+  let emailsSent = 0;
+  for (const to of emailTargets) {
+    const result = await email.send({ to, ...emailPayload });
+    if (result.ok) emailsSent += 1;
+  }
+
+  let whatsappsSent = 0;
+  for (const phone of whatsappTargets) {
+    const result = await whatsapp.sendText(phone, waBody);
+    await prisma.messageLog.create({
+      data: {
+        businessId: b.id,
+        channel: "WHATSAPP",
+        provider: result.provider,
+        to: phone,
+        body: waBody,
+        kind: "EXECUTIVE_REPORT",
+        status: result.ok ? "SENT" : "FAILED",
+        providerRef: result.ref,
+        error: result.error,
+      },
+    });
+    if (result.ok) whatsappsSent += 1;
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const channels: ExecReportDeliveryRecord["channels"] = [];
+  if (emailsSent > 0) channels.push("EMAIL");
+  if (whatsappsSent > 0) channels.push("WHATSAPP");
+  if (channels.length === 0) channels.push("PDF_HTML");
+
+  const delivery: ExecReportDeliveryRecord = {
+    id: `erep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    sentAt: nowIso,
+    cadence: current.cadence,
+    windowDays,
+    overallScore: report.overallScore,
+    grade: report.grade,
+    channels,
+    emailsSent,
+    whatsappsSent,
+    triggeredBy: "MANUAL",
+  };
+
+  const nextConfig = normalizeExecReportConfig({
+    ...current,
+    lastSentAt: nowIso,
+    history: [delivery, ...current.history].slice(0, 30),
+  });
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: EXEC_REPORT_RULE_TYPE } },
+    create: {
+      businessId: b.id,
+      type: EXEC_REPORT_RULE_TYPE,
+      enabled: nextConfig.enabled,
+      lastRunAt: now,
+      config: nextConfig as unknown as Prisma.InputJsonValue,
+    },
+    update: {
+      lastRunAt: now,
+      config: nextConfig as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "EXEC_REPORT_DISPATCHED",
+      targetType: "AutomationRule",
+      meta: {
+        deliveryId: delivery.id,
+        windowDays,
+        emailsSent,
+        whatsappsSent,
+        overallScore: report.overallScore,
+      },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({ ok: true, emailsSent, whatsappsSent, delivery });
+});
+
+// GET /api/agents/reports/export — OWASP formula-safe CSV export of executive report delivery history
+agentOrchestratorRouter.get("/reports/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: EXEC_REPORT_RULE_TYPE } },
+  });
+  const config = normalizeExecReportConfig(rule?.config);
+  const csv = formatExecReportHistoryCsv(config.history);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-exec-report-history.csv"');
   res.send(csv);
 });

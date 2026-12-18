@@ -3211,6 +3211,44 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/reports/config": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get automated weekly/monthly executive report schedule, recipients, white-label settings, live WhatsApp digest preview, and delivery history",
+          responses: { "200": { description: "Executive report config and preview" } },
+        },
+        put: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update executive report cadence, recipients, language, and white-label branding (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated executive report config" } },
+        },
+      },
+      "/agents/reports/pdf-html": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render XSS-escaped, print/PDF-ready HTML Executive Report with strict CSP headers (?days=7|30|90)",
+          responses: { "200": { description: "Printable HTML executive brief" } },
+        },
+      },
+      "/agents/reports/send-now": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dispatch executive report immediately via Email and WhatsApp to configured recipients and record delivery history (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Dispatch counts and delivery record" } },
+        },
+      },
+      "/agents/reports/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export executive report delivery history as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
