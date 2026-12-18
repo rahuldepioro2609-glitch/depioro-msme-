@@ -1,14 +1,15 @@
-import { Building2, Globe, KeyRound, Layers, LayoutDashboard, Palette } from "lucide-react";
+import { Building2, Coins, Globe, KeyRound, Layers, LayoutDashboard, Palette } from "lucide-react";
 import { useState } from "react";
 import { AgencyArchitectureCard } from "../components/AgencyArchitectureCard";
 import { AgencyBulkActionsCard } from "../components/AgencyBulkActionsCard";
 import { AgencyClientPortalCard } from "../components/AgencyClientPortalCard";
 import { AgencyCommandDashboardCard } from "../components/AgencyCommandDashboardCard";
+import { AgencyCreditSeatsCard } from "../components/AgencyCreditSeatsCard";
 import { AgencyCustomDomainCard } from "../components/AgencyCustomDomainCard";
 import { AgencyWhiteLabelCard } from "../components/AgencyWhiteLabelCard";
 import { PageHeader, cx } from "../components/ui";
 
-type AgencyTab = "command" | "architecture" | "whitelabel" | "domain" | "portal" | "bulk";
+type AgencyTab = "command" | "architecture" | "whitelabel" | "domain" | "portal" | "bulk" | "credits";
 
 export function AgencyPage() {
   const [tab, setTab] = useState<AgencyTab>("command");
@@ -17,7 +18,7 @@ export function AgencyPage() {
     <div className="space-y-6">
       <PageHeader
         title="Agency & Multi-Branch Command Center"
-        subtitle="Monitor cross-workspace health, revenue, leads, and reviews, configure white-label branding & custom domains, manage client portals, and run bulk multi-location actions."
+        subtitle="Monitor cross-workspace health, revenue, leads, and reviews, configure white-label branding & custom domains, manage client portals, run bulk actions, and allocate sub-account credits & seats."
       />
 
       <div className="inline-flex flex-wrap rounded-full border border-slate-200 bg-white p-1 shadow-sm">
@@ -81,6 +82,16 @@ export function AgencyPage() {
         >
           <Layers className="size-3.5" /> Bulk Actions
         </button>
+        <button
+          type="button"
+          onClick={() => setTab("credits")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition",
+            tab === "credits" ? "bg-night text-white" : "text-slate-600 hover:text-slate-900",
+          )}
+        >
+          <Coins className="size-3.5" /> Credits & Seats
+        </button>
       </div>
 
       {tab === "command" && <AgencyCommandDashboardCard />}
@@ -89,6 +100,7 @@ export function AgencyPage() {
       {tab === "domain" && <AgencyCustomDomainCard />}
       {tab === "portal" && <AgencyClientPortalCard />}
       {tab === "bulk" && <AgencyBulkActionsCard />}
+      {tab === "credits" && <AgencyCreditSeatsCard />}
     </div>
   );
 }

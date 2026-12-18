@@ -75,10 +75,26 @@ import {
   type BulkActionType,
   type BulkLocationTarget,
 } from "../lib/agencyBulkActions.js";
+import {
+  AGENCY_CREDIT_SEATS_RULE_TYPE,
+  CREDIT_TRANSFER_MAX,
+  CREDIT_TRANSFER_MIN,
+  DEFAULT_SEAT_PRICING,
+  SEAT_TIERS,
+  calculateSeatBillingSummary,
+  formatCreditSeatsAuditCsv,
+  normalizeAgencyCreditSeatsState,
+  validateCreditTransfer,
+  type AgencyCreditSeatsState,
+  type AgencyCreditTransferRecord,
+  type CreditSeatWorkspaceInput,
+  type SeatTier,
+} from "../lib/agencyCreditSeats.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
+import { adjustCreditsInTx } from "../services/credits.js";
 
 export const agencyRouter = Router();
 
@@ -1512,5 +1528,342 @@ agencyRouter.get("/bulk-actions/export", async (req, res) => {
   const csv = formatBulkActionsAuditCsv(store);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-bulk-actions.csv"');
+  res.send(csv);
+});
+
+// ── Phase 147: Agency Sub-Account Credit Allocation & Seat Billing ──────────
+
+async function loadCreditSeatsState(businessId: string): Promise<AgencyCreditSeatsState> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: AGENCY_CREDIT_SEATS_RULE_TYPE } },
+  });
+  return normalizeAgencyCreditSeatsState(rule?.config);
+}
+
+async function saveCreditSeatsState(businessId: string, state: AgencyCreditSeatsState) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: AGENCY_CREDIT_SEATS_RULE_TYPE } },
+    update: { enabled: true, config: state as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId,
+      type: AGENCY_CREDIT_SEATS_RULE_TYPE,
+      enabled: true,
+      config: state as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+}
+
+async function buildCreditSeatsPayload(
+  userId: string,
+  activeBiz: { id: string; name: string; email?: string | null; phone?: string | null },
+  overrideState?: AgencyCreditSeatsState,
+) {
+  const [agencyState, accessible, creditState] = await Promise.all([
+    loadAgencyState(activeBiz.id, {
+      businessName: activeBiz.name,
+      email: activeBiz.email,
+      phone: activeBiz.phone,
+    }),
+    loadAccessibleWorkspacesForUser(userId),
+    overrideState ? Promise.resolve(overrideState) : loadCreditSeatsState(activeBiz.id),
+  ]);
+
+  const groupByBiz = new Map(agencyState.bindings.map((x) => [x.businessId, x.groupName]));
+  const workspaces: CreditSeatWorkspaceInput[] = accessible.map((w) => ({
+    businessId: w.id,
+    name: w.name,
+    city: w.city,
+    groupName: groupByBiz.get(w.id) ?? agencyState.groups[0] ?? "Headquarters",
+    planCode: w.planCode,
+    aiCredits: w.aiCredits,
+    isMasterWorkspace: w.id === activeBiz.id,
+  }));
+
+  const summary = calculateSeatBillingSummary(workspaces, creditState);
+  return {
+    pricing: DEFAULT_SEAT_PRICING,
+    state: creditState,
+    summary,
+    accessible,
+  };
+}
+
+const creditTransferSchema = z.object({
+  targetBusinessId: z.string().min(4),
+  amount: z.number().int().min(CREDIT_TRANSFER_MIN).max(CREDIT_TRANSFER_MAX),
+  note: z.string().trim().max(200).optional(),
+});
+
+const seatTierPaiseRecordSchema = z
+  .object({
+    STARTER_SEAT: z.number().int().min(0).max(50_000_000).optional(),
+    GROWTH_SEAT: z.number().int().min(0).max(50_000_000).optional(),
+    ENTERPRISE_SEAT: z.number().int().min(0).max(50_000_000).optional(),
+  })
+  .optional();
+
+agencyRouter.get("/credits-seats", async (req, res) => {
+  const b = biz(req);
+  const { pricing, state, summary } = await buildCreditSeatsPayload(req.userId!, b);
+  res.json({ ok: true, pricing, state, summary });
+});
+
+agencyRouter.put("/credits-seats/policy", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      includedSeats: z.number().int().min(0).max(500).optional(),
+      lowCreditThreshold: z.number().int().min(0).max(50_000).optional(),
+      autoAlertOnLowCredits: z.boolean().optional(),
+      tierWholesalePaise: seatTierPaiseRecordSchema,
+      tierRetailPaise: seatTierPaiseRecordSchema,
+      seatUpdate: z
+        .object({
+          businessId: z.string().min(4),
+          seatTier: z.enum(SEAT_TIERS),
+          monthlyCreditCap: z.number().int().min(0).max(1_000_000).optional(),
+          customRetailPaise: z.number().int().min(0).max(50_000_000).nullable().optional(),
+          billingActive: z.boolean().optional(),
+        })
+        .optional(),
+    })
+    .parse(req.body ?? {});
+
+  const [prev, accessible] = await Promise.all([
+    loadCreditSeatsState(b.id),
+    loadAccessibleWorkspacesForUser(req.userId!),
+  ]);
+
+  const nextAssignments = { ...prev.assignments };
+  if (body.seatUpdate) {
+    const accessibleIds = new Set(accessible.map((w) => w.id));
+    if (!accessibleIds.has(body.seatUpdate.businessId)) {
+      throw new HttpError(403, "Target sub-account workspace is not accessible by your account.");
+    }
+    const existing = nextAssignments[body.seatUpdate.businessId];
+    const tier: SeatTier = body.seatUpdate.seatTier;
+    nextAssignments[body.seatUpdate.businessId] = {
+      businessId: body.seatUpdate.businessId,
+      seatTier: tier,
+      monthlyCreditCap:
+        body.seatUpdate.monthlyCreditCap ??
+        existing?.monthlyCreditCap ??
+        DEFAULT_SEAT_PRICING[tier].recommendedMonthlyCredits,
+      customRetailPaise:
+        body.seatUpdate.customRetailPaise !== undefined
+          ? body.seatUpdate.customRetailPaise
+          : (existing?.customRetailPaise ?? null),
+      billingActive: body.seatUpdate.billingActive ?? existing?.billingActive ?? true,
+    };
+  }
+
+  const next: AgencyCreditSeatsState = normalizeAgencyCreditSeatsState({
+    ...prev,
+    policy: {
+      ...prev.policy,
+      ...(body.includedSeats !== undefined ? { includedSeats: body.includedSeats } : {}),
+      ...(body.lowCreditThreshold !== undefined ? { lowCreditThreshold: body.lowCreditThreshold } : {}),
+      ...(body.autoAlertOnLowCredits !== undefined ? { autoAlertOnLowCredits: body.autoAlertOnLowCredits } : {}),
+      tierWholesalePaise: {
+        ...prev.policy.tierWholesalePaise,
+        ...(body.tierWholesalePaise ?? {}),
+      },
+      tierRetailPaise: {
+        ...prev.policy.tierRetailPaise,
+        ...(body.tierRetailPaise ?? {}),
+      },
+    },
+    assignments: nextAssignments,
+    updatedAt: new Date().toISOString(),
+  });
+
+  await saveCreditSeatsState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_SEAT_POLICY_UPDATED",
+      targetType: "Business",
+      targetId: body.seatUpdate?.businessId ?? b.id,
+      meta: {
+        includedSeats: next.policy.includedSeats,
+        lowCreditThreshold: next.policy.lowCreditThreshold,
+        seatUpdate: body.seatUpdate ?? null,
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  const { pricing, state, summary } = await buildCreditSeatsPayload(req.userId!, b, next);
+  res.json({ ok: true, pricing, state, summary });
+});
+
+agencyRouter.post("/credits-seats/allocate", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = creditTransferSchema.parse(req.body ?? {});
+  const [prev, accessible, actor] = await Promise.all([
+    loadCreditSeatsState(b.id),
+    loadAccessibleWorkspacesForUser(req.userId!),
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } }),
+  ]);
+
+  const accessibleIds = new Set(accessible.map((w) => w.id));
+  const master = accessible.find((w) => w.id === b.id);
+  const target = accessible.find((w) => w.id === body.targetBusinessId);
+
+  const check = validateCreditTransfer({
+    sourceBusinessId: b.id,
+    targetBusinessId: body.targetBusinessId,
+    amount: body.amount,
+    sourceBalance: master?.aiCredits ?? 0,
+    accessibleBusinessIds: accessibleIds,
+  });
+  if (!check.valid) {
+    throw new HttpError(check.code === "TENANT_FORBIDDEN" ? 403 : 400, check.reason);
+  }
+
+  const note = body.note || `Allocated from ${master?.name ?? b.name}`;
+  await prisma.$transaction(async (tx) => {
+    await adjustCreditsInTx(tx, b.id, -body.amount, "ADMIN_ADJUST", {
+      agencyTransfer: "ALLOCATE",
+      targetBusinessId: target!.id,
+      targetBusinessName: target!.name,
+      note,
+    });
+    await adjustCreditsInTx(tx, target!.id, body.amount, "TOPUP", {
+      agencyTransfer: "ALLOCATE",
+      sourceBusinessId: b.id,
+      sourceBusinessName: master?.name ?? b.name,
+      note,
+    });
+  });
+
+  const nowIso = new Date().toISOString();
+  const transfer: AgencyCreditTransferRecord = {
+    id: `xfr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    direction: "ALLOCATE",
+    sourceBusinessId: b.id,
+    sourceBusinessName: master?.name ?? b.name,
+    targetBusinessId: target!.id,
+    targetBusinessName: target!.name,
+    amount: body.amount,
+    actorName: actor?.name || actor?.email || "Agency Admin",
+    note,
+  };
+
+  const next: AgencyCreditSeatsState = {
+    ...prev,
+    transfers: [transfer, ...prev.transfers].slice(0, 100),
+    updatedAt: nowIso,
+  };
+
+  await saveCreditSeatsState(b.id, next);
+  await prisma.notification.create({
+    data: {
+      businessId: target!.id,
+      title: `Received ${body.amount} AI credits`,
+      body: `${master?.name ?? b.name} allocated ${body.amount} AI credits to ${target!.name}.`,
+      type: "INFO",
+      link: "/billing",
+    },
+  });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_CREDITS_ALLOCATED",
+      targetType: "Business",
+      targetId: target!.id,
+      meta: transfer as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  const { pricing, state, summary } = await buildCreditSeatsPayload(req.userId!, b, next);
+  res.status(201).json({ ok: true, transfer, pricing, state, summary });
+});
+
+agencyRouter.post("/credits-seats/reclaim", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = creditTransferSchema.parse(req.body ?? {});
+  const [prev, accessible, actor] = await Promise.all([
+    loadCreditSeatsState(b.id),
+    loadAccessibleWorkspacesForUser(req.userId!),
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } }),
+  ]);
+
+  const accessibleIds = new Set(accessible.map((w) => w.id));
+  const master = accessible.find((w) => w.id === b.id);
+  const sourceSub = accessible.find((w) => w.id === body.targetBusinessId);
+
+  const check = validateCreditTransfer({
+    sourceBusinessId: body.targetBusinessId,
+    targetBusinessId: b.id,
+    amount: body.amount,
+    sourceBalance: sourceSub?.aiCredits ?? 0,
+    accessibleBusinessIds: accessibleIds,
+  });
+  if (!check.valid) {
+    throw new HttpError(check.code === "TENANT_FORBIDDEN" ? 403 : 400, check.reason);
+  }
+
+  const note = body.note || `Reclaimed to ${master?.name ?? b.name}`;
+  await prisma.$transaction(async (tx) => {
+    await adjustCreditsInTx(tx, sourceSub!.id, -body.amount, "ADMIN_ADJUST", {
+      agencyTransfer: "RECLAIM",
+      targetBusinessId: b.id,
+      targetBusinessName: master?.name ?? b.name,
+      note,
+    });
+    await adjustCreditsInTx(tx, b.id, body.amount, "ADMIN_ADJUST", {
+      agencyTransfer: "RECLAIM",
+      sourceBusinessId: sourceSub!.id,
+      sourceBusinessName: sourceSub!.name,
+      note,
+    });
+  });
+
+  const nowIso = new Date().toISOString();
+  const transfer: AgencyCreditTransferRecord = {
+    id: `xfr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    direction: "RECLAIM",
+    sourceBusinessId: sourceSub!.id,
+    sourceBusinessName: sourceSub!.name,
+    targetBusinessId: b.id,
+    targetBusinessName: master?.name ?? b.name,
+    amount: body.amount,
+    actorName: actor?.name || actor?.email || "Agency Admin",
+    note,
+  };
+
+  const next: AgencyCreditSeatsState = {
+    ...prev,
+    transfers: [transfer, ...prev.transfers].slice(0, 100),
+    updatedAt: nowIso,
+  };
+
+  await saveCreditSeatsState(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_CREDITS_RECLAIMED",
+      targetType: "Business",
+      targetId: sourceSub!.id,
+      meta: transfer as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  const { pricing, state, summary } = await buildCreditSeatsPayload(req.userId!, b, next);
+  res.status(201).json({ ok: true, transfer, pricing, state, summary });
+});
+
+agencyRouter.get("/credits-seats/export", async (req, res) => {
+  const b = biz(req);
+  const { state, summary } = await buildCreditSeatsPayload(req.userId!, b);
+  const csv = formatCreditSeatsAuditCsv(summary, state.transfers);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-credits-seats.csv"');
   res.send(csv);
 });

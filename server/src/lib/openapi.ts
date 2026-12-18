@@ -1328,6 +1328,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agency/credits-seats": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get agency master AI credit pool, sub-account credit balances, seat tier assignments, wholesale vs retail gross margin summary, and transfer ledger",
+          responses: { "200": { description: "Agency credits and seat billing snapshot" } },
+        },
+      },
+      "/agency/credits-seats/policy": {
+        put: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update agency included seats, low-credit alert threshold, tier wholesale/retail pricing, or a sub-account seat tier assignment (requires workspace.billing)",
+          responses: { "200": { description: "Updated credit & seat billing policy and summary" }, "403": { description: "Insufficient role or unauthorized sub-account" } },
+        },
+      },
+      "/agency/credits-seats/allocate": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Atomically allocate AI credits from the agency master pool to an accessible client sub-account via double-entry Prisma $transaction (requires workspace.billing)",
+          responses: { "201": { description: "Completed credit allocation transfer and refreshed summary" }, "400": { description: "Insufficient credits or invalid amount" }, "403": { description: "Unauthorized workspace" } },
+        },
+      },
+      "/agency/credits-seats/reclaim": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Atomically reclaim unused AI credits from an accessible client sub-account back to the agency master pool (requires workspace.billing)",
+          responses: { "201": { description: "Completed credit reclamation transfer and refreshed summary" }, "400": { description: "Insufficient sub-account credits or invalid amount" }, "403": { description: "Unauthorized workspace" } },
+        },
+      },
+      "/agency/credits-seats/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export agency seat billing margin matrix and credit transfer audit ledger as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
