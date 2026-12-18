@@ -26,6 +26,16 @@ import {
   WORKFLOW_TRIGGER_TYPES,
 } from "../lib/workflowEngine.js";
 import {
+  computeRecoverySummary,
+  DEFAULT_RECOVERY_TEMPLATES,
+  detectLowRatingSignals,
+  formatRecoveryCsv,
+  LOW_RATING_RECOVERY_RULE_TYPE,
+  normalizeRecoveryConfig,
+  RECOVERY_LANGUAGES,
+  type RecoveryCase,
+} from "../lib/lowRatingRecovery.js";
+import {
   buildDripDispatchPlan,
   computeDripSummary,
   DRIP_CHANNELS,
@@ -225,6 +235,27 @@ const runDripsSchema = z.object({
   dryRun: z.boolean().optional(),
   ignoreQuietHours: z.boolean().optional(),
   maxDispatches: z.number().int().min(1).max(50).optional(),
+});
+
+const recoveryConfigUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  starThreshold: z.number().int().min(1).max(3).optional(),
+  slaHours: z.number().int().min(1).max(72).optional(),
+  includeCoupon: z.boolean().optional(),
+  couponPrefix: z.string().trim().max(12).optional(),
+  discountPct: z.number().int().min(0).max(80).optional(),
+  autoNotifyOwner: z.boolean().optional(),
+  language: z.enum(RECOVERY_LANGUAGES).optional(),
+  template: z.string().trim().min(5).max(1000).optional(),
+});
+
+const runRecoverySchema = z.object({
+  dryRun: z.boolean().optional(),
+  maxCases: z.number().int().min(1).max(50).optional(),
+});
+
+const resolveRecoveryCaseSchema = z.object({
+  resolutionNote: z.string().trim().max(500).optional(),
 });
 
 const triggerWorkflowSchema = z.object({
@@ -1573,6 +1604,347 @@ workflowsRouter.get("/drips/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-drip-sequences.csv"');
+  res.send(csv);
+});
+
+// GET /api/workflows/recovery — Automated Low-Rating Recovery dashboard payload
+workflowsRouter.get("/recovery", async (req, res) => {
+  const b = biz(req);
+  const [rule, googleReviews, funnelResponses] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: LOW_RATING_RECOVERY_RULE_TYPE } },
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId: b.id, rating: { lte: 3 } },
+      select: {
+        id: true,
+        author: true,
+        rating: true,
+        text: true,
+        reviewedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+    prisma.reviewFunnelResponse.findMany({
+      where: { businessId: b.id, rating: { lte: 3 }, resolved: false },
+      select: {
+        id: true,
+        customerName: true,
+        customerPhone: true,
+        rating: true,
+        feedbackText: true,
+        resolved: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+  ]);
+
+  const config = normalizeRecoveryConfig(rule?.config);
+  const pendingSignals = detectLowRatingSignals({
+    config,
+    businessName: b.name,
+    businessPhone: b.phone,
+    googleReviews,
+    funnelResponses,
+  });
+  const summary = computeRecoverySummary(config, pendingSignals);
+
+  res.json({
+    config: {
+      enabled: config.enabled,
+      starThreshold: config.starThreshold,
+      slaHours: config.slaHours,
+      includeCoupon: config.includeCoupon,
+      couponPrefix: config.couponPrefix,
+      discountPct: config.discountPct,
+      autoNotifyOwner: config.autoNotifyOwner,
+      language: config.language,
+      template: config.template,
+    },
+    summary,
+    pendingSignals,
+    cases: config.cases.slice(0, 50),
+    defaultTemplates: DEFAULT_RECOVERY_TEMPLATES,
+  });
+});
+
+// PUT /api/workflows/recovery/config — update low-rating recovery workflow settings
+workflowsRouter.put(
+  "/recovery/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = recoveryConfigUpdateSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: LOW_RATING_RECOVERY_RULE_TYPE } },
+    });
+    const current = normalizeRecoveryConfig(existing?.config);
+    const merged = normalizeRecoveryConfig({ ...current, ...body });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: LOW_RATING_RECOVERY_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: LOW_RATING_RECOVERY_RULE_TYPE,
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "LOW_RATING_RECOVERY_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          enabled: merged.enabled,
+          starThreshold: merged.starThreshold,
+          slaHours: merged.slaHours,
+          includeCoupon: merged.includeCoupon,
+          discountPct: merged.discountPct,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// POST /api/workflows/recovery/run — dry-run preview or execute low-rating recovery cases
+workflowsRouter.post(
+  "/recovery/run",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = runRecoverySchema.parse(req.body ?? {});
+    const dryRun = Boolean(body.dryRun);
+    const maxCases = body.maxCases ?? 25;
+
+    const [rule, googleReviews, funnelResponses] = await Promise.all([
+      prisma.automationRule.findUnique({
+        where: { businessId_type: { businessId: b.id, type: LOW_RATING_RECOVERY_RULE_TYPE } },
+      }),
+      prisma.googleReview.findMany({
+        where: { businessId: b.id, rating: { lte: 3 } },
+        select: {
+          id: true,
+          author: true,
+          rating: true,
+          text: true,
+          reviewedAt: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.reviewFunnelResponse.findMany({
+        where: { businessId: b.id, rating: { lte: 3 }, resolved: false },
+        select: {
+          id: true,
+          customerName: true,
+          customerPhone: true,
+          rating: true,
+          feedbackText: true,
+          resolved: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+    ]);
+
+    const current = normalizeRecoveryConfig(rule?.config);
+    const signals = detectLowRatingSignals({
+      config: current,
+      businessName: b.name,
+      businessPhone: b.phone,
+      googleReviews,
+      funnelResponses,
+    }).slice(0, maxCases);
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const newCases: RecoveryCase[] = [];
+    const newKeys: string[] = [];
+    let messagesSent = 0;
+
+    for (const s of signals) {
+      let sent = false;
+      if (!dryRun && s.customerPhone) {
+        await prisma.messageLog.create({
+          data: {
+            businessId: b.id,
+            channel: "WHATSAPP",
+            kind: "LOW_RATING_RECOVERY",
+            to: s.customerPhone,
+            body: s.renderedMessage,
+            status: "SENT",
+            provider: "low_rating_recovery",
+            automated: true,
+          },
+        });
+        sent = true;
+        messagesSent += 1;
+      }
+
+      if (!dryRun && current.autoNotifyOwner) {
+        await prisma.notification.create({
+          data: {
+            businessId: b.id,
+            title: `${s.rating}-star alert: ${s.customerName}`,
+            body: s.slaBreached
+              ? `SLA breached (${s.hoursElapsed}h). ${sent ? "Apology WhatsApp sent." : "Follow up manually."}`
+              : `Low-rating recovery case opened. ${sent ? "Apology WhatsApp sent." : "No phone on file."}`,
+            type: "WARNING",
+            link: "/automation",
+          },
+        });
+      }
+
+      newKeys.push(s.signalKey);
+      newCases.push({
+        id: `rec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        signalKey: s.signalKey,
+        source: s.source,
+        sourceId: s.sourceId,
+        customerName: s.customerName,
+        customerPhone: s.customerPhone,
+        rating: s.rating,
+        feedbackText: s.feedbackText,
+        couponCode: s.couponCode,
+        messageSent: sent || dryRun ? s.renderedMessage : null,
+        status: sent ? "CONTACTED" : "OPEN",
+        slaBreached: s.slaBreached,
+        createdAt: nowIso,
+        resolvedAt: null,
+      });
+    }
+
+    if (!dryRun && newCases.length > 0) {
+      const nextConfig = normalizeRecoveryConfig({
+        ...current,
+        recoveredKeys: [...current.recoveredKeys, ...newKeys],
+        cases: [...newCases, ...current.cases].slice(0, 200),
+      });
+      await prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: LOW_RATING_RECOVERY_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: LOW_RATING_RECOVERY_RULE_TYPE,
+          enabled: true,
+          lastRunAt: now,
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+        update: {
+          lastRunAt: now,
+          config: nextConfig as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: b.id,
+          action: "LOW_RATING_RECOVERY_EXECUTED",
+          targetType: "AutomationRule",
+          meta: { casesCreated: newCases.length, messagesSent },
+          ip: req.ip,
+        },
+      });
+    }
+
+    res.status(201).json({
+      dryRun,
+      casesCreated: newCases.length,
+      messagesSent,
+      cases: newCases,
+    });
+  },
+);
+
+// POST /api/workflows/recovery/cases/:caseId/resolve — mark a recovery case resolved
+workflowsRouter.post(
+  "/recovery/cases/:caseId/resolve",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const caseId = param(req, "caseId");
+    const body = resolveRecoveryCaseSchema.parse(req.body ?? {});
+
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: LOW_RATING_RECOVERY_RULE_TYPE } },
+    });
+    const current = normalizeRecoveryConfig(existing?.config);
+    const target = current.cases.find((c) => c.id === caseId);
+    if (!target) throw new HttpError(404, "Recovery case not found");
+
+    const now = new Date();
+    const updatedCases = current.cases.map((c) =>
+      c.id === caseId
+        ? {
+            ...c,
+            status: "RESOLVED" as const,
+            resolvedAt: now.toISOString(),
+            resolutionNote: body.resolutionNote || "Resolved by workspace team.",
+          }
+        : c,
+    );
+
+    const nextConfig = normalizeRecoveryConfig({ ...current, cases: updatedCases });
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: LOW_RATING_RECOVERY_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: LOW_RATING_RECOVERY_RULE_TYPE,
+        enabled: true,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    if (target.source === "REVIEW_FUNNEL") {
+      await prisma.reviewFunnelResponse.updateMany({
+        where: { id: target.sourceId, businessId: b.id },
+        data: { resolved: true, resolvedAt: now },
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "LOW_RATING_CASE_RESOLVED",
+        targetType: "AutomationRule",
+        meta: { caseId, source: target.source, sourceId: target.sourceId },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// GET /api/workflows/recovery/export — OWASP formula-safe CSV export of recovery cases
+workflowsRouter.get("/recovery/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: LOW_RATING_RECOVERY_RULE_TYPE } },
+  });
+  const config = normalizeRecoveryConfig(rule?.config);
+  const csv = formatRecoveryCsv(config.cases);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-low-rating-recovery.csv"');
   res.send(csv);
 });
 

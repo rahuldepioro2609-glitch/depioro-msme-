@@ -2789,6 +2789,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/workflows/recovery": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Automated Low-Rating Recovery config, pending 1-3 star signals from GoogleReview and ReviewFunnelResponse, SLA breach counts, cases, and KPIs",
+          responses: { "200": { description: "Low-rating recovery dashboard payload" } },
+        },
+      },
+      "/workflows/recovery/config": {
+        put: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update star threshold, SLA hours, make-good coupon settings, language, and apology template (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated recovery config" } },
+        },
+      },
+      "/workflows/recovery/run": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dry-run preview or launch low-rating recovery cases with apology WhatsApp dispatch, deterministic coupon codes, and owner WARNING notifications (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Recovery execution summary" } },
+        },
+      },
+      "/workflows/recovery/cases/{caseId}/resolve": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Resolve a low-rating recovery case and sync linked ReviewFunnelResponse resolved state (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Case resolved" } },
+        },
+      },
+      "/workflows/recovery/export": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export low-rating recovery cases as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/workflows/runs": {
         get: {
           tags: ["Marketing Automation"],
