@@ -3,6 +3,7 @@ import { Check, CreditCard, FileText, Lock, Printer, ShieldCheck, Sparkles, XCir
 import { useState } from "react";
 import { BillingLedgerIntegrityCard } from "../components/BillingLedgerIntegrityCard";
 import { CreditTopupForecastCard } from "../components/CreditTopupForecastCard";
+import { GstInvoiceRegisterCard } from "../components/GstInvoiceRegisterCard";
 import { InternationalBillingCard } from "../components/InternationalBillingCard";
 import { RazorpaySubscriptionLifecycleCard } from "../components/RazorpaySubscriptionLifecycleCard";
 import { WorkspaceEntitlementsCard } from "../components/WorkspaceEntitlementsCard";
@@ -41,6 +42,27 @@ interface InvoiceDetail {
   business: { name: string; email: string | null; phone: string; address: string | null; city: string | null; gstin: string | null };
   seller: { name: string; tagline: string; email: string };
   payment: PaymentT & { subscription?: { plan?: { name: string }; billingCycle?: string } | null };
+  gstInvoice?: {
+    financialYear: string;
+    supplyType: "INTRA_STATE" | "INTER_STATE" | "EXPORT_LUT";
+    placeOfSupply: string;
+    b2b: boolean;
+    amountInWords: string;
+    seller: { sacCode: string };
+    breakdown: {
+      currency: "INR" | "USD" | "EUR";
+      taxableAmountMinor: number;
+      cgstRatePct: number;
+      cgstMinor: number;
+      sgstRatePct: number;
+      sgstMinor: number;
+      igstRatePct: number;
+      igstMinor: number;
+      totalTaxMinor: number;
+      grandTotalMinor: number;
+    };
+    complianceNotes: string[];
+  };
 }
 
 declare global {
@@ -96,6 +118,7 @@ export function BillingPage() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["billing-overview", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-integrity", business.id] }),
+      qc.invalidateQueries({ queryKey: ["billing-gst-register", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-plans"] }),
       refresh(),
     ]);
@@ -276,6 +299,7 @@ export function BillingPage() {
           </div>
 
           <CreditTopupForecastCard />
+          <GstInvoiceRegisterCard onOpenInvoice={(id) => setInvoiceId(id)} />
           <WorkspaceEntitlementsCard />
           <RazorpaySubscriptionLifecycleCard />
           <InternationalBillingCard />
@@ -508,10 +532,52 @@ export function BillingPage() {
             <div className="flex items-center justify-between border-y border-slate-100 py-3">
               <div>
                 <p className="font-semibold text-slate-900">{invoiceQ.data.payment.notes ?? "DEPIORO AI Subscription"}</p>
-                <p className="font-mono text-xs text-slate-400">Payment ID: {invoiceQ.data.payment.razorpayPaymentId ?? "—"}</p>
+                <p className="font-mono text-xs text-slate-400">
+                  Payment ID: {invoiceQ.data.payment.razorpayPaymentId ?? "—"}
+                  {invoiceQ.data.gstInvoice ? ` · SAC ${invoiceQ.data.gstInvoice.seller.sacCode} · FY ${invoiceQ.data.gstInvoice.financialYear}` : ""}
+                </p>
               </div>
               <p className="text-lg font-extrabold text-slate-900">{rupees(invoiceQ.data.payment.amount)}</p>
             </div>
+
+            {invoiceQ.data.gstInvoice && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+                  <span className="font-bold text-slate-800">GST Tax Breakdown</span>
+                  <span className="text-slate-500">Place of Supply: {invoiceQ.data.gstInvoice.placeOfSupply}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 border-t border-slate-200 pt-2 sm:grid-cols-4">
+                  <div>
+                    <p className="text-[10px] uppercase text-slate-400">Taxable Value</p>
+                    <p className="font-bold text-slate-800">{rupees(invoiceQ.data.gstInvoice.breakdown.taxableAmountMinor)}</p>
+                  </div>
+                  {invoiceQ.data.gstInvoice.supplyType === "INTRA_STATE" ? (
+                    <>
+                      <div>
+                        <p className="text-[10px] uppercase text-slate-400">CGST ({invoiceQ.data.gstInvoice.breakdown.cgstRatePct}%)</p>
+                        <p className="font-bold text-slate-800">{rupees(invoiceQ.data.gstInvoice.breakdown.cgstMinor)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase text-slate-400">SGST ({invoiceQ.data.gstInvoice.breakdown.sgstRatePct}%)</p>
+                        <p className="font-bold text-slate-800">{rupees(invoiceQ.data.gstInvoice.breakdown.sgstMinor)}</p>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <p className="text-[10px] uppercase text-slate-400">IGST ({invoiceQ.data.gstInvoice.breakdown.igstRatePct}%)</p>
+                      <p className="font-bold text-slate-800">{rupees(invoiceQ.data.gstInvoice.breakdown.igstMinor)}</p>
+                    </div>
+                  )}
+                  <div>
+                    <p className="text-[10px] uppercase text-slate-400">Total Tax</p>
+                    <p className="font-bold text-slate-900">{rupees(invoiceQ.data.gstInvoice.breakdown.totalTaxMinor)}</p>
+                  </div>
+                </div>
+                <p className="mt-2 border-t border-slate-200 pt-2 text-[11px] text-slate-600">
+                  <strong>In words:</strong> {invoiceQ.data.gstInvoice.amountInWords}
+                </p>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => window.print()}>

@@ -26,6 +26,12 @@ import {
   settleCreditTopupAtomic,
   type CreditTopupPackCode,
 } from "../lib/creditTopups.js";
+import {
+  buildGstInvoiceRegister,
+  buildGstTaxInvoicePayload,
+  formatGstInvoiceRegisterCsv,
+  renderGstTaxInvoiceHtml,
+} from "../lib/gstTaxInvoice.js";
 import { getWorkspaceEntitlementSnapshot } from "../lib/entitlements.js";
 import {
   buildPlanComparisonMatrix,
@@ -302,13 +308,97 @@ billingRouter.get("/payments/:id/invoice", async (req, res) => {
     include: { subscription: { include: { plan: true } } },
   });
   if (!payment) throw notFound("Payment");
-  res.json({
-    invoiceNumber: payment.invoiceNumber ?? `DEP-RCP-${payment.id.slice(-6).toUpperCase()}`,
-    issuedAt: payment.paidAt ?? payment.createdAt,
-    business: { name: b.name, email: b.email, phone: b.phone, address: b.address, city: b.city, gstin: b.gstin },
-    seller: { name: "DEPIORO AI", tagline: "Grow Smarter. Market Better.", email: config.email.from },
+  const gstInvoice = buildGstTaxInvoicePayload({
     payment,
+    business: {
+      name: b.name,
+      email: b.email,
+      phone: b.phone,
+      address: b.address,
+      city: b.city,
+      stateCode: b.stateCode,
+      gstin: b.gstin,
+    },
+    seller: { email: config.email.from },
   });
+  res.json({
+    invoiceNumber: gstInvoice.invoiceNumber,
+    issuedAt: gstInvoice.issuedAt,
+    business: { name: b.name, email: b.email, phone: b.phone, address: b.address, city: b.city, stateCode: b.stateCode, gstin: b.gstin },
+    seller: { name: gstInvoice.seller.brandName, tagline: gstInvoice.seller.tagline, email: gstInvoice.seller.email },
+    payment,
+    gstInvoice,
+  });
+});
+
+billingRouter.get("/payments/:id/invoice/pdf-html", async (req, res) => {
+  const b = biz(req);
+  const payment = await prisma.payment.findFirst({
+    where: { id: param(req, "id"), businessId: b.id },
+    include: { subscription: { include: { plan: true } } },
+  });
+  if (!payment) throw notFound("Payment");
+  const gstInvoice = buildGstTaxInvoicePayload({
+    payment,
+    business: {
+      name: b.name,
+      email: b.email,
+      phone: b.phone,
+      address: b.address,
+      city: b.city,
+      stateCode: b.stateCode,
+      gstin: b.gstin,
+    },
+    seller: { email: config.email.from },
+  });
+  const html = renderGstTaxInvoiceHtml(gstInvoice);
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.send(html);
+});
+
+async function loadWorkspaceGstRegister(
+  businessId: string,
+  b: { name: string; email: string | null; phone: string; address: string | null; city: string | null; stateCode: string; gstin: string | null },
+) {
+  const payments = await prisma.payment.findMany({
+    where: { businessId, status: { in: ["PAID", "REFUNDED"] } },
+    orderBy: { createdAt: "desc" },
+    take: 250,
+    include: { subscription: { include: { plan: true } } },
+  });
+  const invoices = payments.map((payment) =>
+    buildGstTaxInvoicePayload({
+      payment,
+      business: {
+        name: b.name,
+        email: b.email,
+        phone: b.phone,
+        address: b.address,
+        city: b.city,
+        stateCode: b.stateCode,
+        gstin: b.gstin,
+      },
+      seller: { email: config.email.from },
+    }),
+  );
+  return buildGstInvoiceRegister(invoices);
+}
+
+billingRouter.get("/invoices/register", async (req, res) => {
+  const b = biz(req);
+  const summary = await loadWorkspaceGstRegister(b.id, b);
+  res.json(summary);
+});
+
+billingRouter.get("/invoices/register/export", async (req, res) => {
+  const b = biz(req);
+  const summary = await loadWorkspaceGstRegister(b.id, b);
+  const csv = formatGstInvoiceRegisterCsv(summary);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-gstr1-invoice-register.csv"');
+  res.send(csv);
 });
 
 billingRouter.get("/reconcile", async (req, res) => {

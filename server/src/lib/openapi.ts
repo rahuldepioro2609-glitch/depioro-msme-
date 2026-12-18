@@ -931,6 +931,30 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/billing/payments/{id}/invoice/pdf-html": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render XSS-escaped, print/PDF-ready A4 GST-compliant Tax Invoice HTML (SAC 998314, CGST/SGST/IGST/Export LUT, Amount in Words) with strict CSP headers",
+          responses: { "200": { description: "A4 printable HTML tax invoice" }, "404": { description: "Payment not found" } },
+        },
+      },
+      "/billing/invoices/register": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get GSTR-1-ready GST Tax Invoice register summarizing B2B, B2C, and zero-rated export invoices",
+          responses: { "200": { description: "GST invoice register summary and rows" } },
+        },
+      },
+      "/billing/invoices/register/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export GSTR-1-ready GST Tax Invoice register as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
