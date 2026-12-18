@@ -844,6 +844,45 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/billing/international/catalog": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get USD/EUR/INR multi-currency SaaS plan quotes, Stripe gateway readiness, and recent international payments (?currency=USD|EUR|INR)",
+          responses: { "200": { description: "Multi-currency catalog and Stripe status" } },
+        },
+      },
+      "/billing/stripe/checkout": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a USD or EUR Stripe Checkout Session (or sandbox checkout session) for a paid plan (requires workspace.billing)",
+          responses: { "201": { description: "Stripe checkout session URL and payment record" } },
+        },
+      },
+      "/billing/stripe/sandbox-complete": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Complete a sandbox USD/EUR Stripe Checkout Session through the atomic webhook settlement pipeline (requires workspace.billing)",
+          responses: { "201": { description: "Atomic settlement outcome" }, "403": { description: "Disabled when live Stripe is active in production" } },
+        },
+      },
+      "/billing/international/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export workspace multi-currency Stripe/international payments as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
+      "/billing/stripe/webhook": {
+        post: {
+          tags: ["Billing"],
+          summary: "Stripe international billing webhook receiver (constant-time Stripe-Signature HMAC-SHA256 verified with 300s replay window)",
+          responses: { "200": { description: "Event processed atomically" }, "400": { description: "Invalid Stripe signature" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],

@@ -33,6 +33,17 @@ import {
   type RazorpaySubscriptionEventType,
   type SubscriptionWebhookLogRow,
 } from "../lib/razorpaySubscriptions.js";
+import {
+  STRIPE_SUPPORTED_EVENTS,
+  buildMultiCurrencyCatalog,
+  createStripeCheckoutSession,
+  formatInternationalBillingCsv,
+  normalizeBillingCurrency,
+  parseStripeWebhookEvent,
+  processStripeWebhookEventAtomic,
+  resolveMultiCurrencyPlanQuote,
+  verifyStripeWebhookSignature,
+} from "../lib/stripeBilling.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { adjustCreditsInTx, getCreditCosts } from "../services/credits.js";
 
@@ -40,6 +51,7 @@ export const billingRouter = Router();
 export const billingWebhookRouter = Router();
 
 const razorpayConfigured = () => Boolean(config.razorpay.keyId && config.razorpay.keySecret);
+const stripeConfigured = () => Boolean(config.stripe.secretKey);
 
 function timingSafeEqualHex(expectedHex: string, providedHex: string): boolean {
   try {
@@ -592,6 +604,182 @@ billingRouter.get("/subscriptions/webhooks/export", async (req, res) => {
   res.send(csv);
 });
 
+billingRouter.get("/international/catalog", async (req, res) => {
+  const b = biz(req);
+  const currency = normalizeBillingCurrency(typeof req.query.currency === "string" ? req.query.currency : "USD");
+  const [plans, intlPayments] = await Promise.all([
+    prisma.plan.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
+    prisma.payment.findMany({
+      where: {
+        businessId: b.id,
+        OR: [{ provider: { startsWith: "STRIPE" } }, { currency: { in: ["USD", "EUR"] } }],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+    }),
+  ]);
+
+  const catalog = buildMultiCurrencyCatalog(plans, currency);
+  res.json({
+    stripe: {
+      configured: stripeConfigured(),
+      sandboxMode: !stripeConfigured(),
+      webhookConfigured: Boolean(config.stripe.webhookSecret),
+      webhookEndpointPath: "/api/billing/stripe/webhook",
+      supportedEvents: STRIPE_SUPPORTED_EVENTS,
+    },
+    catalog,
+    payments: intlPayments,
+  });
+});
+
+billingRouter.post("/stripe/checkout", requireWorkspacePermission("workspace.billing"), requireVerifiedEmail, async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      planCode: z.enum(["STARTER", "PROFESSIONAL", "BUSINESS"]),
+      billingCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+      currency: z.enum(["USD", "EUR"]).default("USD"),
+    })
+    .parse(req.body ?? {});
+
+  const plan = await prisma.plan.findUnique({ where: { code: body.planCode } });
+  if (!plan || !plan.active) throw notFound("Plan");
+
+  const quote = resolveMultiCurrencyPlanQuote(plan, body.currency, body.billingCycle);
+  if (quote.amountMinor <= 0) throw new HttpError(400, "International checkout requires a paid plan");
+
+  const session = await createStripeCheckoutSession({
+    secretKey: config.stripe.secretKey,
+    businessId: b.id,
+    businessName: b.name,
+    customerEmail: b.email,
+    planCode: plan.code,
+    planName: plan.name,
+    billingCycle: body.billingCycle,
+    currency: body.currency,
+    amountMinor: quote.amountMinor,
+    successUrl: `${config.webUrl}/billing?stripe_status=success`,
+    cancelUrl: `${config.webUrl}/billing?stripe_status=cancelled`,
+    idempotencyKey: `dep_cs_${b.id}_${plan.code}_${body.billingCycle}_${body.currency}_${Date.now()}`,
+  });
+
+  const payment = await prisma.payment.create({
+    data: {
+      businessId: b.id,
+      provider: session.sandbox ? "STRIPE_SANDBOX" : "STRIPE",
+      razorpayOrderId: session.sessionId,
+      amount: session.amountMinor,
+      currency: session.currency,
+      status: "CREATED",
+      notes: `${plan.name} (${body.billingCycle}) ${session.currency} [${plan.code}:${body.billingCycle}]`,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "STRIPE_CHECKOUT_CREATED",
+      targetType: "Payment",
+      targetId: payment.id,
+      meta: {
+        sessionId: session.sessionId,
+        sandbox: session.sandbox,
+        planCode: plan.code,
+        billingCycle: body.billingCycle,
+        currency: session.currency,
+        amountMinor: session.amountMinor,
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.status(201).json({
+    ok: true,
+    sandbox: session.sandbox,
+    sessionId: session.sessionId,
+    checkoutUrl: session.checkoutUrl,
+    paymentId: payment.id,
+    quote,
+  });
+});
+
+billingRouter.post("/stripe/sandbox-complete", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  if (config.isProd && stripeConfigured()) {
+    throw new HttpError(403, "Stripe sandbox completion is disabled when live Stripe keys are configured in production");
+  }
+
+  const body = z
+    .object({
+      sessionId: z.string().min(6),
+      planCode: z.enum(["STARTER", "PROFESSIONAL", "BUSINESS"]),
+      billingCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+      currency: z.enum(["USD", "EUR"]).default("USD"),
+    })
+    .parse(req.body ?? {});
+
+  const existingPayment = await prisma.payment.findUnique({ where: { razorpayOrderId: body.sessionId } });
+  if (!existingPayment || existingPayment.businessId !== b.id) throw notFound("Stripe checkout session");
+
+  const eventId = `evt_sandbox_${publicId(12)}`;
+  const syntheticEvent = {
+    id: eventId,
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: body.sessionId,
+        subscription: `sub_stripe_sbx_${publicId(10)}`,
+        payment_intent: `pi_sbx_${publicId(12)}`,
+        currency: body.currency.toLowerCase(),
+        amount_total: existingPayment.amount,
+        client_reference_id: b.id,
+        metadata: {
+          businessId: b.id,
+          planCode: body.planCode,
+          billingCycle: body.billingCycle,
+          currency: body.currency,
+        },
+      },
+    },
+  };
+
+  await prisma.paymentWebhookEvent.create({
+    data: {
+      provider: "STRIPE_SANDBOX",
+      eventId,
+      eventType: "checkout.session.completed",
+      payload: syntheticEvent as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  const parsed = parseStripeWebhookEvent(syntheticEvent);
+  if (!parsed) throw new HttpError(400, "Could not parse Stripe sandbox event");
+
+  const outcome = await processStripeWebhookEventAtomic(prisma, parsed, {
+    actorId: req.userId,
+    sandbox: true,
+  });
+
+  res.status(201).json({ ok: true, eventId, outcome });
+});
+
+billingRouter.get("/international/export", async (req, res) => {
+  const b = biz(req);
+  const intlPayments = await prisma.payment.findMany({
+    where: {
+      businessId: b.id,
+      OR: [{ provider: { startsWith: "STRIPE" } }, { currency: { in: ["USD", "EUR"] } }],
+    },
+    orderBy: { createdAt: "desc" },
+    take: 250,
+  });
+  const csv = formatInternationalBillingCsv(intlPayments);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-international-payments.csv"');
+  res.send(csv);
+});
+
 // Razorpay Webhook (idempotent + atomic payment & recurring subscription lifecycle settlement)
 billingWebhookRouter.post("/webhook", async (req, res) => {
   const signature = String(req.headers["x-razorpay-signature"] ?? "");
@@ -677,4 +865,39 @@ billingWebhookRouter.post("/webhook", async (req, res) => {
   }
 
   res.json({ ok: true });
+});
+
+// Stripe International Webhook (constant-time Stripe-Signature + 300s replay tolerance + atomic settlement)
+billingWebhookRouter.post("/stripe/webhook", async (req, res) => {
+  const signature = String(req.headers["stripe-signature"] ?? "");
+  const rawBody = (req as typeof req & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
+
+  if (config.stripe.webhookSecret) {
+    const verified = verifyStripeWebhookSignature(rawBody, signature, config.stripe.webhookSecret);
+    if (!verified.valid) {
+      throw new HttpError(400, verified.reason ?? "Invalid Stripe webhook signature");
+    }
+  } else if (config.isProd) {
+    throw new HttpError(503, "STRIPE_WEBHOOK_SECRET is not configured");
+  }
+
+  const parsed = parseStripeWebhookEvent(req.body);
+  if (!parsed) {
+    return res.json({ ok: true, ignored: true });
+  }
+
+  const existing = await prisma.paymentWebhookEvent.findUnique({ where: { eventId: parsed.eventId } });
+  if (existing) return res.json({ ok: true, duplicate: true });
+
+  await prisma.paymentWebhookEvent.create({
+    data: {
+      provider: "STRIPE",
+      eventId: parsed.eventId,
+      eventType: parsed.eventType,
+      payload: (req.body ?? {}) as Prisma.InputJsonValue,
+    },
+  });
+
+  const outcome = await processStripeWebhookEventAtomic(prisma, parsed, { sandbox: !stripeConfigured() });
+  res.json({ ok: true, outcome });
 });

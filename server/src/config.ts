@@ -92,6 +92,11 @@ export const config = {
     keySecret: env("RAZORPAY_KEY_SECRET", ""),
     webhookSecret: env("RAZORPAY_WEBHOOK_SECRET", ""),
   },
+  stripe: {
+    secretKey: env("STRIPE_SECRET_KEY", ""),
+    publishableKey: env("STRIPE_PUBLISHABLE_KEY", ""),
+    webhookSecret: env("STRIPE_WEBHOOK_SECRET", ""),
+  },
   email: {
     provider: env("EMAIL_PROVIDER", "auto"), // auto | resend | mock
     from: env("EMAIL_FROM", "DEPIORO AI <noreply@depioro.ai>"),
