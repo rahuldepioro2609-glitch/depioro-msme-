@@ -2909,6 +2909,62 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/orchestrator": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Agentic Orchestration state: typed Tool Registry, autonomy policy, persistent workspace memory, and pending approval gate queue",
+          responses: { "200": { description: "Agent orchestrator state and summary" } },
+        },
+      },
+      "/agents/orchestrator/policy": {
+        put: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update agent autonomy mode, daily auto-execution budget, owner gate notifications, and enabled tools (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated orchestrator policy" } },
+        },
+      },
+      "/agents/orchestrator/memory": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Save or update a persistent workspace agent memory fact (GOAL, PREFERENCE, CONSTRAINT, AUDIENCE, OFFER; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Saved agent memory entry" } },
+        },
+      },
+      "/agents/orchestrator/memory/{memoryId}": {
+        delete: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a workspace agent memory entry (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Deleted memory entry" }, "404": { description: "Memory entry not found" } },
+        },
+      },
+      "/agents/orchestrator/propose": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Evaluate an agent tool action against the Tool Registry and approval gates (auto-executes eligible low/medium actions or queues for approval; requires workspace.marketing.manage)",
+          responses: { "201": { description: "Proposal and approval gate decision" }, "403": { description: "Tool disabled or orchestrator paused" } },
+        },
+      },
+      "/agents/orchestrator/proposals/{proposalId}/decide": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Approve or reject a pending gated agent action proposal with audit trail (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated proposal status" }, "404": { description: "Proposal not found" } },
+        },
+      },
+      "/agents/orchestrator/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export agent action proposals and approval gate history as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

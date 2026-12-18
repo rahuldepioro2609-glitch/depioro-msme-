@@ -1,6 +1,6 @@
 # DEPIORO AI — Master Phase Tracker
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-18
 > Rule: Never mark a phase `Verified` or `Production-Ready` without direct command/test evidence.
 
 ## Stage 01: Product Audit & Architecture (P001–P010)
@@ -183,6 +183,12 @@
 | **P119** | Automation Analytics & Conversion Funnel | Yes | Yes | Yes | Yes | Built zero-dependency `automationAnalytics.ts` + 4 unit tests (`7`/`30`/`90`-day window normalizer, 5-stage conversion funnel `TRIGGERED`→`DELIVERED`→`ENGAGED`→`GOAL_EXITED`→`CONVERTED_REVENUE`, normalized Indian phone revenue attribution across paid `Invoice` & non-cancelled `Order`, per-workflow performance leaderboard, journey/kind & channel breakdown, daily IST trend buckets, insights & OWASP formula-safe `formatAutomationAnalyticsCsv`); added 2 routes in `routes/workflows.ts` (`GET /analytics`, `GET /analytics/export` with `AUTOMATION_ANALYTICS_EXPORTED` `AuditLog`) & OpenAPI 3.1; built `AutomationAnalyticsCard.tsx` (7/30/90d toggle, 5-card KPI strip, highlights card, visual conversion funnel, daily IST bar chart, workflow leaderboard, journey breakdown & CSV export) mounted as `Analytics & Funnel` tab in `Automation.tsx`; **394/394 server tests** (69 suites, 0 failures) + root `npm test` + full server/web/mobile builds passing (`PHASE119_VERIFIED_OK`). |
 | **P120** | Workflow Loop-Prevention, Idempotency Tests & Stage 12 Sign-Off | Yes | Yes | Yes | Yes | Built runtime `automationPosture.ts` (`getAutomationPosture()` reporting 100/100 across all 10 Stage 12 controls + capability counts, and `detectWorkflowCycleRisk()` static loop-prevention detector for self-triggering tag/stage cycles & 20-step bounds) exposed on `GET /api/ready` (`app.ts`); added 4-test cross-engine Stage 12 verification, SHA-256 idempotency, cooldown/yearly-dedupe/cap & OWASP CSV hardening suite (`automationPosture.test.ts`); added `verify:automation` script (**40/40 Stage 12 tests** across 10 suites passing); verified **398/398 server tests** (70 suites, 0 failures) + root `npm test` (7/7 shared = **405/405 total tests**) + full server/web/mobile builds passing (`PHASE120_STAGE12_VERIFIED_OK`). **Stage 12 Complete.** |
 
+## Stage 13: AI Agents & Business Intelligence (P121–P130)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P121** | Agentic Orchestration Framework (Tool Registry, Memory, Approval Gates) | Yes | Yes | Yes | Yes | Built zero-dependency `agentOrchestrator.ts` + 4 unit tests (`AGENT_ORCHESTRATION_STATE`, 8 typed MSME tools across `ANALYTICS`/`CRM`/`REPUTATION`/`MARKETING` & `LOW`/`MEDIUM`/`HIGH` risk levels, 3 autonomy modes where `HIGH` risk is always gated, daily auto-action budget enforcement, persistent workspace memory compiler, KPI summary, OWASP formula-safe `formatAgentProposalsCsv`); created `routes/agentOrchestrator.ts` mounted at `/api/agents` & `/api/v1/agents` (7 routes: `GET /orchestrator`, `PUT /orchestrator/policy`, `POST/DELETE /orchestrator/memory*`, `POST /orchestrator/propose` with owner `Notification`, `POST /orchestrator/proposals/:id/decide`, `GET /orchestrator/export` + `workspace.marketing.manage` RBAC + `AuditLog`) & OpenAPI 3.1; built `AgentOrchestratorCard.tsx` mounted under `Growth Chat` \| `Agent Orchestrator` tabs in `web/src/pages/ai/Assistant.tsx`; **409/409 total tests** (**402/402 server** across 71 suites + **7/7 shared**, 0 failures) + full server/web/mobile builds passing (`PHASE121_VERIFIED_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -198,7 +204,7 @@
 | Stage 10 | P091–P100 | WhatsApp & Communication Engine | Complete (10/10) |
 | Stage 11 | P101–P110 | CRM & Lead Management | Complete (10/10) |
 | Stage 12 | P111–P120 | Marketing Automation | Complete (10/10) |
-| Stage 13 | P121–P130 | AI Agents & Business Intelligence | Not Started |
+| Stage 13 | P121–P130 | AI Agents & Business Intelligence | In Progress (1/10) |
 | Stage 14 | P131–P140 | Subscription, Billing & Credits | Not Started |
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Not Started |
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Not Started |

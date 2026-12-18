@@ -1,8 +1,9 @@
 import { tr } from "../../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Megaphone, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { Bot, Megaphone, MessageSquare, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { AgentOrchestratorCard } from "../../components/AgentOrchestratorCard";
 import { Button, Card, Spinner, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -23,6 +24,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: history, isLoading } = useQuery({ queryKey: ["ai-chat"], queryFn: () => api<AiChatMessage[]>("/ai/chat") });
+  const [subTab, setSubTab] = useState<"chat" | "orchestrator">("chat");
   const [text, setText] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, Pick<ChatResult, "campaign" | "post">>>({});
@@ -74,7 +76,34 @@ export function AssistantTab({ status }: { status: AiStatus }) {
 
   const messages = history ?? [];
   return (
-    <Card className="flex h-[calc(100vh-260px)] min-h-[480px] flex-col">
+    <div className="space-y-4">
+      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+        <button
+          type="button"
+          onClick={() => setSubTab("chat")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+            subTab === "chat" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
+          )}
+        >
+          <MessageSquare className="size-3.5" /> Growth Chat
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("orchestrator")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+            subTab === "orchestrator" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
+          )}
+        >
+          <Bot className="size-3.5" /> Agent Orchestrator
+        </button>
+      </div>
+
+      {subTab === "orchestrator" ? (
+        <AgentOrchestratorCard />
+      ) : (
+    <Card className="flex h-[calc(100vh-310px)] min-h-[460px] flex-col">
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
         <div className="flex items-center gap-2">
           <div className="flex size-8 items-center justify-center rounded-full bg-brand-gradient text-white">
@@ -172,5 +201,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         </form>
       </div>
     </Card>
+      )}
+    </div>
   );
 }
