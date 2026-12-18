@@ -3147,6 +3147,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/watchdog": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Competitor Watchdog Agent policy, Competitive Defense Score, threat level, top rival snapshot, and open rival alerts",
+          responses: { "200": { description: "Competitor watchdog state" } },
+        },
+      },
+      "/agents/watchdog/config": {
+        put: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update Competitor Watchdog cadence, review/rating gap alert thresholds, and critical notification settings (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated watchdog policy" } },
+        },
+      },
+      "/agents/watchdog/scan": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run a live competitor watchdog scan across CompetitorSnapshot, Google Reviews, Media, Keyword Ranks, and Geo-Grid SoLV (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Watchdog scan run and new rival alerts" } },
+        },
+      },
+      "/agents/watchdog/alerts/{alertId}/counter": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Launch a 1-tap counter-move for a competitor alert through the Agent Orchestrator Approval Gate (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Queued counter-move proposal ID" }, "404": { description: "Alert not found" } },
+        },
+      },
+      "/agents/watchdog/alerts/{alertId}/dismiss": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dismiss an open Competitor Watchdog alert (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Alert dismissed" }, "404": { description: "Alert not found" } },
+        },
+      },
+      "/agents/watchdog/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Competitor Watchdog alerts and counter-move history as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

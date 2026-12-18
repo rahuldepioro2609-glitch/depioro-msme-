@@ -64,6 +64,17 @@ import {
   type CampaignAgentRun,
   type WeeklyCampaignProposal,
 } from "../lib/autonomousCampaignAgent.js";
+import {
+  WATCHDOG_AGENT_RULE_TYPE,
+  WATCHDOG_CADENCES,
+  computeWatchdogSummary,
+  evaluateCompetitorWatchdogSignals,
+  extractCompetitorRows,
+  formatWatchdogAlertsCsv,
+  normalizeWatchdogConfig,
+  type WatchdogAlert,
+  type WatchdogScanRun,
+} from "../lib/competitorWatchdogAgent.js";
 import { biz } from "../lib/auth.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
@@ -2040,5 +2051,434 @@ agentOrchestratorRouter.get("/campaigns/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-campaign-agent.csv"');
+  res.send(csv);
+});
+
+// ── Phase 126: Competitor Watchdog Agent ──────────────────────────────────────
+
+const watchdogConfigUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  cadence: z.enum(WATCHDOG_CADENCES).optional(),
+  reviewGapThreshold: z.number().int().min(5).max(500).optional(),
+  ratingGapThreshold: z.number().min(0.1).max(2).optional(),
+  notifyOnCritical: z.boolean().optional(),
+  autoQueueCounterMoves: z.boolean().optional(),
+});
+
+async function loadWatchdogLiveSignals(businessId: string, businessName: string, city: string) {
+  const [latestSnapshot, reviews, photoCount, keywords, latestGeo] = await Promise.all([
+    prisma.competitorSnapshot.findFirst({
+      where: { businessId },
+      orderBy: { createdAt: "desc" },
+      select: { rows: true, you: true },
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId },
+      select: { rating: true },
+      take: 500,
+    }),
+    prisma.googleMedia.count({ where: { businessId } }),
+    prisma.keywordRank.findMany({
+      where: { businessId },
+      select: { keyword: true, rank: true, topResults: true },
+      take: 100,
+    }),
+    prisma.geoGridScan.findFirst({
+      where: { businessId },
+      orderBy: { createdAt: "desc" },
+      select: { solv: true },
+    }),
+  ]);
+
+  const youObj =
+    latestSnapshot?.you && typeof latestSnapshot.you === "object"
+      ? (latestSnapshot.you as Record<string, unknown>)
+      : {};
+  const reviewCountFromDb = reviews.length;
+  const avgRatingFromDb =
+    reviewCountFromDb > 0
+      ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviewCountFromDb) * 10) / 10
+      : 0;
+
+  const yourRating =
+    reviewCountFromDb > 0
+      ? avgRatingFromDb
+      : Number.isFinite(Number(youObj.rating))
+        ? Number(youObj.rating)
+        : 0;
+  const yourReviewCount =
+    reviewCountFromDb > 0
+      ? reviewCountFromDb
+      : Number.isFinite(Number(youObj.reviewCount))
+        ? Number(youObj.reviewCount)
+        : 0;
+  const yourPhotoCount =
+    photoCount > 0
+      ? photoCount
+      : Number.isFinite(Number(youObj.photoCount))
+        ? Number(youObj.photoCount)
+        : 0;
+
+  const rivals = extractCompetitorRows(latestSnapshot?.rows);
+  const displacedKeywords = keywords
+    .filter((k) => k.rank === null || k.rank > 3)
+    .map((k) => {
+      const topArr = Array.isArray(k.topResults) ? (k.topResults as Array<Record<string, unknown>>) : [];
+      const leaderName = topArr[0] && typeof topArr[0].name === "string" ? topArr[0].name : undefined;
+      return { keyword: k.keyword, rank: k.rank, leaderName };
+    });
+
+  return {
+    businessName,
+    city,
+    yourRating,
+    yourReviewCount,
+    yourPhotoCount,
+    rivals,
+    displacedKeywords,
+    latestGeoGridSolv: latestGeo ? latestGeo.solv : null,
+  };
+}
+
+// GET /api/agents/watchdog — competitor watchdog policy, live defense diagnostics & rival alerts
+agentOrchestratorRouter.get("/watchdog", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+  });
+  const config = normalizeWatchdogConfig(rule?.config);
+  const signals = await loadWatchdogLiveSignals(b.id, b.name, b.city || "");
+  const liveEval = evaluateCompetitorWatchdogSignals(signals, config);
+  const summary = computeWatchdogSummary(config, liveEval.defenseScore);
+
+  res.json({
+    config: {
+      enabled: config.enabled,
+      cadence: config.cadence,
+      reviewGapThreshold: config.reviewGapThreshold,
+      ratingGapThreshold: config.ratingGapThreshold,
+      notifyOnCritical: config.notifyOnCritical,
+      autoQueueCounterMoves: config.autoQueueCounterMoves,
+      lastScanAt: config.lastScanAt,
+    },
+    summary,
+    liveSnapshot: {
+      threatLevel: liveEval.threatLevel,
+      rivalsAnalyzed: liveEval.rivalsAnalyzed,
+      yourRating: signals.yourRating,
+      yourReviewCount: signals.yourReviewCount,
+      topRival: liveEval.topRival,
+    },
+    runs: config.runs.slice(0, 15),
+    alerts: config.alerts.slice(0, 60),
+  });
+});
+
+// PUT /api/agents/watchdog/config — update competitor watchdog thresholds & cadence
+agentOrchestratorRouter.put(
+  "/watchdog/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = watchdogConfigUpdateSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeWatchdogConfig(existing?.config);
+    const merged = normalizeWatchdogConfig({ ...current, ...body });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: WATCHDOG_AGENT_RULE_TYPE,
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "WATCHDOG_AGENT_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          enabled: merged.enabled,
+          cadence: merged.cadence,
+          reviewGapThreshold: merged.reviewGapThreshold,
+          ratingGapThreshold: merged.ratingGapThreshold,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// POST /api/agents/watchdog/scan — run live rival scan & persist deduplicated threat alerts
+agentOrchestratorRouter.post(
+  "/watchdog/scan",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeWatchdogConfig(existing?.config);
+    if (!current.enabled) {
+      throw new HttpError(400, "Competitor Watchdog Agent is paused. Enable it to run scans.");
+    }
+
+    const signals = await loadWatchdogLiveSignals(b.id, b.name, b.city || "");
+    const evaluation = evaluateCompetitorWatchdogSignals(signals, current);
+    const now = new Date();
+    const nowIso = now.toISOString();
+
+    const activeFingerprints = new Set(
+      current.alerts.filter((a) => a.status === "OPEN" || a.status === "COUNTERED").map((a) => a.fingerprint),
+    );
+    const newAlerts: WatchdogAlert[] = [];
+
+    for (const cand of evaluation.candidates) {
+      if (activeFingerprints.has(cand.fingerprint)) continue;
+      newAlerts.push({
+        id: `wa_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        ...cand,
+        status: "OPEN",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    const criticalCount = newAlerts.filter((a) => a.severity === "CRITICAL").length;
+    const run: WatchdogScanRun = {
+      id: `wrun_${Date.now().toString(36)}`,
+      ranAt: nowIso,
+      defenseScore: evaluation.defenseScore,
+      grade: evaluation.grade,
+      threatLevel: evaluation.threatLevel,
+      rivalsAnalyzed: evaluation.rivalsAnalyzed,
+      newAlertsCount: newAlerts.length,
+      criticalCount,
+    };
+
+    const nextConfig = normalizeWatchdogConfig({
+      ...current,
+      lastScanAt: nowIso,
+      lastDefenseScore: evaluation.defenseScore,
+      runs: [run, ...current.runs].slice(0, 30),
+      alerts: [...newAlerts, ...current.alerts].slice(0, 100),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: WATCHDOG_AGENT_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    if (criticalCount > 0 && current.notifyOnCritical) {
+      await prisma.notification.create({
+        data: {
+          businessId: b.id,
+          title: `Competitor Watchdog detected ${criticalCount} critical rival threat(s)`,
+          body: `Competitive Defense Score is ${evaluation.defenseScore}/100 (${evaluation.grade}). Launch 1-tap counter-moves in AI Assistant.`,
+          type: "WARNING",
+          link: "/ai?tab=assistant",
+        },
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "WATCHDOG_AGENT_SCAN_COMPLETED",
+        targetType: "AutomationRule",
+        meta: {
+          defenseScore: evaluation.defenseScore,
+          threatLevel: evaluation.threatLevel,
+          rivalsAnalyzed: evaluation.rivalsAnalyzed,
+          newAlertsCount: newAlerts.length,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({ run, newAlerts });
+  },
+);
+
+// POST /api/agents/watchdog/alerts/:alertId/counter — 1-Tap Counter-Move into Orchestrator Approval Gate
+agentOrchestratorRouter.post(
+  "/watchdog/alerts/:alertId/counter",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const alertId = param(req, "alertId");
+    const rule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeWatchdogConfig(rule?.config);
+    const target = current.alerts.find((a) => a.id === alertId);
+    if (!target) throw new HttpError(404, "Competitor watchdog alert not found");
+    if (target.status !== "OPEN") throw new HttpError(400, "Alert has already been handled.");
+
+    const tool = getToolByKey(target.toolKey) ?? getToolByKey("audit_local_seo_gaps")!;
+    const orchRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+    });
+    const orchConfig = normalizeOrchestratorConfig(orchRule?.config);
+    const orchSummary = computeOrchestratorSummary(orchConfig);
+    const gate = evaluateToolApprovalPolicy({
+      config: orchConfig,
+      toolKey: tool.key,
+      autoActionsExecutedToday: orchSummary.autoExecutedToday,
+    });
+    if (!gate.allowed) throw new HttpError(403, gate.reason);
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const proposal: AgentActionProposal = {
+      id: `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      agentName: "Competitor Watchdog Agent",
+      toolKey: tool.key,
+      toolName: tool.name,
+      riskLevel: tool.riskLevel,
+      title: `Counter-Move vs ${target.competitorName}: ${target.counterMoveTitle}`,
+      rationale: target.evidence,
+      payloadSummary: target.counterMoveAction.slice(0, 240),
+      status: gate.requiresApproval ? "PENDING_APPROVAL" : "APPROVED_EXECUTED",
+      autoApproved: !gate.requiresApproval,
+      decisionNote: gate.requiresApproval ? undefined : gate.reason,
+      createdAt: nowIso,
+      decidedAt: gate.requiresApproval ? null : nowIso,
+    };
+
+    const nextOrch = normalizeOrchestratorConfig({
+      ...orchConfig,
+      proposals: [proposal, ...orchConfig.proposals].slice(0, 200),
+    });
+    const nextWatchdog = normalizeWatchdogConfig({
+      ...current,
+      alerts: current.alerts.map((a) =>
+        a.id === alertId
+          ? { ...a, status: "COUNTERED" as const, orchestratorProposalId: proposal.id, updatedAt: nowIso }
+          : a,
+      ),
+    });
+
+    await Promise.all([
+      prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: AGENT_ORCHESTRATOR_RULE_TYPE,
+          enabled: nextOrch.enabled,
+          lastRunAt: now,
+          config: nextOrch as unknown as Prisma.InputJsonValue,
+        },
+        update: { lastRunAt: now, config: nextOrch as unknown as Prisma.InputJsonValue },
+      }),
+      prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: WATCHDOG_AGENT_RULE_TYPE,
+          enabled: nextWatchdog.enabled,
+          config: nextWatchdog as unknown as Prisma.InputJsonValue,
+        },
+        update: { config: nextWatchdog as unknown as Prisma.InputJsonValue },
+      }),
+    ]);
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "WATCHDOG_COUNTER_MOVE_QUEUED",
+        targetType: "AutomationRule",
+        meta: { alertId, proposalId: proposal.id, autoApproved: proposal.autoApproved },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true, proposalId: proposal.id, autoApproved: proposal.autoApproved });
+  },
+);
+
+// POST /api/agents/watchdog/alerts/:alertId/dismiss — dismiss a competitor watchdog alert
+agentOrchestratorRouter.post(
+  "/watchdog/alerts/:alertId/dismiss",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const alertId = param(req, "alertId");
+    const rule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+    });
+    const current = normalizeWatchdogConfig(rule?.config);
+    if (!current.alerts.some((a) => a.id === alertId)) {
+      throw new HttpError(404, "Competitor watchdog alert not found");
+    }
+    const nowIso = new Date().toISOString();
+    const nextConfig = normalizeWatchdogConfig({
+      ...current,
+      alerts: current.alerts.map((a) =>
+        a.id === alertId ? { ...a, status: "DISMISSED" as const, updatedAt: nowIso } : a,
+      ),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: WATCHDOG_AGENT_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "WATCHDOG_ALERT_DISMISSED",
+        targetType: "AutomationRule",
+        meta: { alertId },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// GET /api/agents/watchdog/export — OWASP formula-safe CSV export of competitor watchdog alerts
+agentOrchestratorRouter.get("/watchdog/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: WATCHDOG_AGENT_RULE_TYPE } },
+  });
+  const config = normalizeWatchdogConfig(rule?.config);
+  const csv = formatWatchdogAlertsCsv(config.alerts);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-competitor-watchdog.csv"');
   res.send(csv);
 });
