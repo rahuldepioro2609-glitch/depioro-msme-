@@ -90,10 +90,24 @@ import {
   type CreditSeatWorkspaceInput,
   type SeatTier,
 } from "../lib/agencyCreditSeats.js";
+import {
+  AGENCY_PROSPECT_AUDITS_RULE_TYPE,
+  PROSPECT_AUDIT_STATUSES,
+  buildProspectAuditSummary,
+  evaluateProspectAudit,
+  formatProspectAuditsCsv,
+  generateProspectAuditToken,
+  normalizeProspectAuditStore,
+  renderProspectAuditPdfHtml,
+  type ProspectAuditInput,
+  type ProspectAuditRecord,
+  type ProspectAuditStore,
+} from "../lib/agencyProspectAudit.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
+import { captureLeadIntoCrm } from "../services/crmCapture.js";
 import { adjustCreditsInTx } from "../services/credits.js";
 
 export const agencyRouter = Router();
@@ -1865,5 +1879,319 @@ agencyRouter.get("/credits-seats/export", async (req, res) => {
   const csv = formatCreditSeatsAuditCsv(summary, state.transfers);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-credits-seats.csv"');
+  res.send(csv);
+});
+
+// ── Phase 148: Prospecting Audit Tool (Instant Shareable Audit Report) ──────
+
+async function loadProspectAuditStore(businessId: string): Promise<ProspectAuditStore> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: AGENCY_PROSPECT_AUDITS_RULE_TYPE } },
+  });
+  return normalizeProspectAuditStore(rule?.config);
+}
+
+async function saveProspectAuditStore(businessId: string, store: ProspectAuditStore) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: AGENCY_PROSPECT_AUDITS_RULE_TYPE } },
+    update: { enabled: true, config: store as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId,
+      type: AGENCY_PROSPECT_AUDITS_RULE_TYPE,
+      enabled: true,
+      config: store as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+}
+
+function sanitizeProspectAuditsForResponse(store: ProspectAuditStore) {
+  return {
+    ...store,
+    audits: store.audits.map(({ tokenHash: _hidden, ...rest }) => rest),
+  };
+}
+
+const createProspectAuditSchema = z.object({
+  businessName: z.string().trim().min(2).max(120),
+  category: z.string().trim().min(2).max(80).default("Local Business"),
+  city: z.string().trim().min(2).max(80).default("Indore"),
+  phone: z.string().trim().max(24).optional().default(""),
+  websiteUrl: z.string().trim().max(200).optional().default(""),
+  gbpClaimed: z.boolean().default(true),
+  googleRating: z.number().min(0).max(5).default(4.1),
+  reviewCount: z.number().int().min(0).max(100_000).default(18),
+  repliedReviewPct: z.number().int().min(0).max(100).default(20),
+  photoCount: z.number().int().min(0).max(5_000).default(6),
+  postsLast30Days: z.number().int().min(0).max(100).default(0),
+  hasWebsite: z.boolean().default(false),
+  hasWhatsappBooking: z.boolean().default(false),
+  hasSocialPresence: z.boolean().default(false),
+  topCompetitorRating: z.number().min(0).max(5).optional(),
+  topCompetitorReviews: z.number().int().min(0).max(100_000).optional(),
+  notes: z.string().trim().max(400).optional(),
+  expiresInDays: z.number().int().min(1).max(180).default(30),
+});
+
+agencyRouter.get("/prospect-audits", async (req, res) => {
+  const b = biz(req);
+  const store = await loadProspectAuditStore(b.id);
+  const summary = buildProspectAuditSummary(store);
+  res.json({
+    ok: true,
+    store: sanitizeProspectAuditsForResponse(store),
+    summary,
+  });
+});
+
+agencyRouter.post("/prospect-audits", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const body = createProspectAuditSchema.parse(req.body ?? {});
+  const [prev, actor] = await Promise.all([
+    loadProspectAuditStore(b.id),
+    prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } }),
+  ]);
+
+  const input: ProspectAuditInput = {
+    businessName: body.businessName,
+    category: body.category,
+    city: body.city,
+    phone: body.phone,
+    websiteUrl: body.websiteUrl,
+    gbpClaimed: body.gbpClaimed,
+    googleRating: body.googleRating,
+    reviewCount: body.reviewCount,
+    repliedReviewPct: body.repliedReviewPct,
+    photoCount: body.photoCount,
+    postsLast30Days: body.postsLast30Days,
+    hasWebsite: body.hasWebsite || Boolean(body.websiteUrl),
+    hasWhatsappBooking: body.hasWhatsappBooking,
+    hasSocialPresence: body.hasSocialPresence,
+    topCompetitorRating: body.topCompetitorRating,
+    topCompetitorReviews: body.topCompetitorReviews,
+    notes: body.notes,
+  };
+
+  const evaluation = evaluateProspectAudit(input);
+  const { rawToken, tokenHash, tokenPrefix } = generateProspectAuditToken();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAt = new Date(now.getTime() + body.expiresInDays * 86_400_000).toISOString();
+  const slugBase = slugify(body.businessName) || "prospect";
+  const slug = `${slugBase}-${Date.now().toString(36).slice(-5)}`;
+
+  const record: ProspectAuditRecord = {
+    id: `aud_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    slug,
+    businessName: body.businessName,
+    category: body.category,
+    city: body.city,
+    phone: body.phone,
+    websiteUrl: body.websiteUrl,
+    status: "SHARED",
+    input,
+    evaluation,
+    tokenHash,
+    tokenPrefix,
+    expiresAt,
+    viewCount: 0,
+    lastViewedAt: null,
+    convertedLeadId: null,
+    createdByName: actor?.name || actor?.email || "Agency Admin",
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const next: ProspectAuditStore = {
+    audits: [record, ...prev.audits].slice(0, 100),
+    updatedAt: nowIso,
+  };
+
+  await saveProspectAuditStore(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_PROSPECT_AUDIT_CREATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: {
+        auditId: record.id,
+        businessName: record.businessName,
+        score: evaluation.overallScore,
+        grade: evaluation.grade,
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  const { tokenHash: _hidden, ...safeAudit } = record;
+  res.status(201).json({
+    ok: true,
+    audit: safeAudit,
+    shareToken: rawToken,
+    auditPath: `/audit/${record.slug}?token=${rawToken}`,
+    store: sanitizeProspectAuditsForResponse(next),
+    summary: buildProspectAuditSummary(next),
+  });
+});
+
+agencyRouter.patch("/prospect-audits/:auditId", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const auditId = String(req.params.auditId ?? "");
+  const body = z
+    .object({
+      status: z.enum(PROSPECT_AUDIT_STATUSES).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const prev = await loadProspectAuditStore(b.id);
+  const exists = prev.audits.some((a) => a.id === auditId);
+  if (!exists) throw new HttpError(404, "Prospect audit not found.");
+
+  const nowIso = new Date().toISOString();
+  const next: ProspectAuditStore = {
+    audits: prev.audits.map((a) =>
+      a.id === auditId
+        ? { ...a, status: body.status ?? a.status, updatedAt: nowIso }
+        : a,
+    ),
+    updatedAt: nowIso,
+  };
+
+  await saveProspectAuditStore(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_PROSPECT_AUDIT_UPDATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { auditId, status: body.status } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.json({
+    ok: true,
+    store: sanitizeProspectAuditsForResponse(next),
+    summary: buildProspectAuditSummary(next),
+  });
+});
+
+agencyRouter.post("/prospect-audits/:auditId/convert-lead", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const auditId = String(req.params.auditId ?? "");
+  const prev = await loadProspectAuditStore(b.id);
+  const audit = prev.audits.find((a) => a.id === auditId);
+  if (!audit) throw new HttpError(404, "Prospect audit not found.");
+
+  const captured = await captureLeadIntoCrm(b.id, {
+    channel: "WEB_FORM",
+    name: audit.businessName,
+    phone: audit.phone || null,
+    company: `${audit.businessName} (${audit.city})`,
+    productInterest: `Agency Local Growth Retainer (Audit Score ${audit.evaluation.overallScore}/100, Grade ${audit.evaluation.grade})`,
+    notes: `Prospecting Audit ID: ${audit.id}. Top gaps: ${audit.evaluation.criticalGaps.slice(0, 2).join(" | ")}`,
+    estimatedValuePaise: audit.evaluation.recommendedRetainerPaise,
+    tags: ["Agency Prospect", audit.evaluation.opportunityLevel === "HIGH" ? "Hot Audit" : "Audit Lead"],
+  });
+
+  if (!captured.captured || !captured.lead) {
+    throw new HttpError(400, "Could not convert prospect audit into CRM lead (check CRM lead capture settings).");
+  }
+
+  const nowIso = new Date().toISOString();
+  const next: ProspectAuditStore = {
+    audits: prev.audits.map((a) =>
+      a.id === auditId
+        ? { ...a, status: "CONVERTED", convertedLeadId: captured.lead.id, updatedAt: nowIso }
+        : a,
+    ),
+    updatedAt: nowIso,
+  };
+
+  await saveProspectAuditStore(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_PROSPECT_CONVERTED_TO_LEAD",
+      targetType: "CrmLead",
+      targetId: captured.lead.id,
+      meta: { auditId, businessName: audit.businessName } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.status(201).json({
+    ok: true,
+    leadId: captured.lead.id,
+    store: sanitizeProspectAuditsForResponse(next),
+    summary: buildProspectAuditSummary(next),
+  });
+});
+
+agencyRouter.delete("/prospect-audits/:auditId", requireWorkspacePermission("workspace.edit"), async (req, res) => {
+  const b = biz(req);
+  const auditId = String(req.params.auditId ?? "");
+  const prev = await loadProspectAuditStore(b.id);
+  const next: ProspectAuditStore = {
+    audits: prev.audits.filter((a) => a.id !== auditId),
+    updatedAt: new Date().toISOString(),
+  };
+
+  await saveProspectAuditStore(b.id, next);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENCY_PROSPECT_AUDIT_DELETED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: { auditId } as Prisma.InputJsonValue,
+    },
+  });
+
+  res.json({
+    ok: true,
+    store: sanitizeProspectAuditsForResponse(next),
+    summary: buildProspectAuditSummary(next),
+  });
+});
+
+agencyRouter.get("/prospect-audits/:auditId/pdf-html", async (req, res) => {
+  const b = biz(req);
+  const auditId = String(req.params.auditId ?? "");
+  const [store, agencyState] = await Promise.all([
+    loadProspectAuditStore(b.id),
+    loadAgencyState(b.id, { businessName: b.name, email: b.email, phone: b.phone }),
+  ]);
+  const audit = store.audits.find((a) => a.id === auditId);
+  if (!audit) throw new HttpError(404, "Prospect audit not found.");
+
+  const wl = await loadWhiteLabelConfig(b.id, {
+    agencyName: agencyState.profile.agencyName,
+    email: agencyState.profile.supportEmail || b.email,
+  });
+
+  const html = renderProspectAuditPdfHtml(audit, {
+    brandName: wl.brandName,
+    tagline: wl.tagline,
+    primaryColor: wl.primaryColor,
+    logoUrl: wl.logoUrl,
+    supportEmail: wl.emailReplyTo || wl.emailSenderAddress || agencyState.profile.supportEmail || b.email || "",
+    supportPhone: agencyState.profile.supportPhone || b.phone || "",
+    hideDepioroBranding: wl.hideDepioroBranding,
+  });
+
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:;");
+  res.send(html);
+});
+
+agencyRouter.get("/prospect-audits/export", async (req, res) => {
+  const b = biz(req);
+  const store = await loadProspectAuditStore(b.id);
+  const csv = formatProspectAuditsCsv(store.audits);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-prospect-audits.csv"');
   res.send(csv);
 });

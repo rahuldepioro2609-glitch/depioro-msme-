@@ -46,6 +46,11 @@ import {
   evaluatePortalLinkAccess,
   normalizeClientPortalStore,
 } from "../lib/agencyClientPortal.js";
+import {
+  AGENCY_PROSPECT_AUDITS_RULE_TYPE,
+  normalizeProspectAuditStore,
+  verifyProspectAuditToken,
+} from "../lib/agencyProspectAudit.js";
 
 /** Unauthenticated endpoints used by customers: online store, shared bills and pay pages. */
 export const publicRouter = Router();
@@ -1024,4 +1029,80 @@ publicRouter.post("/portal/:slug/approvals/:postId", async (req, res) => {
   ]);
 
   res.status(201).json({ ok: true, decision: decisionEntry });
+});
+
+// ---------------------------------------------------------------- public shareable prospecting audit report (Phase 148)
+
+publicRouter.get("/audit/:slug", async (req, res) => {
+  const slug = param(req, "slug").trim();
+  const rawToken = String(req.query.token ?? req.headers["x-audit-token"] ?? "").trim();
+  if (!slug || !rawToken) {
+    throw new HttpError(401, "Invalid or missing audit report access token.");
+  }
+
+  const auditRules = await prisma.automationRule.findMany({
+    where: { type: AGENCY_PROSPECT_AUDITS_RULE_TYPE, enabled: true },
+    include: { business: { select: { id: true, name: true, email: true, phone: true, archivedAt: true } } },
+    take: 200,
+  });
+
+  for (const rule of auditRules) {
+    if (rule.business.archivedAt) continue;
+    const store = normalizeProspectAuditStore(rule.config);
+    const match = store.audits.find((a) => a.slug === slug);
+    if (!match) continue;
+
+    if (!verifyProspectAuditToken(rawToken, match.tokenHash)) {
+      throw new HttpError(401, "Invalid or missing audit report access token.");
+    }
+    if (match.status === "ARCHIVED" || Date.parse(match.expiresAt) < Date.now()) {
+      throw new HttpError(403, "This prospecting audit report link has expired or been archived.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedStore = {
+      ...store,
+      audits: store.audits.map((a) =>
+        a.id === match.id
+          ? { ...a, viewCount: a.viewCount + 1, lastViewedAt: nowIso }
+          : a,
+      ),
+      updatedAt: nowIso,
+    };
+    prisma.automationRule
+      .update({
+        where: { businessId_type: { businessId: rule.businessId, type: AGENCY_PROSPECT_AUDITS_RULE_TYPE } },
+        data: { config: updatedStore as unknown as Prisma.InputJsonValue },
+      })
+      .catch(() => {});
+
+    const wlRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: rule.businessId, type: AGENCY_WHITE_LABEL_RULE_TYPE } },
+    });
+    const wl = normalizeWhiteLabelConfig(wlRule?.config, {
+      agencyName: rule.business.name,
+      email: rule.business.email,
+    });
+
+    const { tokenHash: _hidden, ...safeAudit } = match;
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({
+      ok: true,
+      audit: { ...safeAudit, viewCount: match.viewCount + 1, lastViewedAt: nowIso },
+      branding: {
+        brandName: wl.brandName,
+        tagline: wl.tagline,
+        logoUrl: wl.logoUrl,
+        primaryColor: wl.primaryColor,
+        secondaryColor: wl.secondaryColor,
+        accentColor: wl.accentColor,
+        supportEmail: wl.emailReplyTo || wl.emailSenderAddress || rule.business.email || "",
+        supportPhone: rule.business.phone || "",
+        hideDepioroBranding: wl.hideDepioroBranding,
+      },
+    });
+    return;
+  }
+
+  throw new HttpError(401, "Invalid or missing audit report access token.");
 });

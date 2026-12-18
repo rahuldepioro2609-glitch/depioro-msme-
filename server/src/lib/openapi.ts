@@ -1368,6 +1368,65 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agency/prospect-audits": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "List agency prospecting audit reports and pipeline KPI summary",
+          responses: { "200": { description: "Prospect audits and summary" } },
+        },
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Generate an instant 5-pillar Local Growth Prospecting Audit Report with a SHA-256-hashed shareable link (requires workspace.edit)",
+          responses: { "201": { description: "Created prospect audit with one-time share path" } },
+        },
+      },
+      "/agency/prospect-audits/{auditId}": {
+        patch: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update prospect audit status (DRAFT, SHARED, PROPOSAL_SENT, CONVERTED, ARCHIVED) (requires workspace.edit)",
+          responses: { "200": { description: "Updated prospect audit" }, "404": { description: "Audit not found" } },
+        },
+        delete: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a saved prospecting audit report (requires workspace.edit)",
+          responses: { "200": { description: "Prospect audit deleted" } },
+        },
+      },
+      "/agency/prospect-audits/{auditId}/convert-lead": {
+        post: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Convert a prospect audit directly into a CRM Pipeline Lead with recommended retainer value and mark audit CONVERTED (requires workspace.edit)",
+          responses: { "201": { description: "Created CRM lead and updated prospect audit" }, "404": { description: "Audit not found" } },
+        },
+      },
+      "/agency/prospect-audits/{auditId}/pdf-html": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Render XSS-escaped, white-label A4 print/PDF-ready HTML for a prospect audit report with strict CSP",
+          responses: { "200": { description: "Printable HTML audit report" }, "404": { description: "Audit not found" } },
+        },
+      },
+      "/agency/prospect-audits/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export agency prospecting audits and retainer pipeline as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
+      "/public/audit/{slug}": {
+        get: {
+          tags: ["Public"],
+          summary: "Public token-authenticated white-label Prospecting Audit Report (?token=dp_aud_...) with view tracking",
+          responses: { "200": { description: "White-labeled prospect audit report" }, "401": { description: "Invalid or expired audit token" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
