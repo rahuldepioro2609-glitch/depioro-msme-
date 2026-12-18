@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, CalendarDays, FileText, Gift, GitBranch, MessageCircle, PackageSearch, PhoneCall, PhoneMissed, Play, Receipt, ShieldAlert, ShieldCheck, ShoppingBag, Zap } from "lucide-react";
+import { BarChart3, BellRing, CalendarDays, FileText, Gift, GitBranch, MessageCircle, PackageSearch, PhoneCall, PhoneMissed, Play, Receipt, ShieldAlert, ShieldCheck, ShoppingBag, Zap } from "lucide-react";
 import { useState } from "react";
+import { AutomationAnalyticsCard } from "../components/AutomationAnalyticsCard";
 import { AutomationGuardrailsCard } from "../components/AutomationGuardrailsCard";
 import { LeadDripSequencesCard } from "../components/LeadDripSequencesCard";
 import { LowRatingRecoveryCard } from "../components/LowRatingRecoveryCard";
@@ -17,7 +18,7 @@ const ICONS = { PAYMENT_REMINDER: BellRing, INVOICE_WHATSAPP: FileText, PAYMENT_
 export function AutomationPage() {
   const qc = useQueryClient();
   const toast = useToast();
-  const [activeTab, setActiveTab] = useState<"workflows" | "occasions" | "responder" | "drips" | "recovery" | "guardrails" | "rules">("workflows");
+  const [activeTab, setActiveTab] = useState<"workflows" | "occasions" | "responder" | "drips" | "recovery" | "guardrails" | "analytics" | "rules">("workflows");
   const { data, isLoading } = useQuery({ queryKey: ["automations"], queryFn: () => api<{ rules: AutomationRule[]; providers: { whatsapp: string; voice: string } }>("/automations") });
   const [channel, setChannel] = useState<"" | "WHATSAPP" | "CALL">("");
   const { data: messages } = useQuery({ queryKey: ["messages", channel], queryFn: () => api<MessageLog[]>(`/messages${channel ? `?channel=${channel}` : ""}`) });
@@ -107,6 +108,16 @@ export function AutomationPage() {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab("analytics")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
+            activeTab === "analytics" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
+          )}
+        >
+          <BarChart3 className="size-4" /> Analytics & Funnel
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab("rules")}
           className={cx(
             "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
@@ -129,6 +140,8 @@ export function AutomationPage() {
         <LowRatingRecoveryCard />
       ) : activeTab === "guardrails" ? (
         <AutomationGuardrailsCard />
+      ) : activeTab === "analytics" ? (
+        <AutomationAnalyticsCard />
       ) : (
         <>
       <div className="mb-4 grid gap-3 sm:grid-cols-2">

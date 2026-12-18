@@ -26,6 +26,11 @@ import {
   WORKFLOW_TRIGGER_TYPES,
 } from "../lib/workflowEngine.js";
 import {
+  buildAutomationAnalyticsReport,
+  formatAutomationAnalyticsCsv,
+  normalizeAnalyticsWindow,
+} from "../lib/automationAnalytics.js";
+import {
   AUTOMATION_GUARDRAILS_RULE_TYPE,
   checkContactEligibility,
   computeGuardrailsSummary,
@@ -2254,6 +2259,97 @@ workflowsRouter.get("/guardrails/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-automation-guardrails.csv"');
+  res.send(csv);
+});
+
+async function loadWorkspaceAnalyticsReport(businessId: string, rawDays: unknown) {
+  const windowDays = normalizeAnalyticsWindow(rawDays);
+  const since = new Date(Date.now() - windowDays * 86_400_000);
+
+  const [workflows, runs, messages, leads, paidInvoices, orders] = await Promise.all([
+    prisma.marketingWorkflow.findMany({
+      where: { businessId, status: { not: "ARCHIVED" } },
+      select: { id: true, name: true, triggerType: true, status: true },
+    }),
+    prisma.workflowRun.findMany({
+      where: { businessId, createdAt: { gte: since } },
+      select: { id: true, workflowId: true, status: true, contactPhone: true, createdAt: true },
+      take: 2000,
+    }),
+    prisma.messageLog.findMany({
+      where: { businessId, automated: true, createdAt: { gte: since } },
+      select: { id: true, channel: true, kind: true, to: true, status: true, createdAt: true },
+      take: 3000,
+    }),
+    prisma.crmLead.findMany({
+      where: { businessId, updatedAt: { gte: since } },
+      select: { id: true, phone: true, status: true, lastContactedAt: true, updatedAt: true },
+      take: 1000,
+    }),
+    prisma.invoice.findMany({
+      where: { businessId, status: "PAID", updatedAt: { gte: since } },
+      select: { total: true, updatedAt: true, customer: { select: { phone: true } } },
+      take: 1000,
+    }),
+    prisma.order.findMany({
+      where: { businessId, createdAt: { gte: since }, status: { not: "CANCELLED" } },
+      select: { total: true, customerPhone: true, createdAt: true },
+      take: 1000,
+    }),
+  ]);
+
+  const revenueEvents = [
+    ...paidInvoices.map((inv) => ({
+      phone: inv.customer?.phone ?? null,
+      amountPaise: inv.total,
+      paidAt: inv.updatedAt,
+    })),
+    ...orders.map((ord) => ({
+      phone: ord.customerPhone,
+      amountPaise: ord.total,
+      paidAt: ord.createdAt,
+    })),
+  ];
+
+  return buildAutomationAnalyticsReport({
+    windowDays,
+    workflows,
+    runs,
+    messages,
+    leads,
+    revenueEvents,
+  });
+}
+
+// GET /api/workflows/analytics — 7/30/90-day automation analytics & conversion funnel
+workflowsRouter.get("/analytics", async (req, res) => {
+  const b = biz(req);
+  const report = await loadWorkspaceAnalyticsReport(b.id, req.query.days);
+  res.json(report);
+});
+
+// GET /api/workflows/analytics/export — OWASP formula-safe CSV export of automation analytics
+workflowsRouter.get("/analytics/export", async (req, res) => {
+  const b = biz(req);
+  const report = await loadWorkspaceAnalyticsReport(b.id, req.query.days);
+  const csv = formatAutomationAnalyticsCsv(report);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AUTOMATION_ANALYTICS_EXPORTED",
+      targetType: "MarketingWorkflow",
+      meta: { windowDays: report.windowDays, totalRuns: report.kpis.totalRuns },
+      ip: req.ip,
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="depioro-automation-analytics-${report.windowDays}d.csv"`,
+  );
   res.send(csv);
 });
 

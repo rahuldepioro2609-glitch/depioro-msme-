@@ -2877,6 +2877,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/workflows/analytics": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get 7/30/90-day automation analytics report, 5-stage conversion funnel, workflow leaderboard, journey breakdown, daily IST trend, and attributed revenue",
+          responses: { "200": { description: "Automation analytics report" } },
+        },
+      },
+      "/workflows/analytics/export": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export automation workflow leaderboard and journey breakdown as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/workflows/runs": {
         get: {
           tags: ["Marketing Automation"],
