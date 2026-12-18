@@ -2829,6 +2829,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/workflows/guardrails": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get global frequency capping policy, IST quiet-hours status, goal-based exit catalog, DND suppression registry, KPIs, and recent eligibility checks",
+          responses: { "200": { description: "Guardrails dashboard payload" } },
+        },
+      },
+      "/workflows/guardrails/config": {
+        put: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update daily/weekly per-contact frequency caps, minimum gap minutes, IST quiet hours, and goal-based exit triggers (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated guardrails config" } },
+        },
+      },
+      "/workflows/guardrails/suppressions": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Add a phone number to the workspace DND / suppression registry (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Number added to DND registry" } },
+        },
+      },
+      "/workflows/guardrails/suppressions/{phone}": {
+        delete: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Remove a phone number from the workspace DND / suppression registry (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Number removed from DND registry" } },
+        },
+      },
+      "/workflows/guardrails/check": {
+        post: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Evaluate contact eligibility against DND, goal-based exit conditions, IST quiet hours, daily/weekly caps, and minimum gap cooldown using live MessageLog history (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Eligibility decision" } },
+        },
+      },
+      "/workflows/guardrails/export": {
+        get: {
+          tags: ["Marketing Automation"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export guardrails eligibility check logs as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/workflows/runs": {
         get: {
           tags: ["Marketing Automation"],

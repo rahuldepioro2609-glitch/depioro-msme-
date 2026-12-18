@@ -26,6 +26,18 @@ import {
   WORKFLOW_TRIGGER_TYPES,
 } from "../lib/workflowEngine.js";
 import {
+  AUTOMATION_GUARDRAILS_RULE_TYPE,
+  checkContactEligibility,
+  computeGuardrailsSummary,
+  formatGuardrailsCsv,
+  GOAL_EXIT_CATALOG,
+  GOAL_EXIT_EVENTS,
+  isQuietHoursIst,
+  normalizeGuardrailsConfig,
+  normalizePhoneKey,
+  type GuardrailDecisionLog,
+} from "../lib/automationGuardrails.js";
+import {
   computeRecoverySummary,
   DEFAULT_RECOVERY_TEMPLATES,
   detectLowRatingSignals,
@@ -256,6 +268,30 @@ const runRecoverySchema = z.object({
 
 const resolveRecoveryCaseSchema = z.object({
   resolutionNote: z.string().trim().max(500).optional(),
+});
+
+const guardrailsConfigUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  maxMessagesPerDay: z.number().int().min(1).max(20).optional(),
+  maxMessagesPerWeek: z.number().int().min(1).max(50).optional(),
+  minGapMinutes: z.number().int().min(0).max(1440).optional(),
+  respectQuietHours: z.boolean().optional(),
+  quietHoursStartIst: z.number().int().min(0).max(23).optional(),
+  quietHoursEndIst: z.number().int().min(0).max(23).optional(),
+  enabledGoalExits: z.array(z.enum(GOAL_EXIT_EVENTS)).max(10).optional(),
+});
+
+const addSuppressionSchema = z.object({
+  phone: z.string().trim().min(7).max(24),
+  reason: z.string().trim().max(160).optional(),
+});
+
+const checkEligibilitySchema = z.object({
+  phone: z.string().trim().min(7).max(24),
+  contactName: z.string().trim().max(100).optional(),
+  channel: z.enum(["WHATSAPP", "SMS", "CALL"]).optional(),
+  achievedGoals: z.array(z.enum(GOAL_EXIT_EVENTS)).max(10).optional(),
+  ignoreQuietHours: z.boolean().optional(),
 });
 
 const triggerWorkflowSchema = z.object({
@@ -1945,6 +1981,279 @@ workflowsRouter.get("/recovery/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-low-rating-recovery.csv"');
+  res.send(csv);
+});
+
+// GET /api/workflows/guardrails — global frequency caps, IST quiet hours, goal exits & DND registry
+workflowsRouter.get("/guardrails", async (req, res) => {
+  const b = biz(req);
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3_600_000);
+  const [rule, recentAutomatedMessages] = await Promise.all([
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+    }),
+    prisma.messageLog.findMany({
+      where: { businessId: b.id, automated: true, createdAt: { gte: sevenDaysAgo } },
+      select: { to: true, createdAt: true },
+      take: 1000,
+    }),
+  ]);
+
+  const config = normalizeGuardrailsConfig(rule?.config);
+  const quietHoursStatus = isQuietHoursIst(
+    new Date(),
+    config.quietHoursStartIst,
+    config.quietHoursEndIst,
+  );
+  const summary = computeGuardrailsSummary(config, recentAutomatedMessages);
+
+  res.json({
+    config: {
+      enabled: config.enabled,
+      maxMessagesPerDay: config.maxMessagesPerDay,
+      maxMessagesPerWeek: config.maxMessagesPerWeek,
+      minGapMinutes: config.minGapMinutes,
+      respectQuietHours: config.respectQuietHours,
+      quietHoursStartIst: config.quietHoursStartIst,
+      quietHoursEndIst: config.quietHoursEndIst,
+      enabledGoalExits: config.enabledGoalExits,
+    },
+    quietHoursStatus,
+    summary,
+    goalCatalog: GOAL_EXIT_CATALOG,
+    suppressedPhones: config.suppressedPhones,
+    recentDecisions: config.recentDecisions.slice(0, 50),
+  });
+});
+
+// PUT /api/workflows/guardrails/config — update frequency caps, quiet hours & goal-based exit triggers
+workflowsRouter.put(
+  "/guardrails/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = guardrailsConfigUpdateSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+    });
+    const current = normalizeGuardrailsConfig(existing?.config);
+    const merged = normalizeGuardrailsConfig({ ...current, ...body });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: AUTOMATION_GUARDRAILS_RULE_TYPE,
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "AUTOMATION_GUARDRAILS_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          enabled: merged.enabled,
+          maxMessagesPerDay: merged.maxMessagesPerDay,
+          maxMessagesPerWeek: merged.maxMessagesPerWeek,
+          minGapMinutes: merged.minGapMinutes,
+          enabledGoalExits: merged.enabledGoalExits,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// POST /api/workflows/guardrails/suppressions — add a phone number to the DND suppression registry
+workflowsRouter.post(
+  "/guardrails/suppressions",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = addSuppressionSchema.parse(req.body ?? {});
+    const phone = normalizePhoneKey(body.phone);
+    if (phone.length < 10) {
+      throw new HttpError(400, "Enter a valid 10-digit phone number.");
+    }
+
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+    });
+    const current = normalizeGuardrailsConfig(existing?.config);
+    const filtered = current.suppressedPhones.filter((s) => s.phone !== phone);
+    const nextConfig = normalizeGuardrailsConfig({
+      ...current,
+      suppressedPhones: [
+        {
+          phone,
+          reason: body.reason || "Customer requested opt-out / DND",
+          addedAt: new Date().toISOString(),
+        },
+        ...filtered,
+      ],
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: AUTOMATION_GUARDRAILS_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "AUTOMATION_DND_ADDED",
+        targetType: "AutomationRule",
+        meta: { phone, reason: body.reason ?? null },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({ phone, suppressedCount: nextConfig.suppressedPhones.length });
+  },
+);
+
+// DELETE /api/workflows/guardrails/suppressions/:phone — remove a phone number from the DND registry
+workflowsRouter.delete(
+  "/guardrails/suppressions/:phone",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const phone = normalizePhoneKey(param(req, "phone"));
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+    });
+    const current = normalizeGuardrailsConfig(existing?.config);
+    const remaining = current.suppressedPhones.filter((s) => s.phone !== phone);
+    if (remaining.length === current.suppressedPhones.length) {
+      throw new HttpError(404, "Phone number not found in suppression list");
+    }
+
+    const nextConfig = normalizeGuardrailsConfig({ ...current, suppressedPhones: remaining });
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: AUTOMATION_GUARDRAILS_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "AUTOMATION_DND_REMOVED",
+        targetType: "AutomationRule",
+        meta: { phone },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true, suppressedCount: nextConfig.suppressedPhones.length });
+  },
+);
+
+// POST /api/workflows/guardrails/check — evaluate contact eligibility against live MessageLog & policy
+workflowsRouter.post(
+  "/guardrails/check",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = checkEligibilitySchema.parse(req.body ?? {});
+    const phoneKey = normalizePhoneKey(body.phone);
+    if (phoneKey.length < 10) {
+      throw new HttpError(400, "Enter a valid 10-digit phone number.");
+    }
+
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3_600_000);
+    const [existing, logs] = await Promise.all([
+      prisma.automationRule.findUnique({
+        where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+      }),
+      prisma.messageLog.findMany({
+        where: {
+          businessId: b.id,
+          automated: true,
+          createdAt: { gte: sevenDaysAgo },
+          to: { contains: phoneKey },
+        },
+        select: { createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+    ]);
+
+    const current = normalizeGuardrailsConfig(existing?.config);
+    const evaluation = checkContactEligibility({
+      config: current,
+      phone: phoneKey,
+      recentSentTimestamps: logs.map((l) => l.createdAt),
+      achievedGoals: body.achievedGoals,
+      ignoreQuietHours: Boolean(body.ignoreQuietHours),
+    });
+
+    const entry: GuardrailDecisionLog = {
+      id: `grd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      phone: evaluation.normalizedPhone,
+      contactName: body.contactName || "Contact",
+      channel: body.channel ?? "WHATSAPP",
+      status: evaluation.status,
+      reason: evaluation.reason,
+      sentLast24h: evaluation.sentLast24h,
+      sentLast7d: evaluation.sentLast7d,
+      goalEvent: body.achievedGoals?.[0] ?? null,
+      checkedAt: new Date().toISOString(),
+    };
+
+    const nextConfig = normalizeGuardrailsConfig({
+      ...current,
+      recentDecisions: [entry, ...current.recentDecisions].slice(0, 150),
+    });
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: AUTOMATION_GUARDRAILS_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    res.json(evaluation);
+  },
+);
+
+// GET /api/workflows/guardrails/export — OWASP formula-safe CSV export of guardrail decisions
+workflowsRouter.get("/guardrails/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: AUTOMATION_GUARDRAILS_RULE_TYPE } },
+  });
+  const config = normalizeGuardrailsConfig(rule?.config);
+  const csv = formatGuardrailsCsv(config.recentDecisions);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-automation-guardrails.csv"');
   res.send(csv);
 });
 
