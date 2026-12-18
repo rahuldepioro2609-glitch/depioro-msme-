@@ -16,6 +16,13 @@ import {
   type AgencyClientBinding,
   type AgencyState,
 } from "../lib/agencyArchitecture.js";
+import {
+  buildAgencyCommandDashboard,
+  formatAgencyCommandCsv,
+  normalizeAgencyDashboardWindow,
+  type AgencyDashboardWindow,
+  type AgencyWorkspaceMetricInput,
+} from "../lib/agencyCommandDashboard.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
@@ -421,5 +428,149 @@ agencyRouter.get("/clients/export", async (req, res) => {
   const csv = formatAgencyClientsCsv(snapshot.clients);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-clients.csv"');
+  res.send(csv);
+});
+
+async function loadAgencyCommandDashboard(
+  userId: string,
+  activeBiz: { id: string; name: string; email?: string | null; phone?: string | null },
+  windowDays: AgencyDashboardWindow,
+) {
+  const [state, accessibleBusinesses] = await Promise.all([
+    loadAgencyState(activeBiz.id, {
+      businessName: activeBiz.name,
+      email: activeBiz.email,
+      phone: activeBiz.phone,
+    }),
+    loadAccessibleWorkspacesForUser(userId),
+  ]);
+
+  const snapshot = buildAgencyPortfolioSnapshot({
+    state,
+    accessibleBusinesses,
+    activeBusinessId: activeBiz.id,
+  });
+
+  const ids = snapshot.clients.map((c) => c.businessId);
+  const since = new Date(Date.now() - windowDays * 86400_000);
+
+  const [
+    invoiceSums,
+    orderAggs,
+    openLeadCounts,
+    wonLeadCounts,
+    reviewAggs,
+    unrepliedReviewCounts,
+    activeWorkflowCounts,
+    messageCounts,
+  ] = ids.length
+    ? await Promise.all([
+        prisma.invoice.groupBy({
+          by: ["businessId"],
+          where: { businessId: { in: ids }, status: "PAID", date: { gte: since } },
+          _sum: { total: true },
+        }),
+        prisma.order.groupBy({
+          by: ["businessId"],
+          where: { businessId: { in: ids }, status: { not: "CANCELLED" }, createdAt: { gte: since } },
+          _sum: { total: true },
+          _count: { _all: true },
+        }),
+        prisma.crmLead.groupBy({
+          by: ["businessId"],
+          where: { businessId: { in: ids }, status: "OPEN" },
+          _count: { _all: true },
+        }),
+        prisma.crmLead.groupBy({
+          by: ["businessId"],
+          where: { businessId: { in: ids }, status: "WON", updatedAt: { gte: since } },
+          _count: { _all: true },
+        }),
+        prisma.googleReview.groupBy({
+          by: ["businessId"],
+          where: { businessId: { in: ids } },
+          _avg: { rating: true },
+          _count: { _all: true },
+        }),
+        prisma.googleReview.groupBy({
+          by: ["businessId"],
+          where: { businessId: { in: ids }, replyStatus: { not: "REPLIED" } },
+          _count: { _all: true },
+        }),
+        prisma.marketingWorkflow.groupBy({
+          by: ["businessId"],
+          where: { businessId: { in: ids }, status: "ACTIVE" },
+          _count: { _all: true },
+        }),
+        prisma.messageLog.groupBy({
+          by: ["businessId"],
+          where: { businessId: { in: ids }, createdAt: { gte: since } },
+          _count: { _all: true },
+        }),
+      ])
+    : [[], [], [], [], [], [], [], []];
+
+  const invoiceRevMap = new Map(invoiceSums.map((r) => [r.businessId, r._sum.total ?? 0]));
+  const orderRevMap = new Map(orderAggs.map((r) => [r.businessId, { rev: r._sum.total ?? 0, count: r._count._all }]));
+  const openLeadMap = new Map(openLeadCounts.map((r) => [r.businessId, r._count._all]));
+  const wonLeadMap = new Map(wonLeadCounts.map((r) => [r.businessId, r._count._all]));
+  const reviewMap = new Map(
+    reviewAggs.map((r) => [r.businessId, { avg: r._avg.rating ?? null, count: r._count._all }]),
+  );
+  const unrepliedMap = new Map(unrepliedReviewCounts.map((r) => [r.businessId, r._count._all]));
+  const workflowMap = new Map(activeWorkflowCounts.map((r) => [r.businessId, r._count._all]));
+  const msgMap = new Map(messageCounts.map((r) => [r.businessId, r._count._all]));
+
+  const workspaces: AgencyWorkspaceMetricInput[] = snapshot.clients.map((c) => {
+    const ord = orderRevMap.get(c.businessId);
+    const rev = reviewMap.get(c.businessId);
+    return {
+      businessId: c.businessId,
+      name: c.name,
+      city: c.city,
+      clientCode: c.binding.clientCode,
+      groupName: c.binding.groupName,
+      tier: c.binding.tier,
+      status: c.binding.status,
+      planCode: c.planCode,
+      aiCredits: c.aiCredits,
+      gbpConnected: c.gbpConnected,
+      monthlyRetainerPaise: c.binding.monthlyRetainerPaise,
+      accountManagerName: c.binding.accountManagerName,
+      isActiveWorkspace: c.isActiveWorkspace,
+      revenuePaise: (invoiceRevMap.get(c.businessId) ?? 0) + (ord?.rev ?? 0),
+      ordersCount: ord?.count ?? 0,
+      openLeadsCount: openLeadMap.get(c.businessId) ?? 0,
+      wonLeadsCount: wonLeadMap.get(c.businessId) ?? 0,
+      unrepliedReviewsCount: unrepliedMap.get(c.businessId) ?? 0,
+      avgRating: rev?.avg ?? null,
+      reviewsCount: rev?.count ?? 0,
+      activeWorkflowsCount: workflowMap.get(c.businessId) ?? 0,
+      messagesSentCount: msgMap.get(c.businessId) ?? 0,
+    };
+  });
+
+  return buildAgencyCommandDashboard({
+    agencyName: state.profile.agencyName,
+    mode: state.profile.mode,
+    windowDays,
+    workspaces,
+  });
+}
+
+agencyRouter.get("/command-dashboard", async (req, res) => {
+  const b = biz(req);
+  const windowDays = normalizeAgencyDashboardWindow(req.query.days);
+  const dashboard = await loadAgencyCommandDashboard(req.userId!, b, windowDays);
+  res.json({ ok: true, dashboard });
+});
+
+agencyRouter.get("/command-dashboard/export", async (req, res) => {
+  const b = biz(req);
+  const windowDays = normalizeAgencyDashboardWindow(req.query.days);
+  const dashboard = await loadAgencyCommandDashboard(req.userId!, b, windowDays);
+  const csv = formatAgencyCommandCsv(dashboard.clients);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-agency-command-${windowDays}d.csv"`);
   res.send(csv);
 });

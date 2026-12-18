@@ -1147,6 +1147,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agency/command-dashboard": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get cross-workspace Agency Master Command Dashboard (7/30/90d revenue, leads, reviews, weighted health scores, group scorecards, and Priority Attention Queue)",
+          responses: { "200": { description: "Agency master command dashboard report" } },
+        },
+      },
+      "/agency/command-dashboard/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Agency Master Command Dashboard health & performance matrix as an OWASP formula-safe CSV (?days=7|30|90)",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
