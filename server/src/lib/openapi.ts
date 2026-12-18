@@ -2965,6 +2965,44 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/copilot/context": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get live Growth Copilot grounding snapshot across 30d revenue, Khata dues, Google reviews, CRM pipeline, Local SEO, and Agent Memory",
+          responses: { "200": { description: "Live copilot context and starter prompts" } },
+        },
+      },
+      "/agents/copilot/ask": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Ask DEPIORO Growth Copilot a question grounded in live workspace metrics, reviews, and leads, returning evidence citations and 1-tap Orchestrator actions",
+          responses: { "201": { description: "Grounded copilot turn and live context" } },
+        },
+      },
+      "/agents/copilot/history": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "List persisted Growth Copilot Q&A history for the active workspace",
+          responses: { "200": { description: "Copilot turns list" } },
+        },
+        delete: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Clear persisted Growth Copilot history (requires workspace.marketing.manage)",
+          responses: { "200": { description: "History cleared" } },
+        },
+      },
+      "/agents/copilot/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Growth Copilot Q&A transcript as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

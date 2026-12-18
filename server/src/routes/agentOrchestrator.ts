@@ -20,6 +20,15 @@ import {
   type AgentActionProposal,
   type AgentMemoryItem,
 } from "../lib/agentOrchestrator.js";
+import {
+  AGENT_COPILOT_HISTORY_RULE_TYPE,
+  COPILOT_BRIEFING_PROMPTS,
+  buildCopilotLiveContext,
+  formatCopilotTranscriptCsv,
+  generateGroundedCopilotAnswer,
+  normalizeCopilotHistory,
+  type CopilotTurn,
+} from "../lib/growthCopilot.js";
 import { biz } from "../lib/auth.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
@@ -389,5 +398,259 @@ agentOrchestratorRouter.get("/orchestrator/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-agent-proposals.csv"');
+  res.send(csv);
+});
+
+// ── Phase 122: DEPIORO Growth Copilot (Live Metrics, Reviews & Leads) ─────────
+
+const copilotAskSchema = z.object({
+  question: z.string().trim().min(2).max(500),
+  language: z.enum(["HINGLISH", "ENGLISH"]).optional(),
+});
+
+async function loadLiveCopilotContext(businessId: string, businessName: string) {
+  const now = new Date();
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const sixtyDaysAgo = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
+
+  const [
+    invoices,
+    orders,
+    customers,
+    reviews,
+    leads,
+    keywords,
+    activeWorkflowsCount,
+    orchestratorRule,
+  ] = await Promise.all([
+    prisma.invoice.findMany({
+      where: { businessId, status: "PAID", updatedAt: { gte: sixtyDaysAgo } },
+      select: { total: true, updatedAt: true },
+      take: 2000,
+    }),
+    prisma.order.findMany({
+      where: { businessId, status: { not: "CANCELLED" }, createdAt: { gte: sixtyDaysAgo } },
+      select: { total: true, createdAt: true },
+      take: 2000,
+    }),
+    prisma.customer.findMany({
+      where: { businessId },
+      select: { balance: true },
+      take: 3000,
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId },
+      select: { author: true, rating: true, text: true, repliedAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    }),
+    prisma.crmLead.findMany({
+      where: { businessId },
+      select: {
+        name: true,
+        status: true,
+        temperature: true,
+        estimatedValuePaise: true,
+        source: true,
+        nextFollowUpAt: true,
+        updatedAt: true,
+      },
+      take: 1000,
+    }),
+    prisma.keywordRank.findMany({
+      where: { businessId },
+      select: { rank: true },
+      take: 100,
+    }),
+    prisma.marketingWorkflow.count({
+      where: { businessId, status: "ACTIVE" },
+    }),
+    prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+    }),
+  ]);
+
+  let revenue30dPaise = 0;
+  let revenuePrev30dPaise = 0;
+  let paidInvoices30d = 0;
+  for (const inv of invoices) {
+    if (inv.updatedAt.getTime() >= thirtyDaysAgo.getTime()) {
+      revenue30dPaise += inv.total;
+      paidInvoices30d += 1;
+    } else {
+      revenuePrev30dPaise += inv.total;
+    }
+  }
+
+  let orders30d = 0;
+  for (const ord of orders) {
+    if (ord.createdAt.getTime() >= thirtyDaysAgo.getTime()) {
+      revenue30dPaise += ord.total;
+      orders30d += 1;
+    } else {
+      revenuePrev30dPaise += ord.total;
+    }
+  }
+
+  let khataDuePaise = 0;
+  let customersWithDueCount = 0;
+  for (const cust of customers) {
+    if (cust.balance > 0) {
+      khataDuePaise += cust.balance;
+      customersWithDueCount += 1;
+    }
+  }
+
+  const orchConfig = normalizeOrchestratorConfig(orchestratorRule?.config);
+  const orchSummary = computeOrchestratorSummary(orchConfig);
+
+  return buildCopilotLiveContext({
+    businessName,
+    revenue30dPaise,
+    revenuePrev30dPaise,
+    paidInvoices30d,
+    orders30d,
+    khataDuePaise,
+    customersWithDueCount,
+    totalCustomers: customers.length,
+    reviews: reviews.map((r) => ({
+      reviewer: r.author,
+      rating: r.rating,
+      comment: r.text,
+      repliedAt: r.repliedAt,
+    })),
+    leads,
+    keywords,
+    activeWorkflowsCount,
+    memoryCount: orchConfig.memories.length,
+    compiledMemory: compileAgentMemoryContext(orchConfig.memories),
+    pendingApprovalsCount: orchSummary.pendingApprovals,
+    now,
+  });
+}
+
+// GET /api/agents/copilot/context — live grounded workspace snapshot & starter prompts
+agentOrchestratorRouter.get("/copilot/context", async (req, res) => {
+  const b = biz(req);
+  const context = await loadLiveCopilotContext(b.id, b.name);
+  res.json({
+    context,
+    prompts: COPILOT_BRIEFING_PROMPTS,
+  });
+});
+
+// GET /api/agents/copilot/history — persisted Growth Copilot Q&A turns
+agentOrchestratorRouter.get("/copilot/history", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: AGENT_COPILOT_HISTORY_RULE_TYPE } },
+  });
+  const turns = normalizeCopilotHistory(rule?.config);
+  res.json({ turns });
+});
+
+// POST /api/agents/copilot/ask — ask Growth Copilot over live metrics, reviews & leads
+agentOrchestratorRouter.post("/copilot/ask", async (req, res) => {
+  const b = biz(req);
+  const body = copilotAskSchema.parse(req.body ?? {});
+  const context = await loadLiveCopilotContext(b.id, b.name);
+  const result = generateGroundedCopilotAnswer({
+    question: body.question,
+    language: body.language,
+    context,
+  });
+
+  const now = new Date();
+  const turn: CopilotTurn = {
+    id: `cop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    question: body.question,
+    language: body.language ?? "HINGLISH",
+    intent: result.intent,
+    answer: result.answer,
+    citations: result.citations,
+    recommendedActions: result.recommendedActions,
+    followUps: result.followUps,
+    createdAt: now.toISOString(),
+  };
+
+  const existing = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: AGENT_COPILOT_HISTORY_RULE_TYPE } },
+  });
+  const prevTurns = normalizeCopilotHistory(existing?.config);
+  const nextTurns = [turn, ...prevTurns].slice(0, 50);
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: AGENT_COPILOT_HISTORY_RULE_TYPE } },
+    create: {
+      businessId: b.id,
+      type: AGENT_COPILOT_HISTORY_RULE_TYPE,
+      enabled: true,
+      lastRunAt: now,
+      config: { turns: nextTurns } as unknown as Prisma.InputJsonValue,
+    },
+    update: {
+      lastRunAt: now,
+      config: { turns: nextTurns } as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "AGENT_COPILOT_ASKED",
+      targetType: "AutomationRule",
+      meta: { intent: turn.intent, language: turn.language, citations: turn.citations.length },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({ turn, context });
+});
+
+// DELETE /api/agents/copilot/history — clear Growth Copilot history
+agentOrchestratorRouter.delete(
+  "/copilot/history",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: AGENT_COPILOT_HISTORY_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: AGENT_COPILOT_HISTORY_RULE_TYPE,
+        enabled: true,
+        config: { turns: [] } as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        config: { turns: [] } as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "AGENT_COPILOT_HISTORY_CLEARED",
+        targetType: "AutomationRule",
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// GET /api/agents/copilot/export — OWASP formula-safe CSV export of Growth Copilot transcript
+agentOrchestratorRouter.get("/copilot/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: AGENT_COPILOT_HISTORY_RULE_TYPE } },
+  });
+  const turns = normalizeCopilotHistory(rule?.config);
+  const csv = formatCopilotTranscriptCsv(turns);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-growth-copilot.csv"');
   res.send(csv);
 });

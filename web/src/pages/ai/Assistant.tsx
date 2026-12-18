@@ -4,6 +4,7 @@ import { Bot, Megaphone, MessageSquare, Send, Sparkles, Trash2, Wand2 } from "lu
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AgentOrchestratorCard } from "../../components/AgentOrchestratorCard";
+import { GrowthCopilotCard } from "../../components/GrowthCopilotCard";
 import { Button, Card, Spinner, cx, errorText, useToast } from "../../components/ui";
 import { api, del, post } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -24,7 +25,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: history, isLoading } = useQuery({ queryKey: ["ai-chat"], queryFn: () => api<AiChatMessage[]>("/ai/chat") });
-  const [subTab, setSubTab] = useState<"chat" | "orchestrator">("chat");
+  const [subTab, setSubTab] = useState<"copilot" | "orchestrator" | "chat">("copilot");
   const [text, setText] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, Pick<ChatResult, "campaign" | "post">>>({});
@@ -77,16 +78,16 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const messages = history ?? [];
   return (
     <div className="space-y-4">
-      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+      <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1">
         <button
           type="button"
-          onClick={() => setSubTab("chat")}
+          onClick={() => setSubTab("copilot")}
           className={cx(
             "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "chat" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
+            subTab === "copilot" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
           )}
         >
-          <MessageSquare className="size-3.5" /> Growth Chat
+          <Sparkles className="size-3.5" /> Growth Copilot
         </button>
         <button
           type="button"
@@ -98,9 +99,21 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         >
           <Bot className="size-3.5" /> Agent Orchestrator
         </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("chat")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+            subTab === "chat" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
+          )}
+        >
+          <MessageSquare className="size-3.5" /> Classic Chat
+        </button>
       </div>
 
-      {subTab === "orchestrator" ? (
+      {subTab === "copilot" ? (
+        <GrowthCopilotCard />
+      ) : subTab === "orchestrator" ? (
         <AgentOrchestratorCard />
       ) : (
     <Card className="flex h-[calc(100vh-310px)] min-h-[460px] flex-col">
