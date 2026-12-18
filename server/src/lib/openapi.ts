@@ -3249,6 +3249,46 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/anomalies": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Anomaly Detection Engine policy, System Stability Score, live 7d vs 21d baseline diagnostics, and active anomaly alerts",
+          responses: { "200": { description: "Anomaly detection state and diagnostics" } },
+        },
+      },
+      "/agents/anomalies/config": {
+        put: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update anomaly sensitivity, AI credit burn spike multiplier, low-credit threshold, and critical alert notifications (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated anomaly detection policy" } },
+        },
+      },
+      "/agents/anomalies/scan": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run live anomaly scan across revenue, orders, CRM leads, negative reviews, AI credit burn, and message delivery failures (requires workspace.marketing.manage)",
+          responses: { "201": { description: "Scan run and newly detected anomalies" } },
+        },
+      },
+      "/agents/anomalies/alerts/{alertId}/status": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Acknowledge or resolve an open anomaly alert (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated alert status" }, "404": { description: "Alert not found" } },
+        },
+      },
+      "/agents/anomalies/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export detected anomaly alerts as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

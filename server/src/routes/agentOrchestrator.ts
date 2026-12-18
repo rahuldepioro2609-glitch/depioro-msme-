@@ -95,6 +95,16 @@ import {
   renderExecutiveReportWhatsApp,
   type ExecReportDeliveryRecord,
 } from "../lib/executiveReportDispatch.js";
+import {
+  ANOMALY_DETECTION_RULE_TYPE,
+  ANOMALY_SENSITIVITIES,
+  computeAnomalySummary,
+  evaluateWorkspaceAnomalies,
+  formatAnomaliesCsv,
+  normalizeAnomalyConfig,
+  type AnomalyAlert,
+  type AnomalyScanRun,
+} from "../lib/anomalyDetection.js";
 import { email } from "../providers/email.js";
 import { whatsapp } from "../providers/whatsapp.js";
 import { biz } from "../lib/auth.js";
@@ -3009,5 +3019,364 @@ agentOrchestratorRouter.get("/reports/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-exec-report-history.csv"');
+  res.send(csv);
+});
+
+// ── Phase 129: Anomaly Detection Engine (Traffic, Review & Credit Burn Alerts) ──
+
+const anomalyConfigUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  sensitivity: z.enum(ANOMALY_SENSITIVITIES).optional(),
+  creditBurnSpikeMultiplier: z.number().min(1.3).max(5).optional(),
+  lowCreditWarningThreshold: z.number().int().min(5).max(500).optional(),
+  notifyOnCritical: z.boolean().optional(),
+});
+
+const anomalyAlertStatusSchema = z.object({
+  status: z.enum(["ACKNOWLEDGED", "RESOLVED"]),
+  resolutionNote: z.string().trim().max(300).optional(),
+});
+
+async function loadAnomalyLiveSignals(business: { id: string; name: string; aiCredits: number }) {
+  const now = new Date();
+  const msDay = 24 * 60 * 60 * 1000;
+  const sevenDaysAgo = new Date(now.getTime() - 7 * msDay);
+  const twentyEightDaysAgo = new Date(now.getTime() - 28 * msDay);
+
+  const [invoices, orders, leads, reviews, creditBurns, messages] = await Promise.all([
+    prisma.invoice.findMany({
+      where: { businessId: business.id, status: "PAID", updatedAt: { gte: twentyEightDaysAgo } },
+      select: { total: true, updatedAt: true },
+      take: 3000,
+    }),
+    prisma.order.findMany({
+      where: { businessId: business.id, status: { not: "CANCELLED" }, createdAt: { gte: twentyEightDaysAgo } },
+      select: { total: true, createdAt: true },
+      take: 3000,
+    }),
+    prisma.crmLead.findMany({
+      where: { businessId: business.id, createdAt: { gte: twentyEightDaysAgo } },
+      select: { createdAt: true },
+      take: 2000,
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId: business.id },
+      select: { rating: true, createdAt: true },
+      take: 1000,
+    }),
+    prisma.aiCreditLedger.findMany({
+      where: { businessId: business.id, delta: { lt: 0 }, createdAt: { gte: twentyEightDaysAgo } },
+      select: { delta: true, createdAt: true },
+      take: 2000,
+    }),
+    prisma.messageLog.findMany({
+      where: { businessId: business.id, createdAt: { gte: sevenDaysAgo } },
+      select: { status: true },
+      take: 2000,
+    }),
+  ]);
+
+  let revenueLast7dPaise = 0;
+  let revenuePrior21dPaise = 0;
+  for (const inv of invoices) {
+    if (inv.updatedAt.getTime() >= sevenDaysAgo.getTime()) revenueLast7dPaise += inv.total;
+    else revenuePrior21dPaise += inv.total;
+  }
+
+  let ordersLast7d = 0;
+  let ordersPrior21d = 0;
+  for (const ord of orders) {
+    if (ord.createdAt.getTime() >= sevenDaysAgo.getTime()) {
+      revenueLast7dPaise += ord.total;
+      ordersLast7d += 1;
+    } else {
+      revenuePrior21dPaise += ord.total;
+      ordersPrior21d += 1;
+    }
+  }
+
+  let leadsLast7d = 0;
+  let leadsPrior21d = 0;
+  for (const l of leads) {
+    if (l.createdAt.getTime() >= sevenDaysAgo.getTime()) leadsLast7d += 1;
+    else leadsPrior21d += 1;
+  }
+
+  const recentReviews = reviews.filter((r) => r.createdAt.getTime() >= sevenDaysAgo.getTime());
+  const lowStarReviewsLast7d = recentReviews.filter((r) => r.rating <= 3).length;
+  const avgRatingLast7d =
+    recentReviews.length > 0
+      ? recentReviews.reduce((s, r) => s + r.rating, 0) / recentReviews.length
+      : null;
+  const avgRatingHistorical =
+    reviews.length > 0 ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length : 0;
+
+  let creditsBurnedLast7d = 0;
+  let creditsBurnedPrior21d = 0;
+  for (const c of creditBurns) {
+    const used = Math.abs(c.delta);
+    if (c.createdAt.getTime() >= sevenDaysAgo.getTime()) creditsBurnedLast7d += used;
+    else creditsBurnedPrior21d += used;
+  }
+
+  const messagesSentLast7d = messages.filter((m) => m.status === "SENT").length;
+  const messagesFailedLast7d = messages.filter((m) => m.status === "FAILED").length;
+
+  return {
+    businessName: business.name,
+    revenueLast7dPaise,
+    revenueBaselineWeeklyPaise: Math.round(revenuePrior21dPaise / 3),
+    ordersLast7d,
+    ordersBaselineWeekly: Math.round((ordersPrior21d / 3) * 10) / 10,
+    leadsLast7d,
+    leadsBaselineWeekly: Math.round((leadsPrior21d / 3) * 10) / 10,
+    lowStarReviewsLast7d,
+    avgRatingLast7d,
+    avgRatingHistorical,
+    aiCreditsBalance: business.aiCredits,
+    creditsBurnedLast7d,
+    creditsBurnedBaselineWeekly: Math.round((creditsBurnedPrior21d / 3) * 10) / 10,
+    messagesSentLast7d,
+    messagesFailedLast7d,
+    now,
+  };
+}
+
+// GET /api/agents/anomalies — anomaly detector config, live stability score & alert queue
+agentOrchestratorRouter.get("/anomalies", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: ANOMALY_DETECTION_RULE_TYPE } },
+  });
+  const config = normalizeAnomalyConfig(rule?.config);
+  const signals = await loadAnomalyLiveSignals(b);
+  const liveEval = evaluateWorkspaceAnomalies(signals, config);
+  const summary = computeAnomalySummary(config, liveEval.stabilityScore);
+
+  res.json({
+    config: {
+      enabled: config.enabled,
+      sensitivity: config.sensitivity,
+      creditBurnSpikeMultiplier: config.creditBurnSpikeMultiplier,
+      lowCreditWarningThreshold: config.lowCreditWarningThreshold,
+      notifyOnCritical: config.notifyOnCritical,
+      lastScanAt: config.lastScanAt,
+    },
+    summary,
+    liveDiagnostics: liveEval.diagnostics,
+    runs: config.runs.slice(0, 15),
+    alerts: config.alerts.slice(0, 60),
+  });
+});
+
+// PUT /api/agents/anomalies/config — update anomaly sensitivity & credit burn thresholds
+agentOrchestratorRouter.put(
+  "/anomalies/config",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const body = anomalyConfigUpdateSchema.parse(req.body ?? {});
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: ANOMALY_DETECTION_RULE_TYPE } },
+    });
+    const current = normalizeAnomalyConfig(existing?.config);
+    const merged = normalizeAnomalyConfig({ ...current, ...body });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: ANOMALY_DETECTION_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: ANOMALY_DETECTION_RULE_TYPE,
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        enabled: merged.enabled,
+        config: merged as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "ANOMALY_CONFIG_UPDATED",
+        targetType: "AutomationRule",
+        meta: {
+          enabled: merged.enabled,
+          sensitivity: merged.sensitivity,
+          creditBurnSpikeMultiplier: merged.creditBurnSpikeMultiplier,
+          lowCreditWarningThreshold: merged.lowCreditWarningThreshold,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ config: merged });
+  },
+);
+
+// POST /api/agents/anomalies/scan — run live anomaly detection scan & persist deduplicated alerts
+agentOrchestratorRouter.post(
+  "/anomalies/scan",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const existing = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: ANOMALY_DETECTION_RULE_TYPE } },
+    });
+    const current = normalizeAnomalyConfig(existing?.config);
+    if (!current.enabled) {
+      throw new HttpError(400, "Anomaly Detection Engine is paused. Enable it to run scans.");
+    }
+
+    const signals = await loadAnomalyLiveSignals(b);
+    const evaluation = evaluateWorkspaceAnomalies(signals, current);
+    const now = new Date();
+    const nowIso = now.toISOString();
+
+    const activeFingerprints = new Set(
+      current.alerts.filter((a) => a.status === "OPEN" || a.status === "ACKNOWLEDGED").map((a) => a.fingerprint),
+    );
+    const newAlerts: AnomalyAlert[] = [];
+    for (const cand of evaluation.candidates) {
+      if (activeFingerprints.has(cand.fingerprint)) continue;
+      newAlerts.push({
+        id: `anm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        ...cand,
+        status: "OPEN",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    const criticalCount = newAlerts.filter((a) => a.severity === "CRITICAL").length;
+    const run: AnomalyScanRun = {
+      id: `arun_${Date.now().toString(36)}`,
+      ranAt: nowIso,
+      stabilityScore: evaluation.stabilityScore,
+      grade: evaluation.grade,
+      detectedCount: evaluation.candidates.length,
+      newAlertsCount: newAlerts.length,
+      criticalCount,
+    };
+
+    const nextConfig = normalizeAnomalyConfig({
+      ...current,
+      lastScanAt: nowIso,
+      lastStabilityScore: evaluation.stabilityScore,
+      runs: [run, ...current.runs].slice(0, 30),
+      alerts: [...newAlerts, ...current.alerts].slice(0, 100),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: ANOMALY_DETECTION_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: ANOMALY_DETECTION_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        lastRunAt: now,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    if (criticalCount > 0 && current.notifyOnCritical) {
+      await prisma.notification.create({
+        data: {
+          businessId: b.id,
+          title: `Anomaly Engine flagged ${criticalCount} critical alert(s)`,
+          body: `System Stability Score is ${evaluation.stabilityScore}/100 (${evaluation.grade}). Inspect anomalies in AI Assistant.`,
+          type: "WARNING",
+          link: "/ai?tab=assistant",
+        },
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "ANOMALY_SCAN_COMPLETED",
+        targetType: "AutomationRule",
+        meta: {
+          stabilityScore: evaluation.stabilityScore,
+          detectedCount: evaluation.candidates.length,
+          newAlertsCount: newAlerts.length,
+          criticalCount,
+        },
+        ip: req.ip,
+      },
+    });
+
+    res.status(201).json({ run, newAlerts });
+  },
+);
+
+// POST /api/agents/anomalies/alerts/:alertId/status — acknowledge or resolve an anomaly alert
+agentOrchestratorRouter.post(
+  "/anomalies/alerts/:alertId/status",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const alertId = param(req, "alertId");
+    const body = anomalyAlertStatusSchema.parse(req.body ?? {});
+    const rule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: ANOMALY_DETECTION_RULE_TYPE } },
+    });
+    const current = normalizeAnomalyConfig(rule?.config);
+    if (!current.alerts.some((a) => a.id === alertId)) {
+      throw new HttpError(404, "Anomaly alert not found");
+    }
+    const nowIso = new Date().toISOString();
+    const nextConfig = normalizeAnomalyConfig({
+      ...current,
+      alerts: current.alerts.map((a) =>
+        a.id === alertId
+          ? { ...a, status: body.status, resolutionNote: body.resolutionNote, updatedAt: nowIso }
+          : a,
+      ),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: ANOMALY_DETECTION_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: ANOMALY_DETECTION_RULE_TYPE,
+        enabled: nextConfig.enabled,
+        config: nextConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextConfig as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "ANOMALY_ALERT_STATUS_UPDATED",
+        targetType: "AutomationRule",
+        meta: { alertId, status: body.status },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true, status: body.status });
+  },
+);
+
+// GET /api/agents/anomalies/export — OWASP formula-safe CSV export of anomaly alerts
+agentOrchestratorRouter.get("/anomalies/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: ANOMALY_DETECTION_RULE_TYPE } },
+  });
+  const config = normalizeAnomalyConfig(rule?.config);
+  const csv = formatAnomaliesCsv(config.alerts);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-anomaly-alerts.csv"');
   res.send(csv);
 });
