@@ -955,6 +955,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/billing/lifecycle/status": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get workspace 14-day free trial eligibility, scheduled downgrade, 4-stage dunning state, and lifecycle event history",
+          responses: { "200": { description: "Subscription lifecycle status" } },
+        },
+      },
+      "/billing/lifecycle/proration-preview": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Calculate exact integer minor-unit proration quote for upgrading, downgrading, or switching billing cycle",
+          responses: { "200": { description: "Proration quote" } },
+        },
+      },
+      "/billing/lifecycle/trial/start": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Start a 14-day free trial on a paid plan with trial AI credits, notification, and audit trail (requires workspace.billing)",
+          responses: { "201": { description: "Trial activated" }, "409": { description: "Not eligible for trial" } },
+        },
+      },
+      "/billing/lifecycle/change-plan": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Apply an immediate prorated upgrade/cycle switch or schedule an end-of-period downgrade (requires workspace.billing)",
+          responses: { "200": { description: "Plan change applied or scheduled" } },
+        },
+      },
+      "/billing/lifecycle/dunning/simulate": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Simulate or advance the 4-stage dunning recovery workflow (TRIGGER_FAILURE, ADVANCE_STAGE, RECOVER; requires workspace.billing)",
+          responses: { "200": { description: "Updated dunning stage and evaluation" } },
+        },
+      },
+      "/billing/lifecycle/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export subscription lifecycle history (trials, proration, downgrades, dunning) as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],

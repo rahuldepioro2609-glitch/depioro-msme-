@@ -62,6 +62,17 @@ import {
   resolveMultiCurrencyPlanQuote,
   verifyStripeWebhookSignature,
 } from "../lib/stripeBilling.js";
+import {
+  DEFAULT_TRIAL_DAYS,
+  SUBSCRIPTION_LIFECYCLE_RULE_TYPE,
+  advanceDunningState,
+  calculateProrationQuote,
+  evaluateDunningCase,
+  evaluateTrialEligibility,
+  formatLifecycleHistoryCsv,
+  normalizeLifecycleState,
+  type SubscriptionLifecycleState,
+} from "../lib/subscriptionLifecycleOps.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
 import { adjustCreditsInTx, getCreditCosts } from "../services/credits.js";
 
@@ -398,6 +409,450 @@ billingRouter.get("/invoices/register/export", async (req, res) => {
   const csv = formatGstInvoiceRegisterCsv(summary);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-gstr1-invoice-register.csv"');
+  res.send(csv);
+});
+
+async function loadWorkspaceLifecycleState(businessId: string): Promise<SubscriptionLifecycleState> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE } },
+  });
+  return normalizeLifecycleState(rule?.config);
+}
+
+async function saveWorkspaceLifecycleState(businessId: string, state: SubscriptionLifecycleState) {
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId, type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE } },
+    update: { enabled: true, config: state as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId,
+      type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE,
+      enabled: true,
+      config: state as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+}
+
+billingRouter.get("/lifecycle/status", async (req, res) => {
+  const b = biz(req);
+  const [sub, plans, state] = await Promise.all([
+    prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } }),
+    prisma.plan.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
+    loadWorkspaceLifecycleState(b.id),
+  ]);
+  const currentPlanCode = sub?.plan?.code ?? "FREE";
+  const trial = evaluateTrialEligibility({
+    currentPlanCode,
+    subscriptionStatus: sub?.status ?? null,
+    state,
+  });
+  const dunning = evaluateDunningCase(state);
+  res.json({
+    currentPlanCode,
+    currentPlanName: sub?.plan?.name ?? "Free",
+    currentCycle: sub?.billingCycle ?? "MONTHLY",
+    subscriptionStatus: sub?.status ?? "ACTIVE",
+    currentPeriodStart: sub?.currentPeriodStart ?? null,
+    currentPeriodEnd: sub?.currentPeriodEnd ?? null,
+    plans: plans.map((p) => ({
+      code: p.code,
+      name: p.name,
+      monthlyPrice: p.monthlyPrice,
+      annualPrice: p.annualPrice,
+      monthlyCredits: p.monthlyCredits,
+    })),
+    trial,
+    dunning,
+    state,
+  });
+});
+
+billingRouter.post("/lifecycle/proration-preview", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      targetPlanCode: z.enum(["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]),
+      targetCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+    })
+    .parse(req.body ?? {});
+
+  const [sub, plans] = await Promise.all([
+    prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } }),
+    prisma.plan.findMany({ where: { active: true } }),
+  ]);
+  const freePlan = plans.find((p) => p.code === "FREE");
+  const currentPlan = sub?.plan ?? freePlan;
+  const targetPlan = plans.find((p) => p.code === body.targetPlanCode);
+  if (!currentPlan || !targetPlan) throw notFound("Plan");
+
+  const now = new Date();
+  const currentCycle = sub?.billingCycle ?? "MONTHLY";
+  const periodStart = sub?.currentPeriodStart ?? now;
+  const periodEnd =
+    sub?.currentPeriodEnd ?? new Date(now.getTime() + (currentCycle === "ANNUAL" ? 365 : 30) * 86400_000);
+
+  const quote = calculateProrationQuote({
+    currentPlan: {
+      code: currentPlan.code,
+      name: currentPlan.name,
+      monthlyPrice: currentPlan.monthlyPrice,
+      annualPrice: currentPlan.annualPrice,
+      monthlyCredits: currentPlan.monthlyCredits,
+    },
+    currentCycle,
+    currentPeriodStart: periodStart,
+    currentPeriodEnd: periodEnd,
+    targetPlan: {
+      code: targetPlan.code,
+      name: targetPlan.name,
+      monthlyPrice: targetPlan.monthlyPrice,
+      annualPrice: targetPlan.annualPrice,
+      monthlyCredits: targetPlan.monthlyCredits,
+    },
+    targetCycle: body.targetCycle,
+    now,
+  });
+
+  res.json({ ok: true, quote });
+});
+
+billingRouter.post("/lifecycle/trial/start", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      planCode: z.enum(["STARTER", "PROFESSIONAL", "BUSINESS"]).default("PROFESSIONAL"),
+    })
+    .parse(req.body ?? {});
+
+  const [sub, plan, state] = await Promise.all([
+    prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } }),
+    prisma.plan.findUnique({ where: { code: body.planCode } }),
+    loadWorkspaceLifecycleState(b.id),
+  ]);
+  if (!plan || !plan.active) throw notFound("Plan");
+
+  const eligibility = evaluateTrialEligibility({
+    currentPlanCode: sub?.plan?.code ?? "FREE",
+    subscriptionStatus: sub?.status ?? null,
+    state,
+  });
+  if (!eligibility.eligible) {
+    throw new HttpError(409, eligibility.reason);
+  }
+
+  const now = new Date();
+  const trialEnds = new Date(now.getTime() + DEFAULT_TRIAL_DAYS * 86400_000);
+  const trialCredits = Math.min(plan.monthlyCredits, Math.max(50, Math.round(plan.monthlyCredits * 0.5)));
+  const nextState: SubscriptionLifecycleState = {
+    ...state,
+    trialUsed: true,
+    trialPlanCode: plan.code,
+    trialStartedAt: now.toISOString(),
+    trialEndsAt: trialEnds.toISOString(),
+    history: [
+      {
+        id: `lc_${Date.now()}_trial`,
+        timestamp: now.toISOString(),
+        event: "TRIAL_STARTED",
+        detail: `Started ${DEFAULT_TRIAL_DAYS}-day free trial on ${plan.name} (+${trialCredits} AI credits)`,
+        amountPaise: 0,
+        creditsDelta: trialCredits,
+        stage: state.dunningStage,
+      },
+      ...state.history,
+    ].slice(0, 50),
+  };
+
+  const result = await prisma.$transaction(async (tx) => {
+    const updatedSub = await tx.subscription.upsert({
+      where: { businessId: b.id },
+      update: {
+        planId: plan.id,
+        billingCycle: "MONTHLY",
+        status: "ACTIVE",
+        cancelAtPeriodEnd: false,
+        currentPeriodStart: now,
+        currentPeriodEnd: trialEnds,
+      },
+      create: {
+        businessId: b.id,
+        planId: plan.id,
+        billingCycle: "MONTHLY",
+        status: "ACTIVE",
+        cancelAtPeriodEnd: false,
+        currentPeriodStart: now,
+        currentPeriodEnd: trialEnds,
+      },
+      include: { plan: true },
+    });
+    const creditTx = await adjustCreditsInTx(tx, b.id, trialCredits, "PLAN_GRANT", {
+      source: "FREE_TRIAL_START",
+      planCode: plan.code,
+      trialDays: DEFAULT_TRIAL_DAYS,
+    });
+    await tx.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE } },
+      update: { enabled: true, config: nextState as unknown as Prisma.InputJsonValue, lastRunAt: now },
+      create: {
+        businessId: b.id,
+        type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE,
+        enabled: true,
+        config: nextState as unknown as Prisma.InputJsonValue,
+        lastRunAt: now,
+      },
+    });
+    await tx.notification.create({
+      data: {
+        businessId: b.id,
+        title: `${DEFAULT_TRIAL_DAYS}-day ${plan.name} trial activated`,
+        body: `Enjoy ${plan.name} features with +${trialCredits} trial AI credits until ${trialEnds.toISOString().slice(0, 10)}.`,
+        type: "SUCCESS",
+        link: "/billing",
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "SUBSCRIPTION_TRIAL_STARTED",
+        targetType: "Subscription",
+        targetId: updatedSub.id,
+        meta: { planCode: plan.code, trialDays: DEFAULT_TRIAL_DAYS, trialCredits } as Prisma.InputJsonValue,
+      },
+    });
+    return { subscription: updatedSub, balanceAfter: creditTx.balanceAfter };
+  });
+
+  res.status(201).json({
+    ok: true,
+    trialCreditsGranted: trialCredits,
+    trialEndsAt: trialEnds.toISOString(),
+    subscription: result.subscription,
+    balanceAfter: result.balanceAfter,
+    state: nextState,
+  });
+});
+
+billingRouter.post("/lifecycle/change-plan", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      targetPlanCode: z.enum(["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]),
+      targetCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+    })
+    .parse(req.body ?? {});
+
+  const [sub, plans, state] = await Promise.all([
+    prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } }),
+    prisma.plan.findMany({ where: { active: true } }),
+    loadWorkspaceLifecycleState(b.id),
+  ]);
+  const freePlan = plans.find((p) => p.code === "FREE");
+  const currentPlan = sub?.plan ?? freePlan;
+  const targetPlan = plans.find((p) => p.code === body.targetPlanCode);
+  if (!currentPlan || !targetPlan) throw notFound("Plan");
+
+  const now = new Date();
+  const currentCycle = sub?.billingCycle ?? "MONTHLY";
+  const periodStart = sub?.currentPeriodStart ?? now;
+  const periodEnd =
+    sub?.currentPeriodEnd ?? new Date(now.getTime() + (currentCycle === "ANNUAL" ? 365 : 30) * 86400_000);
+
+  const quote = calculateProrationQuote({
+    currentPlan: {
+      code: currentPlan.code,
+      name: currentPlan.name,
+      monthlyPrice: currentPlan.monthlyPrice,
+      annualPrice: currentPlan.annualPrice,
+      monthlyCredits: currentPlan.monthlyCredits,
+    },
+    currentCycle,
+    currentPeriodStart: periodStart,
+    currentPeriodEnd: periodEnd,
+    targetPlan: {
+      code: targetPlan.code,
+      name: targetPlan.name,
+      monthlyPrice: targetPlan.monthlyPrice,
+      annualPrice: targetPlan.annualPrice,
+      monthlyCredits: targetPlan.monthlyCredits,
+    },
+    targetCycle: body.targetCycle,
+    now,
+  });
+
+  if (quote.kind === "SAME_PLAN") {
+    return res.json({ ok: true, quote, applied: false, message: "Already on the selected plan and cycle." });
+  }
+
+  if (quote.kind === "DOWNGRADE") {
+    const nextState: SubscriptionLifecycleState = {
+      ...state,
+      scheduledDowngradePlanCode: targetPlan.code,
+      scheduledDowngradeCycle: body.targetCycle,
+      scheduledDowngradeEffectiveAt: periodEnd.toISOString(),
+      history: [
+        {
+          id: `lc_${Date.now()}_dwn`,
+          timestamp: now.toISOString(),
+          event: "DOWNGRADE_SCHEDULED",
+          detail: `Scheduled downgrade to ${targetPlan.name} (${body.targetCycle}) effective ${periodEnd.toISOString().slice(0, 10)}`,
+          amountPaise: 0,
+          creditsDelta: 0,
+          stage: state.dunningStage,
+        },
+        ...state.history,
+      ].slice(0, 50),
+    };
+    await saveWorkspaceLifecycleState(b.id, nextState);
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "SUBSCRIPTION_DOWNGRADE_SCHEDULED",
+        targetType: "Subscription",
+        targetId: sub?.id ?? b.id,
+        meta: { targetPlanCode: targetPlan.code, targetCycle: body.targetCycle, effectiveAt: periodEnd.toISOString() } as Prisma.InputJsonValue,
+      },
+    });
+    return res.json({ ok: true, applied: true, scheduled: true, quote, state: nextState });
+  }
+
+  const nextPeriodEnd = new Date(now.getTime() + (body.targetCycle === "ANNUAL" ? 365 : 30) * 86400_000);
+  const nextState: SubscriptionLifecycleState = {
+    ...state,
+    scheduledDowngradePlanCode: null,
+    scheduledDowngradeCycle: null,
+    scheduledDowngradeEffectiveAt: null,
+    history: [
+      {
+        id: `lc_${Date.now()}_upg`,
+        timestamp: now.toISOString(),
+        event: quote.kind === "UPGRADE" ? "PLAN_UPGRADED_PRORATED" : "BILLING_CYCLE_SWITCHED",
+        detail: quote.summary,
+        amountPaise: quote.netDueNowPaise,
+        creditsDelta: quote.proratedAiCreditsDelta,
+        stage: "HEALTHY",
+      },
+      ...state.history,
+    ].slice(0, 50),
+  };
+
+  const settled = await prisma.$transaction(async (tx) => {
+    const updatedSub = await tx.subscription.upsert({
+      where: { businessId: b.id },
+      update: {
+        planId: targetPlan.id,
+        billingCycle: body.targetCycle,
+        status: "ACTIVE",
+        cancelAtPeriodEnd: false,
+        currentPeriodStart: now,
+        currentPeriodEnd: nextPeriodEnd,
+      },
+      create: {
+        businessId: b.id,
+        planId: targetPlan.id,
+        billingCycle: body.targetCycle,
+        status: "ACTIVE",
+        cancelAtPeriodEnd: false,
+        currentPeriodStart: now,
+        currentPeriodEnd: nextPeriodEnd,
+      },
+      include: { plan: true },
+    });
+    let balanceAfter = b.aiCredits;
+    if (quote.proratedAiCreditsDelta > 0) {
+      const c = await adjustCreditsInTx(tx, b.id, quote.proratedAiCreditsDelta, "PLAN_GRANT", {
+        source: "PRORATED_UPGRADE",
+        fromPlan: currentPlan.code,
+        toPlan: targetPlan.code,
+        netDueNowPaise: quote.netDueNowPaise,
+      });
+      balanceAfter = c.balanceAfter;
+    }
+    await tx.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE } },
+      update: { enabled: true, config: nextState as unknown as Prisma.InputJsonValue, lastRunAt: now },
+      create: {
+        businessId: b.id,
+        type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE,
+        enabled: true,
+        config: nextState as unknown as Prisma.InputJsonValue,
+        lastRunAt: now,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: quote.kind === "UPGRADE" ? "SUBSCRIPTION_PRORATED_UPGRADE" : "SUBSCRIPTION_CYCLE_SWITCHED",
+        targetType: "Subscription",
+        targetId: updatedSub.id,
+        meta: quote as unknown as Prisma.InputJsonValue,
+      },
+    });
+    return { subscription: updatedSub, balanceAfter };
+  });
+
+  res.json({ ok: true, applied: true, scheduled: false, quote, subscription: settled.subscription, balanceAfter: settled.balanceAfter, state: nextState });
+});
+
+billingRouter.post("/lifecycle/dunning/simulate", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      action: z.enum(["TRIGGER_FAILURE", "ADVANCE_STAGE", "RECOVER"]),
+      reason: z.string().trim().max(240).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const prev = await loadWorkspaceLifecycleState(b.id);
+  const next = advanceDunningState(prev, body.action, { reason: body.reason });
+  const evaluation = evaluateDunningCase(next);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE } },
+      update: { enabled: true, config: next as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+      create: {
+        businessId: b.id,
+        type: SUBSCRIPTION_LIFECYCLE_RULE_TYPE,
+        enabled: true,
+        config: next as unknown as Prisma.InputJsonValue,
+        lastRunAt: new Date(),
+      },
+    });
+    if (evaluation.notificationSeverity !== "NONE") {
+      await tx.notification.create({
+        data: {
+          businessId: b.id,
+          title: `Dunning alert: ${evaluation.stage.replace(/_/g, " ")}`,
+          body: evaluation.recommendedAction,
+          type: evaluation.notificationSeverity,
+          link: "/billing",
+        },
+      });
+    }
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: `DUNNING_${body.action}`,
+        targetType: "Business",
+        targetId: b.id,
+        meta: { stage: evaluation.stage, attempts: evaluation.attemptNumber, shouldAutoDowngrade: evaluation.shouldAutoDowngrade } as Prisma.InputJsonValue,
+      },
+    });
+  });
+
+  res.json({ ok: true, state: next, dunning: evaluation });
+});
+
+billingRouter.get("/lifecycle/export", async (req, res) => {
+  const b = biz(req);
+  const state = await loadWorkspaceLifecycleState(b.id);
+  const csv = formatLifecycleHistoryCsv(state.history);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-subscription-lifecycle.csv"');
   res.send(csv);
 });
 

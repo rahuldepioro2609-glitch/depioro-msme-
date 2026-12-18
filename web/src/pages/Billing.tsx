@@ -6,6 +6,7 @@ import { CreditTopupForecastCard } from "../components/CreditTopupForecastCard";
 import { GstInvoiceRegisterCard } from "../components/GstInvoiceRegisterCard";
 import { InternationalBillingCard } from "../components/InternationalBillingCard";
 import { RazorpaySubscriptionLifecycleCard } from "../components/RazorpaySubscriptionLifecycleCard";
+import { SubscriptionLifecycleOpsCard } from "../components/SubscriptionLifecycleOpsCard";
 import { WorkspaceEntitlementsCard } from "../components/WorkspaceEntitlementsCard";
 import { Badge, Button, Card, ConfirmModal, EmptyState, Modal, PageHeader, Spinner, StatCard, cx, errorText, useToast } from "../components/ui";
 import { api, post } from "../lib/api";
@@ -119,6 +120,7 @@ export function BillingPage() {
       qc.invalidateQueries({ queryKey: ["billing-overview", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-integrity", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-gst-register", business.id] }),
+      qc.invalidateQueries({ queryKey: ["billing-lifecycle", business.id] }),
       qc.invalidateQueries({ queryKey: ["billing-plans"] }),
       refresh(),
     ]);
@@ -299,6 +301,7 @@ export function BillingPage() {
           </div>
 
           <CreditTopupForecastCard />
+          <SubscriptionLifecycleOpsCard />
           <GstInvoiceRegisterCard onOpenInvoice={(id) => setInvoiceId(id)} />
           <WorkspaceEntitlementsCard />
           <RazorpaySubscriptionLifecycleCard />
