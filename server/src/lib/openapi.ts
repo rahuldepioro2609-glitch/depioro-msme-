@@ -3003,6 +3003,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agents/seo": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Autonomous Local SEO Agent policy, live 5-pillar signal diagnostics, SEO health score, run history, and prioritized action queue",
+          responses: { "200": { description: "Autonomous SEO agent state" } },
+        },
+      },
+      "/agents/seo/config": {
+        put: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update Autonomous Local SEO Agent cadence, target city, focus areas, and low-risk auto-queue policy (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Updated SEO agent policy" } },
+        },
+      },
+      "/agents/seo/run": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Run an autonomous Local SEO scan across GBP posts, photos, keywords, Geo-Grid SoLV, citations, and reviews (requires workspace.marketing.manage)",
+          responses: { "201": { description: "SEO scan run and newly detected actions" } },
+        },
+      },
+      "/agents/seo/actions/{actionId}/propose": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send an SEO Agent recommendation directly into the Agent Orchestrator Approval Gate (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Proposal ID and auto-approval status" }, "404": { description: "Action not found" } },
+        },
+      },
+      "/agents/seo/actions/{actionId}/dismiss": {
+        post: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Dismiss an open SEO Agent recommendation (requires workspace.marketing.manage)",
+          responses: { "200": { description: "Action dismissed" }, "404": { description: "Action not found" } },
+        },
+      },
+      "/agents/seo/export": {
+        get: {
+          tags: ["AI Agents & BI"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Autonomous Local SEO Agent actions as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

@@ -29,6 +29,17 @@ import {
   normalizeCopilotHistory,
   type CopilotTurn,
 } from "../lib/growthCopilot.js";
+import {
+  SEO_AGENT_CADENCES,
+  SEO_AGENT_FOCUS_AREAS,
+  SEO_AGENT_RULE_TYPE,
+  computeSeoAgentSummary,
+  evaluateLocalSeoSignals,
+  formatSeoAgentActionsCsv,
+  normalizeSeoAgentConfig,
+  type SeoAgentAction,
+  type SeoAgentRun,
+} from "../lib/autonomousSeoAgent.js";
 import { biz } from "../lib/auth.js";
 import { HttpError, param } from "../lib/http.js";
 import { requireWorkspacePermission } from "../lib/rbac.js";
@@ -652,5 +663,482 @@ agentOrchestratorRouter.get("/copilot/export", async (req, res) => {
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-growth-copilot.csv"');
+  res.send(csv);
+});
+
+// ── Phase 123: Autonomous Local SEO Agent ─────────────────────────────────────
+
+const seoConfigUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  cadence: z.enum(SEO_AGENT_CADENCES).optional(),
+  autoQueueLowRisk: z.boolean().optional(),
+  maxRecommendationsPerRun: z.number().int().min(1).max(10).optional(),
+  targetCity: z.string().trim().max(80).optional(),
+  focusAreas: z.array(z.enum(SEO_AGENT_FOCUS_AREAS)).min(1).max(5).optional(),
+});
+
+async function loadLiveLocalSeoSignals(businessId: string, businessName: string, city: string) {
+  const now = new Date();
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+  const [posts, photosCount, keywords, citations, reviews, latestGeo] = await Promise.all([
+    prisma.googlePost.findMany({
+      where: { businessId },
+      select: { createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+    prisma.googleMedia.count({ where: { businessId } }),
+    prisma.keywordRank.findMany({
+      where: { businessId },
+      select: { keyword: true, rank: true },
+      take: 100,
+    }),
+    prisma.localCitation.findMany({
+      where: { businessId },
+      select: { directoryName: true, status: true, napScore: true },
+      take: 50,
+    }),
+    prisma.googleReview.findMany({
+      where: { businessId },
+      select: { rating: true, repliedAt: true },
+      take: 500,
+    }),
+    prisma.geoGridScan.findFirst({
+      where: { businessId },
+      orderBy: { createdAt: "desc" },
+      select: { solv: true, keyword: true },
+    }),
+  ]);
+
+  const latestPostAt = posts[0]?.createdAt ?? null;
+  const daysSinceLastGbpPost = latestPostAt
+    ? Math.max(0, Math.floor((now.getTime() - latestPostAt.getTime()) / (24 * 60 * 60 * 1000)))
+    : null;
+  const totalGbpPosts30d = posts.filter((p) => p.createdAt.getTime() >= thirtyDaysAgo.getTime()).length;
+  const top3KeywordsCount = keywords.filter((k) => k.rank !== null && k.rank >= 1 && k.rank <= 3).length;
+  const droppingKeywords = keywords.filter((k) => k.rank === null || k.rank > 3).slice(0, 5);
+  const citationsVerified = citations.filter((c) => c.status === "VERIFIED").length;
+  const driftedCitations = citations.filter(
+    (c) => c.status === "NEEDS_FIX" || (typeof c.napScore === "number" && c.napScore < 90),
+  );
+  const totalReviews = reviews.length;
+  const avgRating =
+    totalReviews > 0 ? reviews.reduce((s, r) => s + r.rating, 0) / totalReviews : 0;
+  const unrepliedReviewsCount = reviews.filter((r) => !r.repliedAt).length;
+
+  return {
+    businessName,
+    city,
+    daysSinceLastGbpPost,
+    totalGbpPosts30d,
+    totalGbpPhotos: photosCount,
+    trackedKeywordsCount: keywords.length,
+    top3KeywordsCount,
+    droppingKeywords,
+    citationsTotal: citations.length,
+    citationsVerified,
+    driftedCitations,
+    totalReviews,
+    avgRating,
+    unrepliedReviewsCount,
+    latestGeoGridSolv: latestGeo ? latestGeo.solv : null,
+    latestGeoGridKeyword: latestGeo ? latestGeo.keyword : null,
+  };
+}
+
+// GET /api/agents/seo — autonomous Local SEO agent state, live diagnostics & action queue
+agentOrchestratorRouter.get("/seo", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+  });
+  const config = normalizeSeoAgentConfig(rule?.config);
+  const signals = await loadLiveLocalSeoSignals(b.id, b.name, config.targetCity || b.city || "");
+  const liveEval = evaluateLocalSeoSignals(signals, config.focusAreas, config.maxRecommendationsPerRun);
+  const summary = computeSeoAgentSummary(config, liveEval.seoHealthScore);
+
+  res.json({
+    config: {
+      enabled: config.enabled,
+      cadence: config.cadence,
+      autoQueueLowRisk: config.autoQueueLowRisk,
+      maxRecommendationsPerRun: config.maxRecommendationsPerRun,
+      targetCity: config.targetCity || b.city || "",
+      focusAreas: config.focusAreas,
+      lastRunAt: config.lastRunAt,
+    },
+    summary,
+    liveDiagnostics: liveEval.diagnostics,
+    focusAreaCatalog: SEO_AGENT_FOCUS_AREAS,
+    runs: config.runs.slice(0, 15),
+    actions: config.actions.slice(0, 60),
+  });
+});
+
+// PUT /api/agents/seo/config — update autonomous Local SEO agent settings
+agentOrchestratorRouter.put("/seo/config", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const body = seoConfigUpdateSchema.parse(req.body ?? {});
+  const existing = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+  });
+  const current = normalizeSeoAgentConfig(existing?.config);
+  const merged = normalizeSeoAgentConfig({ ...current, ...body });
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+    create: {
+      businessId: b.id,
+      type: SEO_AGENT_RULE_TYPE,
+      enabled: merged.enabled,
+      config: merged as unknown as Prisma.InputJsonValue,
+    },
+    update: {
+      enabled: merged.enabled,
+      config: merged as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "SEO_AGENT_CONFIG_UPDATED",
+      targetType: "AutomationRule",
+      meta: { enabled: merged.enabled, cadence: merged.cadence, autoQueueLowRisk: merged.autoQueueLowRisk },
+      ip: req.ip,
+    },
+  });
+
+  res.json({ config: merged });
+});
+
+// POST /api/agents/seo/run — run autonomous Local SEO scan & generate prioritized recommendations
+agentOrchestratorRouter.post("/seo/run", requireWorkspacePermission("workspace.marketing.manage"), async (req, res) => {
+  const b = biz(req);
+  const existing = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+  });
+  const current = normalizeSeoAgentConfig(existing?.config);
+  if (!current.enabled) {
+    throw new HttpError(400, "Autonomous Local SEO Agent is paused. Enable it to run scans.");
+  }
+
+  const signals = await loadLiveLocalSeoSignals(b.id, b.name, current.targetCity || b.city || "");
+  const evaluation = evaluateLocalSeoSignals(signals, current.focusAreas, current.maxRecommendationsPerRun);
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  const openFingerprints = new Set(
+    current.actions.filter((a) => a.status === "OPEN" || a.status === "PROPOSED").map((a) => a.fingerprint),
+  );
+  const newActions: SeoAgentAction[] = [];
+  let autoQueuedCount = 0;
+
+  const orchRule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+  });
+  let orchConfig = normalizeOrchestratorConfig(orchRule?.config);
+  let orchDirty = false;
+
+  for (const rec of evaluation.recommendations) {
+    if (openFingerprints.has(rec.fingerprint)) continue;
+    const action: SeoAgentAction = {
+      id: `seo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      ...rec,
+      status: "OPEN",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const tool = getToolByKey(rec.toolKey);
+    if (current.autoQueueLowRisk && tool && tool.riskLevel === "LOW" && orchConfig.enabled) {
+      const orchSummary = computeOrchestratorSummary(orchConfig);
+      const gate = evaluateToolApprovalPolicy({
+        config: orchConfig,
+        toolKey: tool.key,
+        autoActionsExecutedToday: orchSummary.autoExecutedToday,
+      });
+      if (gate.allowed) {
+        const prop: AgentActionProposal = {
+          id: `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          agentName: "Autonomous Local SEO Agent",
+          toolKey: tool.key,
+          toolName: tool.name,
+          riskLevel: tool.riskLevel,
+          title: rec.title,
+          rationale: rec.rationale,
+          payloadSummary: rec.payloadSummary,
+          status: gate.requiresApproval ? "PENDING_APPROVAL" : "APPROVED_EXECUTED",
+          autoApproved: !gate.requiresApproval,
+          decisionNote: gate.requiresApproval ? undefined : gate.reason,
+          createdAt: nowIso,
+          decidedAt: gate.requiresApproval ? null : nowIso,
+        };
+        orchConfig = normalizeOrchestratorConfig({
+          ...orchConfig,
+          proposals: [prop, ...orchConfig.proposals].slice(0, 200),
+        });
+        orchDirty = true;
+        action.status = "PROPOSED";
+        action.proposalId = prop.id;
+        autoQueuedCount += 1;
+      }
+    }
+
+    newActions.push(action);
+  }
+
+  const run: SeoAgentRun = {
+    id: `seorun_${Date.now().toString(36)}`,
+    ranAt: nowIso,
+    seoHealthScore: evaluation.seoHealthScore,
+    grade: evaluation.grade,
+    findingsCount: evaluation.recommendations.length,
+    newActionsCount: newActions.length,
+    autoQueuedCount,
+  };
+
+  const nextConfig = normalizeSeoAgentConfig({
+    ...current,
+    lastRunAt: nowIso,
+    lastScore: evaluation.seoHealthScore,
+    runs: [run, ...current.runs].slice(0, 30),
+    actions: [...newActions, ...current.actions].slice(0, 100),
+  });
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+    create: {
+      businessId: b.id,
+      type: SEO_AGENT_RULE_TYPE,
+      enabled: nextConfig.enabled,
+      lastRunAt: now,
+      config: nextConfig as unknown as Prisma.InputJsonValue,
+    },
+    update: {
+      lastRunAt: now,
+      config: nextConfig as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  if (orchDirty) {
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: AGENT_ORCHESTRATOR_RULE_TYPE,
+        enabled: orchConfig.enabled,
+        lastRunAt: now,
+        config: orchConfig as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        lastRunAt: now,
+        config: orchConfig as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  const criticalNew = newActions.filter((a) => a.priority === "CRITICAL").length;
+  if (criticalNew > 0) {
+    await prisma.notification.create({
+      data: {
+        businessId: b.id,
+        title: `Local SEO Agent found ${criticalNew} critical issue(s)`,
+        body: `SEO Health Score is ${evaluation.seoHealthScore}/100 (${evaluation.grade}). Review and approve recommended actions.`,
+        type: "WARNING",
+        link: "/ai?tab=assistant",
+      },
+    });
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "SEO_AGENT_RUN_COMPLETED",
+      targetType: "AutomationRule",
+      meta: {
+        seoHealthScore: evaluation.seoHealthScore,
+        newActionsCount: newActions.length,
+        autoQueuedCount,
+      },
+      ip: req.ip,
+    },
+  });
+
+  res.status(201).json({ run, newActions, diagnostics: evaluation.diagnostics });
+});
+
+// POST /api/agents/seo/actions/:actionId/propose — send SEO recommendation into Orchestrator Approval Gate
+agentOrchestratorRouter.post(
+  "/seo/actions/:actionId/propose",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const actionId = param(req, "actionId");
+    const seoRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+    });
+    const seoConfig = normalizeSeoAgentConfig(seoRule?.config);
+    const target = seoConfig.actions.find((a) => a.id === actionId);
+    if (!target) throw new HttpError(404, "SEO agent action not found");
+    if (target.status !== "OPEN") throw new HttpError(400, "Action is no longer open.");
+
+    const tool = getToolByKey(target.toolKey);
+    if (!tool) throw new HttpError(400, `Unknown orchestrator tool "${target.toolKey}"`);
+
+    const orchRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+    });
+    const orchConfig = normalizeOrchestratorConfig(orchRule?.config);
+    const orchSummary = computeOrchestratorSummary(orchConfig);
+    const gate = evaluateToolApprovalPolicy({
+      config: orchConfig,
+      toolKey: tool.key,
+      autoActionsExecutedToday: orchSummary.autoExecutedToday,
+    });
+    if (!gate.allowed) throw new HttpError(403, gate.reason);
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const proposal: AgentActionProposal = {
+      id: `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      agentName: "Autonomous Local SEO Agent",
+      toolKey: tool.key,
+      toolName: tool.name,
+      riskLevel: tool.riskLevel,
+      title: target.title,
+      rationale: target.rationale,
+      payloadSummary: target.payloadSummary,
+      status: gate.requiresApproval ? "PENDING_APPROVAL" : "APPROVED_EXECUTED",
+      autoApproved: !gate.requiresApproval,
+      decisionNote: gate.requiresApproval ? undefined : gate.reason,
+      createdAt: nowIso,
+      decidedAt: gate.requiresApproval ? null : nowIso,
+    };
+
+    const nextOrch = normalizeOrchestratorConfig({
+      ...orchConfig,
+      proposals: [proposal, ...orchConfig.proposals].slice(0, 200),
+    });
+    const nextSeo = normalizeSeoAgentConfig({
+      ...seoConfig,
+      actions: seoConfig.actions.map((a) =>
+        a.id === actionId ? { ...a, status: "PROPOSED", proposalId: proposal.id, updatedAt: nowIso } : a,
+      ),
+    });
+
+    await Promise.all([
+      prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: AGENT_ORCHESTRATOR_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: AGENT_ORCHESTRATOR_RULE_TYPE,
+          enabled: nextOrch.enabled,
+          lastRunAt: now,
+          config: nextOrch as unknown as Prisma.InputJsonValue,
+        },
+        update: { lastRunAt: now, config: nextOrch as unknown as Prisma.InputJsonValue },
+      }),
+      prisma.automationRule.upsert({
+        where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+        create: {
+          businessId: b.id,
+          type: SEO_AGENT_RULE_TYPE,
+          enabled: nextSeo.enabled,
+          config: nextSeo as unknown as Prisma.InputJsonValue,
+        },
+        update: { config: nextSeo as unknown as Prisma.InputJsonValue },
+      }),
+    ]);
+
+    if (gate.requiresApproval && orchConfig.notifyOwnerOnGate) {
+      await prisma.notification.create({
+        data: {
+          businessId: b.id,
+          title: `SEO Agent proposal: ${target.title}`,
+          body: `Requires approval (${tool.riskLevel} risk) in Agent Orchestrator.`,
+          type: "INFO",
+          link: "/ai?tab=assistant",
+        },
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "SEO_AGENT_ACTION_PROPOSED",
+        targetType: "AutomationRule",
+        meta: { actionId, proposalId: proposal.id, autoApproved: proposal.autoApproved },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true, proposalId: proposal.id, autoApproved: proposal.autoApproved });
+  },
+);
+
+// POST /api/agents/seo/actions/:actionId/dismiss — dismiss an SEO recommendation
+agentOrchestratorRouter.post(
+  "/seo/actions/:actionId/dismiss",
+  requireWorkspacePermission("workspace.marketing.manage"),
+  async (req, res) => {
+    const b = biz(req);
+    const actionId = param(req, "actionId");
+    const seoRule = await prisma.automationRule.findUnique({
+      where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+    });
+    const seoConfig = normalizeSeoAgentConfig(seoRule?.config);
+    const exists = seoConfig.actions.some((a) => a.id === actionId);
+    if (!exists) throw new HttpError(404, "SEO agent action not found");
+
+    const nowIso = new Date().toISOString();
+    const nextSeo = normalizeSeoAgentConfig({
+      ...seoConfig,
+      actions: seoConfig.actions.map((a) =>
+        a.id === actionId ? { ...a, status: "DISMISSED", updatedAt: nowIso } : a,
+      ),
+    });
+
+    await prisma.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+      create: {
+        businessId: b.id,
+        type: SEO_AGENT_RULE_TYPE,
+        enabled: nextSeo.enabled,
+        config: nextSeo as unknown as Prisma.InputJsonValue,
+      },
+      update: { config: nextSeo as unknown as Prisma.InputJsonValue },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "SEO_AGENT_ACTION_DISMISSED",
+        targetType: "AutomationRule",
+        meta: { actionId },
+        ip: req.ip,
+      },
+    });
+
+    res.json({ ok: true });
+  },
+);
+
+// GET /api/agents/seo/export — OWASP formula-safe CSV export of SEO agent actions
+agentOrchestratorRouter.get("/seo/export", async (req, res) => {
+  const b = biz(req);
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId: b.id, type: SEO_AGENT_RULE_TYPE } },
+  });
+  const config = normalizeSeoAgentConfig(rule?.config);
+  const csv = formatSeoAgentActionsCsv(config.actions);
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-seo-agent-actions.csv"');
   res.send(csv);
 });
