@@ -63,6 +63,17 @@ import {
   verifyStripeWebhookSignature,
 } from "../lib/stripeBilling.js";
 import {
+  COUPONS_REFERRALS_RULE_TYPE,
+  REFEREE_REWARD_CREDITS,
+  REFERRER_REWARD_CREDITS,
+  formatCouponsReferralsCsv,
+  normalizeCode,
+  normalizeCouponsReferralsState,
+  validateAndPriceCoupon,
+  type CouponDefinition,
+  type CouponsReferralsState,
+} from "../lib/couponsAndReferrals.js";
+import {
   DEFAULT_TRIAL_DAYS,
   SUBSCRIPTION_LIFECYCLE_RULE_TYPE,
   advanceDunningState,
@@ -853,6 +864,325 @@ billingRouter.get("/lifecycle/export", async (req, res) => {
   const csv = formatLifecycleHistoryCsv(state.history);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-subscription-lifecycle.csv"');
+  res.send(csv);
+});
+
+async function loadWorkspacePromosState(businessId: string, businessName: string): Promise<CouponsReferralsState> {
+  const rule = await prisma.automationRule.findUnique({
+    where: { businessId_type: { businessId, type: COUPONS_REFERRALS_RULE_TYPE } },
+  });
+  return normalizeCouponsReferralsState(rule?.config, businessId, businessName);
+}
+
+billingRouter.get("/promos", async (req, res) => {
+  const b = biz(req);
+  const [state, plans] = await Promise.all([
+    loadWorkspacePromosState(b.id, b.name),
+    prisma.plan.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
+  ]);
+  res.json({
+    rewardConfig: {
+      referrerCredits: REFERRER_REWARD_CREDITS,
+      refereeCredits: REFEREE_REWARD_CREDITS,
+    },
+    plans: plans.map((p) => ({
+      code: p.code,
+      name: p.name,
+      monthlyPrice: p.monthlyPrice,
+      annualPrice: p.annualPrice,
+    })),
+    state,
+  });
+});
+
+billingRouter.post("/promos/validate", async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      code: z.string().min(1).max(40),
+      planCode: z.enum(["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]).default("PROFESSIONAL"),
+      billingCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+    })
+    .parse(req.body ?? {});
+
+  const [state, plan] = await Promise.all([
+    loadWorkspacePromosState(b.id, b.name),
+    prisma.plan.findUnique({ where: { code: body.planCode } }),
+  ]);
+  if (!plan) throw notFound("Plan");
+  const amountPaise = body.billingCycle === "ANNUAL" ? plan.annualPrice : plan.monthlyPrice;
+  const result = validateAndPriceCoupon({
+    code: body.code,
+    planCode: plan.code,
+    billingCycle: body.billingCycle,
+    amountPaise,
+    state,
+  });
+  res.json({ ok: result.valid, result });
+});
+
+billingRouter.post("/promos/redeem", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      code: z.string().min(1).max(40),
+      planCode: z.enum(["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]).default("PROFESSIONAL"),
+      billingCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+    })
+    .parse(req.body ?? {});
+
+  const [state, plan] = await Promise.all([
+    loadWorkspacePromosState(b.id, b.name),
+    prisma.plan.findUnique({ where: { code: body.planCode } }),
+  ]);
+  if (!plan) throw notFound("Plan");
+
+  const amountPaise = body.billingCycle === "ANNUAL" ? plan.annualPrice : plan.monthlyPrice;
+  const check = validateAndPriceCoupon({
+    code: body.code,
+    planCode: plan.code,
+    billingCycle: body.billingCycle,
+    amountPaise,
+    state,
+  });
+  if (!check.valid || !check.coupon) {
+    throw new HttpError(400, check.reason);
+  }
+
+  const now = new Date();
+  const nextCoupons = state.coupons.map((c) =>
+    c.code === check.code ? { ...c, redemptionsCount: c.redemptionsCount + 1 } : c,
+  );
+  const nextState: CouponsReferralsState = {
+    ...state,
+    coupons: nextCoupons,
+    redeemedCodes: Array.from(new Set([...state.redeemedCodes, check.code])),
+    redemptions: [
+      {
+        id: `prm_${Date.now()}`,
+        code: check.code,
+        label: check.coupon.label,
+        planCode: plan.code,
+        billingCycle: body.billingCycle,
+        originalAmountPaise: check.originalAmountPaise,
+        discountPaise: check.discountPaise,
+        finalAmountPaise: check.finalAmountPaise,
+        bonusCreditsGranted: check.bonusCredits,
+        redeemedAt: now.toISOString(),
+      },
+      ...state.redemptions,
+    ].slice(0, 50),
+  };
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    let balanceAfter = b.aiCredits;
+    if (check.bonusCredits > 0) {
+      const c = await adjustCreditsInTx(tx, b.id, check.bonusCredits, "TOPUP", {
+        source: "PROMO_CODE",
+        code: check.code,
+      });
+      balanceAfter = c.balanceAfter;
+    }
+    await tx.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: COUPONS_REFERRALS_RULE_TYPE } },
+      update: { enabled: true, config: nextState as unknown as Prisma.InputJsonValue, lastRunAt: now },
+      create: {
+        businessId: b.id,
+        type: COUPONS_REFERRALS_RULE_TYPE,
+        enabled: true,
+        config: nextState as unknown as Prisma.InputJsonValue,
+        lastRunAt: now,
+      },
+    });
+    await tx.notification.create({
+      data: {
+        businessId: b.id,
+        title: `Promo code ${check.code} redeemed`,
+        body: check.summary,
+        type: "SUCCESS",
+        link: "/billing",
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "PROMO_CODE_REDEEMED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: {
+          code: check.code,
+          discountPaise: check.discountPaise,
+          bonusCredits: check.bonusCredits,
+        } as Prisma.InputJsonValue,
+      },
+    });
+    return { balanceAfter };
+  });
+
+  res.status(201).json({ ok: true, result: check, balanceAfter: outcome.balanceAfter, state: nextState });
+});
+
+billingRouter.post("/promos/create", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      code: z.string().min(3).max(24),
+      label: z.string().min(2).max(120),
+      kind: z.enum(["PERCENT", "FLAT_PAISE", "BONUS_CREDITS"]),
+      value: z.number().int().min(1).max(1_000_000),
+      maxDiscountPaise: z.number().int().min(0).nullable().optional(),
+      minAmountPaise: z.number().int().min(0).default(0),
+      maxRedemptions: z.number().int().min(1).max(10_000).default(100),
+      expiresAt: z.string().nullable().optional(),
+    })
+    .parse(req.body ?? {});
+
+  const code = normalizeCode(body.code);
+  const state = await loadWorkspacePromosState(b.id, b.name);
+  if (state.coupons.some((c) => c.code === code)) {
+    throw new HttpError(409, `Promo code "${code}" already exists.`);
+  }
+
+  const created: CouponDefinition = {
+    code,
+    label: body.label.trim(),
+    kind: body.kind,
+    value: body.kind === "PERCENT" ? Math.min(100, body.value) : body.value,
+    maxDiscountPaise: body.kind === "PERCENT" ? (body.maxDiscountPaise ?? null) : body.kind === "FLAT_PAISE" ? body.value : 0,
+    minAmountPaise: body.minAmountPaise,
+    applicablePlans: ["STARTER", "PROFESSIONAL", "BUSINESS"],
+    applicableCycles: ["MONTHLY", "ANNUAL"],
+    expiresAt: body.expiresAt ?? null,
+    maxRedemptions: body.maxRedemptions,
+    redemptionsCount: 0,
+    active: true,
+    system: false,
+  };
+
+  const nextState: CouponsReferralsState = {
+    ...state,
+    coupons: [...state.coupons, created],
+  };
+
+  await prisma.automationRule.upsert({
+    where: { businessId_type: { businessId: b.id, type: COUPONS_REFERRALS_RULE_TYPE } },
+    update: { enabled: true, config: nextState as unknown as Prisma.InputJsonValue, lastRunAt: new Date() },
+    create: {
+      businessId: b.id,
+      type: COUPONS_REFERRALS_RULE_TYPE,
+      enabled: true,
+      config: nextState as unknown as Prisma.InputJsonValue,
+      lastRunAt: new Date(),
+    },
+  });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: b.id,
+      action: "PROMO_CODE_CREATED",
+      targetType: "Business",
+      targetId: b.id,
+      meta: created as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  res.status(201).json({ ok: true, coupon: created, state: nextState });
+});
+
+billingRouter.post("/referrals/apply", requireWorkspacePermission("workspace.billing"), async (req, res) => {
+  const b = biz(req);
+  const body = z
+    .object({
+      referralCode: z.string().min(6).max(32),
+      referrerLabel: z.string().trim().max(80).optional(),
+    })
+    .parse(req.body ?? {});
+
+  const code = normalizeCode(body.referralCode);
+  const state = await loadWorkspacePromosState(b.id, b.name);
+
+  if (code === state.ownReferralCode) {
+    throw new HttpError(400, "You cannot apply your own workspace referral code.");
+  }
+  if (state.referredByCode) {
+    throw new HttpError(409, `Referral code "${state.referredByCode}" was already applied to this workspace.`);
+  }
+  if (!code.startsWith("DEP-")) {
+    throw new HttpError(400, "Referral codes must start with DEP-.");
+  }
+
+  const now = new Date();
+  const nextState: CouponsReferralsState = {
+    ...state,
+    referredByCode: code,
+    referralCreditsEarned: state.referralCreditsEarned + REFEREE_REWARD_CREDITS,
+    referrals: [
+      {
+        id: `ref_${Date.now()}`,
+        referralCode: code,
+        direction: "RECEIVED" as const,
+        counterpartyLabel: body.referrerLabel || "Partner workspace",
+        creditsAwarded: REFEREE_REWARD_CREDITS,
+        status: "CREDITED" as const,
+        createdAt: now.toISOString(),
+      },
+      ...state.referrals,
+    ].slice(0, 50),
+  };
+
+  const settled = await prisma.$transaction(async (tx) => {
+    const c = await adjustCreditsInTx(tx, b.id, REFEREE_REWARD_CREDITS, "TOPUP", {
+      source: "REFERRAL_WELCOME",
+      referralCode: code,
+    });
+    await tx.automationRule.upsert({
+      where: { businessId_type: { businessId: b.id, type: COUPONS_REFERRALS_RULE_TYPE } },
+      update: { enabled: true, config: nextState as unknown as Prisma.InputJsonValue, lastRunAt: now },
+      create: {
+        businessId: b.id,
+        type: COUPONS_REFERRALS_RULE_TYPE,
+        enabled: true,
+        config: nextState as unknown as Prisma.InputJsonValue,
+        lastRunAt: now,
+      },
+    });
+    await tx.notification.create({
+      data: {
+        businessId: b.id,
+        title: `Referral reward: +${REFEREE_REWARD_CREDITS} AI credits`,
+        body: `Welcome bonus applied using referral code ${code}.`,
+        type: "SUCCESS",
+        link: "/billing",
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: b.id,
+        action: "REFERRAL_CODE_APPLIED",
+        targetType: "Business",
+        targetId: b.id,
+        meta: { referralCode: code, creditsAwarded: REFEREE_REWARD_CREDITS } as Prisma.InputJsonValue,
+      },
+    });
+    return { balanceAfter: c.balanceAfter };
+  });
+
+  res.status(201).json({
+    ok: true,
+    creditsAwarded: REFEREE_REWARD_CREDITS,
+    balanceAfter: settled.balanceAfter,
+    state: nextState,
+  });
+});
+
+billingRouter.get("/promos/export", async (req, res) => {
+  const b = biz(req);
+  const state = await loadWorkspacePromosState(b.id, b.name);
+  const csv = formatCouponsReferralsCsv(state.redemptions, state.referrals);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-promos-referrals.csv"');
   res.send(csv);
 });
 

@@ -1003,6 +1003,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/billing/promos": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get workspace referral code, referral credits earned, available coupons, and redemption history",
+          responses: { "200": { description: "Coupons and referral state" } },
+        },
+      },
+      "/billing/promos/validate": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Validate a coupon/promo code against a target plan and billing cycle using exact integer minor-unit math",
+          responses: { "200": { description: "Validation result and discount quote" } },
+        },
+      },
+      "/billing/promos/redeem": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Redeem a valid promo code atomically (grants bonus AI credits or records discount redemption; requires workspace.billing)",
+          responses: { "201": { description: "Promo redeemed" }, "400": { description: "Invalid or ineligible promo" } },
+        },
+      },
+      "/billing/promos/create": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create a custom workspace promo code (requires workspace.billing)",
+          responses: { "201": { description: "Promo created" }, "409": { description: "Duplicate code" } },
+        },
+      },
+      "/billing/referrals/apply": {
+        post: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Apply a partner referral code and atomically grant welcome AI credits (blocks self-referral and duplicates; requires workspace.billing)",
+          responses: { "201": { description: "Referral applied and credits awarded" }, "400": { description: "Invalid or self referral" } },
+        },
+      },
+      "/billing/promos/export": {
+        get: {
+          tags: ["Billing"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export coupon redemptions and referral rewards as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
