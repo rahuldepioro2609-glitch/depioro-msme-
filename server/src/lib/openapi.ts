@@ -4347,6 +4347,62 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "OWASP formula-safe CSV download" } },
         },
       },
+      "/admin/support/desk": {
+        get: {
+          tags: ["Admin"],
+          summary: "Get enriched Support Desk view with SLA timers, routing suggestions, canned replies, agents, and KPIs",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "status", in: "query", schema: { type: "string" } },
+            { name: "priority", in: "query", schema: { type: "string" } },
+            { name: "sla", in: "query", schema: { type: "string", enum: ["ALL", "BREACHED", "AT_RISK", "UNASSIGNED"] } },
+            { name: "q", in: "query", schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Support desk policy, summary, canned replies, agents, and enriched tickets" } },
+        },
+      },
+      "/admin/support/sla-policy": {
+        put: {
+          tags: ["Admin"],
+          summary: "Update Support Desk SLA target policy (first response and resolution minutes per priority)",
+          security: [{ bearerAuth: [] }],
+          responses: { "200": { description: "Normalized SLA policy saved and audited" } },
+        },
+      },
+      "/admin/support/canned-replies": {
+        post: {
+          tags: ["Admin"],
+          summary: "Create or update a Support Desk canned reply template",
+          security: [{ bearerAuth: [] }],
+          responses: { "201": { description: "Canned reply saved and audited" } },
+        },
+      },
+      "/admin/support/canned-replies/{id}": {
+        delete: {
+          tags: ["Admin"],
+          summary: "Delete a Support Desk canned reply template by ID",
+          security: [{ bearerAuth: [] }],
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Canned reply deleted and audited" }, "404": { description: "Not found" } },
+        },
+      },
+      "/admin/support/{id}/apply-routing": {
+        post: {
+          tags: ["Admin"],
+          summary: "Apply deterministic priority routing recommendation to a support ticket",
+          security: [{ bearerAuth: [] }],
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Routing applied and audited" }, "404": { description: "Support ticket not found" } },
+        },
+      },
+      "/admin/support/export": {
+        get: {
+          tags: ["Admin"],
+          summary: "Export enriched Support Desk ticket queue and SLA status as CSV",
+          security: [{ bearerAuth: [] }],
+          responses: { "200": { description: "OWASP formula-safe CSV download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

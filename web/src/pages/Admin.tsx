@@ -15,7 +15,6 @@ import {
   Plug,
   Receipt,
   Search,
-  Send,
   Settings2,
   ShieldAlert,
   Sparkles,
@@ -29,6 +28,7 @@ import { AdminAiMonitorCard } from "../components/AdminAiMonitorCard";
 import { AdminFeatureFlagsCard } from "../components/AdminFeatureFlagsCard";
 import { AdminOpsHealthCard } from "../components/AdminOpsHealthCard";
 import { AdminRevenueMetricsCard } from "../components/AdminRevenueMetricsCard";
+import { AdminSupportDeskCard } from "../components/AdminSupportDeskCard";
 import { Logo } from "../components/Logo";
 import {
   Badge,
@@ -41,7 +41,6 @@ import {
   Select,
   Spinner,
   StatCard,
-  Textarea,
   Toggle,
   cx,
   errorText,
@@ -49,7 +48,7 @@ import {
 } from "../components/ui";
 import { api, patch, post, put } from "../lib/api";
 import { dateIN, prettyPhone, rupees } from "../lib/format";
-import type { AiCreditLedgerT, PaymentT, PlanCode, PlanT, SupportTicketT, TicketPriority, TicketStatus } from "../lib/types";
+import type { AiCreditLedgerT, PaymentT, PlanCode, PlanT } from "../lib/types";
 
 type Section =
   | "overview"
@@ -210,7 +209,7 @@ export function AdminPage() {
           {section === "credits" && <CreditsSection />}
           {section === "payments" && <PaymentsSection />}
           {section === "transactions" && <TransactionsSection />}
-          {section === "support" && <SupportAdminSection />}
+          {section === "support" && <AdminSupportDeskCard />}
           {section === "ai-usage" && <AiUsageSection overview={overviewQ.data} />}
           {section === "integrations" && <IntegrationsSection />}
           {section === "settings" && <SettingsAdminSection />}
@@ -895,166 +894,6 @@ function TransactionsSection() {
           ))}
         </ul>
       </Card>
-    </div>
-  );
-}
-
-// 9. Support Tickets (Admin)
-function SupportAdminSection() {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [statusFilter, setStatusFilter] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [reply, setReply] = useState("");
-  const [isInternal, setIsInternal] = useState(false);
-  const [sending, setSending] = useState(false);
-
-  const listQ = useQuery({
-    queryKey: ["admin-support", statusFilter],
-    queryFn: () => api<SupportTicketT[]>(`/admin/support${statusFilter ? `?status=${statusFilter}` : ""}`),
-  });
-
-  const activeId = selectedId ?? listQ.data?.[0]?.id ?? null;
-  const detailQ = useQuery({
-    queryKey: ["admin-support-detail", activeId],
-    queryFn: () => api<SupportTicketT>(`/admin/support/${activeId}`),
-    enabled: Boolean(activeId),
-  });
-
-  async function updateTicket(body: { status?: TicketStatus; priority?: TicketPriority }) {
-    if (!activeId) return;
-    try {
-      await patch(`/admin/support/${activeId}`, body);
-      toast("Ticket updated");
-      await Promise.all([qc.invalidateQueries({ queryKey: ["admin-support"] }), qc.invalidateQueries({ queryKey: ["admin-support-detail", activeId] })]);
-    } catch (err) {
-      toast(errorText(err), "error");
-    }
-  }
-
-  async function sendReply(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeId || !reply.trim()) return;
-    setSending(true);
-    try {
-      await post(`/admin/support/${activeId}/messages`, { body: reply.trim(), isInternal });
-      setReply("");
-      setIsInternal(false);
-      await Promise.all([qc.invalidateQueries({ queryKey: ["admin-support"] }), qc.invalidateQueries({ queryKey: ["admin-support-detail", activeId] })]);
-    } catch (err) {
-      toast(errorText(err), "error");
-    } finally {
-      setSending(false);
-    }
-  }
-
-  const active = detailQ.data;
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold">Support Desk</h2>
-        <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-48">
-          <option value="">All Statuses</option>
-          <option value="OPEN">OPEN</option>
-          <option value="IN_PROGRESS">IN_PROGRESS</option>
-          <option value="WAITING_FOR_CUSTOMER">WAITING_FOR_CUSTOMER</option>
-          <option value="RESOLVED">RESOLVED</option>
-          <option value="CLOSED">CLOSED</option>
-        </Select>
-      </div>
-
-      {listQ.isLoading ? (
-        <Spinner />
-      ) : !listQ.data?.length ? (
-        <Card>
-          <EmptyState icon={<LifeBuoy className="size-6" />} title="No support tickets" />
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <Card className="max-h-[580px] divide-y divide-slate-100 overflow-y-auto">
-            {listQ.data.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSelectedId(t.id)}
-                className={cx("w-full px-4 py-3 text-left hover:bg-slate-50", activeId === t.id && "bg-brand-50/60")}
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono font-bold text-brand-700">{t.ticketNumber}</span>
-                  <Badge color={t.status === "RESOLVED" || t.status === "CLOSED" ? "green" : "amber"}>{t.status}</Badge>
-                </div>
-                <p className="mt-1 line-clamp-1 text-sm font-semibold">{t.subject}</p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {t.user?.name || t.user?.email || t.user?.phone} · {t.priority}
-                </p>
-              </button>
-            ))}
-          </Card>
-
-          <Card className="p-5 lg:col-span-2">
-            {detailQ.isLoading || !active ? (
-              <Spinner />
-            ) : (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div>
-                    <p className="font-mono text-xs font-bold text-brand-700">{active.ticketNumber}</p>
-                    <h3 className="text-base font-bold">{active.subject}</h3>
-                  </div>
-                  <div className="flex gap-2">
-                    <Select value={active.priority} onChange={(e) => updateTicket({ priority: e.target.value as TicketPriority })} className="w-28 py-1 text-xs">
-                      <option value="LOW">LOW</option>
-                      <option value="MEDIUM">MEDIUM</option>
-                      <option value="HIGH">HIGH</option>
-                      <option value="URGENT">URGENT</option>
-                    </Select>
-                    <Select value={active.status} onChange={(e) => updateTicket({ status: e.target.value as TicketStatus })} className="w-40 py-1 text-xs">
-                      <option value="OPEN">OPEN</option>
-                      <option value="IN_PROGRESS">IN_PROGRESS</option>
-                      <option value="WAITING_FOR_CUSTOMER">WAITING_FOR_CUSTOMER</option>
-                      <option value="RESOLVED">RESOLVED</option>
-                      <option value="CLOSED">CLOSED</option>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="max-h-72 space-y-2.5 overflow-y-auto">
-                  {(active.messages ?? []).map((m) => (
-                    <div
-                      key={m.id}
-                      className={cx(
-                        "rounded-xl p-3 text-sm",
-                        m.isInternal ? "border border-amber-200 bg-amber-50" : m.isAdmin ? "border border-brand-200 bg-brand-50/50" : "bg-slate-50",
-                      )}
-                    >
-                      <div className="mb-1 flex justify-between text-xs text-slate-500">
-                        <span className="font-bold">
-                          {m.isInternal ? "Internal Note (Hidden from customer)" : m.isAdmin ? "Admin Reply" : "Customer"}
-                        </span>
-                        <span>{dateIN(m.createdAt, true)}</span>
-                      </div>
-                      <p className="whitespace-pre-wrap text-slate-800">{m.body}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <form onSubmit={sendReply} className="space-y-2 border-t border-slate-100 pt-3">
-                  <Textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write reply or internal note..." className="min-h-20" required />
-                  <div className="flex items-center justify-between">
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                      <input type="checkbox" checked={isInternal} onChange={(e) => setIsInternal(e.target.checked)} />
-                      Internal note only
-                    </label>
-                    <Button type="submit" loading={sending}>
-                      <Send className="size-4" /> {isInternal ? "Save Note" : "Send Reply"}
-                    </Button>
-                  </div>
-                </form>
-              </div>
-            )}
-          </Card>
-        </div>
-      )}
     </div>
   );
 }

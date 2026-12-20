@@ -48,6 +48,19 @@ import {
   formatOpsHealthCsv,
   normalizeOpsHealthWindow,
 } from "../lib/adminOpsHealth.js";
+import {
+  evaluateTicketSla,
+  formatSupportDeskCsv,
+  normalizeCannedReplies,
+  normalizeSlaPolicy,
+  suggestTicketRouting,
+  summarizeSupportDesk,
+  SUPPORT_CANNED_REPLIES_KEY,
+  SUPPORT_SLA_POLICY_KEY,
+  validateCannedReplyInput,
+  type CannedReply,
+  type SupportSlaPolicy,
+} from "../lib/adminSupportDesk.js";
 import { jobQueue } from "../lib/jobQueue.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
@@ -493,6 +506,246 @@ adminRouter.get("/support", async (req, res) => {
     },
   });
   res.json(tickets);
+});
+
+// 8b. P156 — Full Support Desk (SLA Timers, Priority Routing, Canned Replies, Internal Notes)
+async function loadSupportDeskConfig(): Promise<{ policy: SupportSlaPolicy; cannedReplies: CannedReply[] }> {
+  const rows = await prisma.systemSetting.findMany({
+    where: { key: { in: [SUPPORT_SLA_POLICY_KEY, SUPPORT_CANNED_REPLIES_KEY] } },
+  });
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    policy: normalizeSlaPolicy(map.get(SUPPORT_SLA_POLICY_KEY)),
+    cannedReplies: normalizeCannedReplies(map.get(SUPPORT_CANNED_REPLIES_KEY)),
+  };
+}
+
+async function buildSupportDeskTickets(policy: SupportSlaPolicy, filters: { status?: string; priority?: string; sla?: string; q?: string }) {
+  const where: Prisma.SupportTicketWhereInput = {};
+  if (filters.status) where.status = filters.status as Prisma.EnumTicketStatusFilter<"SupportTicket">;
+  if (filters.priority) where.priority = filters.priority as Prisma.EnumTicketPriorityFilter<"SupportTicket">;
+  const text = filters.q?.trim();
+  if (text) {
+    const contains = { contains: text, mode: "insensitive" as const };
+    where.OR = [
+      { ticketNumber: contains },
+      { subject: contains },
+      { user: { is: { name: contains } } },
+      { user: { is: { email: contains } } },
+      { business: { is: { name: contains } } },
+    ];
+  }
+
+  const rawTickets = await prisma.supportTicket.findMany({
+    where,
+    orderBy: [{ updatedAt: "desc" }],
+    include: {
+      user: { select: { id: true, name: true, email: true, phone: true } },
+      business: { select: { id: true, name: true } },
+      messages: { select: { isAdmin: true, isInternal: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+      _count: { select: { messages: true } },
+    },
+    take: 300,
+  });
+
+  const now = new Date();
+  const enriched = rawTickets.map((t) => {
+    const { messages, ...rest } = t;
+    const sla = evaluateTicketSla(
+      { priority: t.priority, status: t.status, createdAt: t.createdAt, resolvedAt: t.resolvedAt },
+      messages,
+      policy,
+      now,
+    );
+    const routing = suggestTicketRouting({ subject: t.subject, category: t.category, priority: t.priority });
+    return { ...rest, sla, routing };
+  });
+
+  const slaFilter = filters.sla?.toUpperCase();
+  const filtered = enriched.filter((t) => {
+    if (slaFilter === "BREACHED") return t.sla.breached;
+    if (slaFilter === "AT_RISK") return t.sla.isAtRisk;
+    if (slaFilter === "UNASSIGNED") return !t.assignedToId && t.status !== "RESOLVED" && t.status !== "CLOSED";
+    return true;
+  });
+
+  return { enriched, filtered };
+}
+
+adminRouter.get("/support/desk", async (req, res) => {
+  const { policy, cannedReplies } = await loadSupportDeskConfig();
+  const status = typeof req.query.status === "string" && req.query.status ? req.query.status : undefined;
+  const priority = typeof req.query.priority === "string" && req.query.priority ? req.query.priority : undefined;
+  const sla = typeof req.query.sla === "string" && req.query.sla ? req.query.sla : undefined;
+  const q = typeof req.query.q === "string" ? req.query.q : undefined;
+
+  const [{ enriched, filtered }, agents] = await Promise.all([
+    buildSupportDeskTickets(policy, { status, priority, sla, q }),
+    prisma.user.findMany({
+      where: { role: { in: ["ADMIN", "SUPER_ADMIN"] }, suspended: false },
+      select: { id: true, name: true, email: true, phone: true, role: true },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+
+  res.json({
+    policy,
+    summary: summarizeSupportDesk(enriched),
+    cannedReplies,
+    agents,
+    tickets: filtered,
+  });
+});
+
+adminRouter.put("/support/sla-policy", async (req, res) => {
+  const normalized = normalizeSlaPolicy(req.body);
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: SUPPORT_SLA_POLICY_KEY },
+      update: { value: normalized as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: SUPPORT_SLA_POLICY_KEY, value: normalized as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_SUPPORT_SLA_POLICY_UPDATED",
+        targetType: "SystemSetting",
+        targetId: SUPPORT_SLA_POLICY_KEY,
+        meta: normalized as unknown as Prisma.InputJsonValue,
+      },
+    }),
+  ]);
+  res.json({ ok: true, policy: normalized });
+});
+
+adminRouter.post("/support/canned-replies", async (req, res) => {
+  const body = z
+    .object({
+      id: z.string().trim().max(60).optional(),
+      title: z.string().trim().min(2).max(80),
+      category: z.string().trim().max(30).optional(),
+      shortcut: z.string().trim().max(24).optional(),
+      body: z.string().trim().min(5).max(2000),
+    })
+    .parse(req.body);
+
+  const check = validateCannedReplyInput(body);
+  if (!check.valid) throw new HttpError(400, check.error);
+
+  const { cannedReplies } = await loadSupportDeskConfig();
+  const next = [check.record, ...cannedReplies.filter((r) => r.id !== check.record.id)];
+
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: SUPPORT_CANNED_REPLIES_KEY },
+      update: { value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: SUPPORT_CANNED_REPLIES_KEY, value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_SUPPORT_CANNED_REPLY_SAVED",
+        targetType: "SystemSetting",
+        targetId: check.record.id,
+        meta: { title: check.record.title, category: check.record.category },
+      },
+    }),
+  ]);
+
+  res.status(201).json({ ok: true, record: check.record, cannedReplies: next });
+});
+
+adminRouter.delete("/support/canned-replies/:id", async (req, res) => {
+  const id = z.string().trim().toLowerCase().max(60).parse(param(req, "id"));
+  const { cannedReplies } = await loadSupportDeskConfig();
+  if (!cannedReplies.some((r) => r.id === id)) throw notFound("Canned reply");
+
+  const next = cannedReplies.filter((r) => r.id !== id);
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: SUPPORT_CANNED_REPLIES_KEY },
+      update: { value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: SUPPORT_CANNED_REPLIES_KEY, value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_SUPPORT_CANNED_REPLY_DELETED",
+        targetType: "SystemSetting",
+        targetId: id,
+        meta: { id },
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, id, cannedReplies: next });
+});
+
+adminRouter.get("/support/export", async (req, res) => {
+  const { policy } = await loadSupportDeskConfig();
+  const { filtered } = await buildSupportDeskTickets(policy, {
+    status: typeof req.query.status === "string" && req.query.status ? req.query.status : undefined,
+    priority: typeof req.query.priority === "string" && req.query.priority ? req.query.priority : undefined,
+    sla: typeof req.query.sla === "string" && req.query.sla ? req.query.sla : undefined,
+    q: typeof req.query.q === "string" ? req.query.q : undefined,
+  });
+
+  const csv = formatSupportDeskCsv(
+    filtered.map((t) => ({
+      ticketNumber: t.ticketNumber,
+      subject: t.subject,
+      category: t.category,
+      priority: t.priority,
+      status: t.status,
+      businessName: t.business?.name ?? null,
+      userName: t.user?.name ?? t.user?.email ?? null,
+      assignedToId: t.assignedToId,
+      sla: t.sla,
+      routing: t.routing,
+      createdAt: t.createdAt,
+    })),
+  );
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_SUPPORT_EXPORTED",
+      targetType: "SupportTicket",
+      meta: { count: filtered.length },
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-support-desk.csv"');
+  res.send(csv);
+});
+
+adminRouter.post("/support/:id/apply-routing", async (req, res) => {
+  const id = z.string().trim().min(1).max(80).parse(param(req, "id"));
+  const ticket = await prisma.supportTicket.findUnique({ where: { id } });
+  if (!ticket) throw notFound("Support ticket");
+
+  const routing = suggestTicketRouting({ subject: ticket.subject, category: ticket.category, priority: ticket.priority });
+  const updated = await prisma.supportTicket.update({
+    where: { id },
+    data: {
+      priority: routing.suggestedPriority,
+      ...(ticket.assignedToId ? {} : { assignedToId: req.userId }),
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: ticket.businessId,
+      action: "ADMIN_SUPPORT_TICKET_ROUTED",
+      targetType: "SupportTicket",
+      targetId: id,
+      meta: routing as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  res.json({ ok: true, ticket: updated, routing });
 });
 
 adminRouter.get("/support/:id", async (req, res) => {
