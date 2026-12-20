@@ -16,6 +16,7 @@ import { getAgentsBiPosture } from "./lib/aiEvaluationHarness.js";
 import { getBillingPosture } from "./lib/billingPosture.js";
 import { getAgencyPosture } from "./lib/agencyPosture.js";
 import { getAdminSupportPosture } from "./lib/adminSupportPosture.js";
+import { getHorizontalScalingPosture, resolveProcessRole } from "./lib/scalingPosture.js";
 import { getCrmPosture } from "./lib/crmPosture.js";
 import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
@@ -157,6 +158,7 @@ export function createApp() {
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
+        processRole: resolveProcessRole({ httpEnabled: true, workerEnabled: config.workerEnabled }),
         uptimeSeconds: Math.round(process.uptime()),
         timestamp: new Date().toISOString(),
       });
@@ -191,6 +193,7 @@ export function createApp() {
         billingPosture: getBillingPosture(),
         agencyPosture: getAgencyPosture(),
         adminSupportPosture: getAdminSupportPosture(),
+        scalingPosture: getHorizontalScalingPosture(),
         cacheBackend: cacheStore.backend,
         cacheStats: multiTierCache.stats(),
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
