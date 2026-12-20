@@ -25,6 +25,7 @@ export const MOBILE_ROUTE_TITLES = {
     keywords: "SEO Keywords",
     competitors: "Competitor Analysis",
     aiPosts: "AI posts",
+    inbox: "Inbox (WhatsApp & CRM)",
 };
 export const MOBILE_TAB_TITLES = {
     home: "Home",
@@ -66,6 +67,7 @@ export const MOBILE_LINKING_SCREENS = {
     googleAudit: "google-audit",
     keywords: "keywords",
     competitors: "competitors",
+    inbox: "inbox",
 };
 function sanitizeSegment(raw) {
     if (!raw)
@@ -245,6 +247,72 @@ export function parseMobileDeepLink(rawUrl) {
     if (first === "competitors") {
         return { kind: "route", tab: "home", route: { name: "competitors" }, path: "/competitors", sourceUrl: input };
     }
+    if (first === "inbox") {
+        const sub = (secondRaw ?? "").toLowerCase();
+        const third = sanitizeSegment(segments[2]);
+        if (sub === "whatsapp" || sub === "wa") {
+            const route = third
+                ? { name: "inbox", section: "whatsapp", threadId: third }
+                : { name: "inbox", section: "whatsapp" };
+            return {
+                kind: "route",
+                tab: "more",
+                route,
+                path: third ? `/inbox/whatsapp/${encodeURIComponent(third)}` : "/inbox/whatsapp",
+                sourceUrl: input,
+            };
+        }
+        if (sub === "crm" || sub === "leads") {
+            const route = third
+                ? { name: "inbox", section: "crm", leadId: third }
+                : { name: "inbox", section: "crm" };
+            return {
+                kind: "route",
+                tab: "more",
+                route,
+                path: third ? `/inbox/crm/${encodeURIComponent(third)}` : "/inbox/crm",
+                sourceUrl: input,
+            };
+        }
+        const sectionParam = params.get("section");
+        const section = sectionParam === "crm" || sectionParam === "whatsapp" ? sectionParam : undefined;
+        const threadId = sanitizeParam(params.get("threadId"));
+        const leadId = sanitizeParam(params.get("leadId"));
+        const route = {
+            name: "inbox",
+            ...(section ? { section } : {}),
+            ...(threadId ? { threadId } : {}),
+            ...(leadId ? { leadId } : {}),
+        };
+        return { kind: "route", tab: "more", route, path: buildRoutePath({ route }), sourceUrl: input };
+    }
+    if (first === "whatsapp") {
+        const threadId = sanitizeSegment(secondRaw);
+        const route = threadId
+            ? { name: "inbox", section: "whatsapp", threadId }
+            : { name: "inbox", section: "whatsapp" };
+        return {
+            kind: "route",
+            tab: "more",
+            route,
+            path: threadId ? `/inbox/whatsapp/${encodeURIComponent(threadId)}` : "/inbox/whatsapp",
+            sourceUrl: input,
+        };
+    }
+    if (first === "crm" || first === "leads") {
+        const maybeId = first === "crm" && (secondRaw ?? "").toLowerCase() === "leads" ? segments[2] : secondRaw;
+        const leadId = sanitizeSegment(maybeId);
+        const route = leadId
+            ? { name: "inbox", section: "crm", leadId }
+            : { name: "inbox", section: "crm" };
+        return {
+            kind: "route",
+            tab: "more",
+            route,
+            path: leadId ? `/inbox/crm/${encodeURIComponent(leadId)}` : "/inbox/crm",
+            sourceUrl: input,
+        };
+    }
     return null;
 }
 export function buildRoutePath(target) {
@@ -290,6 +358,15 @@ export function buildRoutePath(target) {
             return "/competitors";
         case "aiPosts":
             return r.occasion ? `/ai/posts?occasion=${encodeURIComponent(r.occasion)}` : "/ai/posts";
+        case "inbox": {
+            if (r.threadId)
+                return `/inbox/whatsapp/${encodeURIComponent(r.threadId)}`;
+            if (r.leadId)
+                return `/inbox/crm/${encodeURIComponent(r.leadId)}`;
+            if (r.section)
+                return `/inbox/${r.section}`;
+            return "/inbox";
+        }
     }
 }
 export function buildMobileDeepLink(target, mode = "scheme") {

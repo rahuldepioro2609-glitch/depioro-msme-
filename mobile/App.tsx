@@ -12,6 +12,7 @@ import { CustomersScreen } from "./src/screens/Customers";
 import { CustomerScreen, KhataScreen } from "./src/screens/Khata";
 import { CompetitorsScreen, GoogleAuditScreen, KeywordsScreen, MarketingHome, PostsSection, ReviewsScreen } from "./src/screens/Marketing";
 import { AutomationScreen, BillingScreen, CampaignScreen, MoreScreen, OrdersScreen, ProductsScreen, SupportScreen } from "./src/screens/More";
+import { InboxScreen } from "./src/screens/Inbox";
 import { SecurityScreen } from "./src/screens/Security";
 import { C, ToastProvider } from "./src/ui";
 
@@ -62,6 +63,8 @@ function renderRoute(r: Route) {
       return <CompetitorsScreen />;
     case "aiPosts":
       return <AiPostsScreen occasion={r.occasion} />;
+    case "inbox":
+      return <InboxScreen initialSection={r.section} initialThreadId={r.threadId} initialLeadId={r.leadId} />;
   }
 }
 

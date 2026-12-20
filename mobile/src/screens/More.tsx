@@ -50,6 +50,7 @@ export function MoreScreen() {
     { icon: "💳", title: "Billing & AI Credits", sub: `${business?.aiCredits ?? 0} credits available · plans & usage`, permission: "workspace.billing", onPress: () => nav.push({ name: "billing" }) },
     { icon: "🛡️", title: "Security & Active Devices", sub: "Manage signed-in devices & security activity", onPress: () => nav.push({ name: "security" }) },
     { icon: "🛟", title: "Help & Support", sub: "Raise a ticket or track existing issues", onPress: () => nav.push({ name: "support" }) },
+    { icon: "💬", title: "Inbox (WhatsApp & CRM)", sub: "2-way chats, AI smart replies & lead pipeline", onPress: () => nav.push({ name: "inbox" }) },
     { icon: "📣", title: "WhatsApp offer", sub: "Send offers & festival wishes to customers", permission: "workspace.marketing.manage", onPress: () => nav.push({ name: "campaign" }) },
     { icon: "👥", title: "Customers", sub: "Your contacts for offers and review requests", permission: "workspace.operations.write", allowViewer: true, onPress: () => nav.push({ name: "customers" }) },
     { icon: "🎨", title: "AI posts & festival calendar", sub: "Write festival / offer posts with AI", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "aiPosts" }) },
