@@ -233,6 +233,7 @@
 | Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P151** | Super Admin Control Plane (Tenant Directory, Plan Overrides, Audited Impersonation) | Yes | Yes | Yes | Yes | Built zero-dependency `adminControlPlane.ts` + 4 unit tests (`evaluateTenantHealth` 0–100 score/Grade `A`–`D`/risk flags, `validatePlanOverride` mandatory 6–300 char reason/`MAX_OVERRIDE_CREDIT_DELTA = 50_000`/feature overrides, `evaluateImpersonationGuard` blocking self & `SUPER_ADMIN` targets, HMAC-SHA256 `issueImpersonationToken` & constant-time `verifyImpersonationToken` `dp_imp_*`, `normalizeImpersonationHistory`, OWASP formula-safe `formatTenantDirectoryCsv`); added 6 endpoints in `routes/admin.ts` (`GET /tenants`, `GET /tenants/export`, `POST /tenants/:id/override`, `POST /tenants/:id/impersonate`, `GET /impersonations`, `POST /impersonations/:sessionId/revoke` with atomic `$transaction`, `adjustCreditsInTx`, `SystemSetting` `admin_impersonation_sessions` ring buffer & `AuditLog`) + OpenAPI 3.1; built `AdminControlPlaneCard.tsx` (directory search/filters, KPI strip, CSV export, override & impersonate modals, active token banner, session history & revoke) mounted as `control-plane` tab in `Admin.tsx`; verified **529/529 total tests** (**522/522 server** across 98 suites + **7/7 shared**, 0 failures) + full server/web/mobile builds passing (`PHASE151_ALL_BUILDS_OK`). |
+| **P152** | SaaS Revenue Metrics Dashboard (MRR, ARR, Churn, ARPU, AI Margin) | Yes | Yes | Yes | Yes | Built zero-dependency `adminRevenueMetrics.ts` + 4 unit tests (`normalizeMrrPaise`, `normalizeRevenueUnitEconomics` clamped COGS/gateway-bps/infra assumptions, `computeSaasRevenueMetrics` for MRR/ARR/at-risk MRR/ARPU/churn/LTV/revenue growth/plan & billing-cycle mix/6-month trend/AI margin & module COGS, OWASP formula-safe `formatRevenueMetricsCsv`); added 3 endpoints in `routes/admin.ts` (`GET /revenue-metrics`, `PUT /revenue-metrics/unit-economics` persisted in `SystemSetting` `admin_revenue_unit_economics`, `GET /revenue-metrics/export` + `AuditLog`) + OpenAPI 3.1; built `AdminRevenueMetricsCard.tsx` (30/90/180/365d toggle, KPI & margin strips, 6-month collected vs AI COGS bar chart, plan/cycle breakdown, AI module table, unit economics modal, CSV export) mounted as `revenue-metrics` tab in `Admin.tsx`; verified **533/533 total tests** (**526/526 server** across 99 suites + **7/7 shared**, 0 failures) + full server/web/mobile builds passing (`PHASE152_ALL_BUILDS_OK`). |
 
 ## Stage Overview (Stages 02–20)
 
@@ -252,7 +253,7 @@
 | Stage 13 | P121–P130 | AI Agents & Business Intelligence | Complete (10/10) |
 | Stage 14 | P131–P140 | Subscription, Billing & Credits | Complete (10/10) |
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Complete (10/10) |
-| Stage 16 | P151–P160 | Super Admin & Customer Support | In Progress (1/10) |
+| Stage 16 | P151–P160 | Super Admin & Customer Support | In Progress (2/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Not Started |
 | Stage 18 | P171–P180 | Performance & Scalability | Not Started |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Not Started |

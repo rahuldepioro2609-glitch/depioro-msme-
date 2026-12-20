@@ -4118,6 +4118,52 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Session revoked" }, "404": { description: "Session not found" } },
         },
       },
+      "/admin/revenue-metrics": {
+        get: {
+          tags: ["Admin"],
+          summary: "Get SaaS revenue metrics (MRR, ARR, churn, ARPU, LTV, AI margin)",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "window", in: "query", schema: { type: "integer", enum: [30, 90, 180, 365], default: 30 } },
+          ],
+          responses: { "200": { description: "Live SaaS revenue and AI margin metrics snapshot" } },
+        },
+      },
+      "/admin/revenue-metrics/unit-economics": {
+        put: {
+          tags: ["Admin"],
+          summary: "Update AI cost per credit, gateway fee bps, and infra overhead assumptions",
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["aiCostPerCreditPaise", "paymentGatewayFeeBps", "monthlyInfraOverheadPaise"],
+                  properties: {
+                    aiCostPerCreditPaise: { type: "integer", minimum: 0, maximum: 10000 },
+                    paymentGatewayFeeBps: { type: "integer", minimum: 0, maximum: 1000 },
+                    monthlyInfraOverheadPaise: { type: "integer", minimum: 0, maximum: 1000000000 },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Unit economics updated and audited" } },
+        },
+      },
+      "/admin/revenue-metrics/export": {
+        get: {
+          tags: ["Admin"],
+          summary: "Export SaaS revenue metrics & AI margin breakdown as CSV",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "window", in: "query", schema: { type: "integer", enum: [30, 90, 180, 365], default: 30 } },
+          ],
+          responses: { "200": { description: "OWASP formula-safe CSV download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

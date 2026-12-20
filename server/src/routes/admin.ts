@@ -16,6 +16,13 @@ import {
   type ImpersonationSessionRecord,
   type TenantHealthFilter,
 } from "../lib/adminControlPlane.js";
+import {
+  computeSaasRevenueMetrics,
+  formatRevenueMetricsCsv,
+  normalizeRevenueUnitEconomics,
+  normalizeRevenueWindow,
+  REVENUE_UNIT_ECONOMICS_KEY,
+} from "../lib/adminRevenueMetrics.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
 import { adjustCredits, adjustCreditsInTx, DEFAULT_CREDIT_COSTS, getCreditCosts } from "../services/credits.js";
@@ -1055,4 +1062,113 @@ adminRouter.post("/impersonations/:sessionId/revoke", async (req, res) => {
   ]);
 
   res.json({ ok: true, session: { ...updatedRecord, active: false } });
+});
+
+// 13. P152 — SaaS Revenue Metrics Dashboard (MRR, ARR, Churn, ARPU, AI Margin)
+async function buildLiveRevenueMetricsSnapshot(rawWindow: unknown) {
+  const windowDays = normalizeRevenueWindow(rawWindow);
+  const now = new Date();
+  const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
+  const lookbackStart = new Date(Math.min(sixMonthsAgo.getTime(), now.getTime() - windowDays * 2 * DAY));
+
+  const [subscriptions, payments, creditLedger, totalBusinesses, unitEconSetting] = await Promise.all([
+    prisma.subscription.findMany({
+      include: { plan: { select: { code: true, name: true, monthlyPrice: true, annualPrice: true } } },
+    }),
+    prisma.payment.findMany({
+      where: { createdAt: { gte: lookbackStart } },
+      select: { id: true, amount: true, currency: true, status: true, paidAt: true, createdAt: true },
+    }),
+    prisma.aiCreditLedger.findMany({
+      where: { createdAt: { gte: lookbackStart } },
+      select: { delta: true, reason: true, createdAt: true },
+    }),
+    prisma.business.count(),
+    prisma.systemSetting.findUnique({ where: { key: REVENUE_UNIT_ECONOMICS_KEY } }),
+  ]);
+
+  return computeSaasRevenueMetrics({
+    now,
+    windowDays,
+    totalBusinesses,
+    unitEconomics: normalizeRevenueUnitEconomics(unitEconSetting?.value),
+    subscriptions: subscriptions.map((s) => ({
+      id: s.id,
+      businessId: s.businessId,
+      status: s.status,
+      billingCycle: s.billingCycle,
+      planCode: s.plan.code,
+      planName: s.plan.name,
+      monthlyPricePaise: s.plan.monthlyPrice,
+      annualPricePaise: s.plan.annualPrice,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+    })),
+    payments: payments.map((p) => ({
+      id: p.id,
+      amountPaise: p.amount,
+      currency: p.currency,
+      status: p.status,
+      paidAt: p.paidAt,
+      createdAt: p.createdAt,
+    })),
+    creditLedger: creditLedger.map((c) => ({
+      delta: c.delta,
+      reason: c.reason,
+      createdAt: c.createdAt,
+    })),
+  });
+}
+
+adminRouter.get("/revenue-metrics", async (req, res) => {
+  const snapshot = await buildLiveRevenueMetricsSnapshot(req.query.window);
+  res.json(snapshot);
+});
+
+adminRouter.put("/revenue-metrics/unit-economics", async (req, res) => {
+  const body = z
+    .object({
+      aiCostPerCreditPaise: z.number().int().min(0).max(10_000),
+      paymentGatewayFeeBps: z.number().int().min(0).max(1_000),
+      monthlyInfraOverheadPaise: z.number().int().min(0).max(1_000_000_000),
+    })
+    .parse(req.body);
+
+  const normalized = normalizeRevenueUnitEconomics(body);
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: REVENUE_UNIT_ECONOMICS_KEY },
+      update: { value: normalized as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: REVENUE_UNIT_ECONOMICS_KEY, value: normalized as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_REVENUE_ECONOMICS_UPDATED",
+        targetType: "SystemSetting",
+        targetId: REVENUE_UNIT_ECONOMICS_KEY,
+        meta: normalized as unknown as Prisma.InputJsonValue,
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, unitEconomics: normalized });
+});
+
+adminRouter.get("/revenue-metrics/export", async (req, res) => {
+  const snapshot = await buildLiveRevenueMetricsSnapshot(req.query.window);
+  const csv = formatRevenueMetricsCsv(snapshot);
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_REVENUE_EXPORTED",
+      targetType: "Business",
+      meta: { windowDays: snapshot.windowDays, mrrPaise: snapshot.kpis.mrrPaise },
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-revenue-metrics-${snapshot.windowDays}d.csv"`);
+  res.send(csv);
 });
