@@ -263,6 +263,7 @@
 | Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P171** | Database Composite Indexing Pass & `EXPLAIN ANALYZE` Audit | Yes | Yes | Yes | Yes | Added 24 composite `@@index` entries across 14 hot-path models in `server/prisma/schema.prisma` (`Customer`, `LedgerEntry`, `Product`, `Invoice`, `Order`, `Campaign`, `MessageLog`, `SocialPost`, `GoogleReview`, `Payment`, `AiCreditLedger`, `Notification`, `SupportTicket`, `AuditLog`); built zero-dependency `server/src/lib/dbIndexAudit.ts` (`REQUIRED_COMPOSITE_INDEXES` covering 38 indexes/15 models, `parsePrismaSchemaIndexes`, `auditPrismaSchemaIndexes`, `parseExplainJsonPlan`, `generateCreateIndexSql` for zero-downtime `CREATE INDEX CONCURRENTLY`) + 5 native `node:test` tests (`server/src/lib/dbIndexAudit.test.ts`); added parameterized `server/prisma/sql/p171_explain_audit.sql` (12 hot-path queries). Verified: `prisma validate && prisma generate` passed, `npm test` 607/607 passed (118 suites, 0 failures, `3.49s`), server `tsc`, web `vite build` (`2.70s`), mobile `tsc --noEmit` (`PHASE171_ALL_BUILDS_OK`). Live Postgres `EXPLAIN` timings deferred to staging/production read replica via `p171_explain_audit.sql`. |
+| **P172** | Connection Pooling & N+1 Query Elimination | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/dbPool.ts` (`normalizePoolConfig`, `buildPooledDatabaseUrl` injecting `connection_limit`/`pool_timeout`/`connect_timeout`/`pgbouncer`/`statement_cache_size`, `createQueryMetricsTracker`, static `detectPrismaReadLoops`) + 5 native `node:test` tests (`server/src/lib/dbPool.test.ts`); upgraded `server/src/db.ts` with pooled URL config, slow-query `$on("query")` logging/metrics & `disconnectDb()`; exposed `dbPool` & `dbQueries` telemetry on `GET /api/ready` (`server/src/app.ts`); eliminated N+1 query loops in `server/src/services/googleQueue.ts` (21->4 batched reads + `createMany` + transactional status updates) and `server/src/services/rankTracker.ts` (batched single `$transaction` + `createMany`). Verified: `npm test` 612/612 passed (119 suites, 0 failures, `3.40s`), server `tsc`, web `vite build` (`1.89s`), mobile `tsc --noEmit` (`PHASE172_ALL_BUILDS_OK`). |
 
 ## Stage Overview (Stages 02–20)
 
@@ -284,6 +285,6 @@
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Complete (10/10) |
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
-| Stage 18 | P171–P180 | Performance & Scalability | In Progress (1/10) |
+| Stage 18 | P171–P180 | Performance & Scalability | In Progress (2/10) |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Not Started |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |

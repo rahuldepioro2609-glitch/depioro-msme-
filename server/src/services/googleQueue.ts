@@ -17,104 +17,168 @@ export async function ensureGooglePosts(b: Business): Promise<number> {
   const cfg = rule.config as { hour?: number; everyDays?: number };
   const hour = Number(cfg.hour ?? 10);
   const every = Math.max(1, Number(cfg.everyDays ?? 2));
-  const keywords = await prisma.keywordRank.findMany({ where: { businessId: b.id }, orderBy: [{ rank: { sort: "desc", nulls: "first" } }] });
-  const language = (["hinglish", "hindi", "english"].includes(b.aiLanguage) ? b.aiLanguage : "english") as Lang;
   const today = istDate();
-  let created = 0;
+  const windowStart = istAt(today, 0);
+  const windowEnd = istAt(addDays(today, 7), 0);
+
+  // Batched read: replaces 3 per-day queries inside the 7-day loop (21 -> 4 total reads).
+  const [keywords, upcomingPosts, latestPost, initialCount] = await Promise.all([
+    prisma.keywordRank.findMany({
+      where: { businessId: b.id },
+      orderBy: [{ rank: { sort: "desc", nulls: "first" } }],
+    }),
+    prisma.googlePost.findMany({
+      where: { businessId: b.id, scheduledAt: { gte: windowStart, lt: windowEnd } },
+      select: { scheduledAt: true },
+    }),
+    prisma.googlePost.findFirst({
+      where: { businessId: b.id },
+      orderBy: { scheduledAt: "desc" },
+      select: { scheduledAt: true },
+    }),
+    prisma.googlePost.count({ where: { businessId: b.id } }),
+  ]);
+
+  const occupiedDays = new Set(upcomingPosts.map((p) => istDate(p.scheduledAt)));
+  let latestScheduledMs = latestPost?.scheduledAt.getTime() ?? null;
+  let totalCount = initialCount;
+
+  const language = (["hinglish", "hindi", "english"].includes(b.aiLanguage) ? b.aiLanguage : "english") as Lang;
+  const toCreate: Array<{
+    businessId: string;
+    summary: string;
+    keyword: string | null;
+    source: string;
+    status: string;
+    scheduledAt: Date;
+  }> = [];
+
+  const nowMs = Date.now();
   for (let i = 0; i < 7; i++) {
     const date = addDays(today, i);
     const at = istAt(date, hour);
-    if (at.getTime() < Date.now()) continue;
-    const exists = await prisma.googlePost.findFirst({ where: { businessId: b.id, scheduledAt: { gte: istAt(date, 0), lt: istAt(addDays(date, 1), 0) } } });
-    if (exists) continue;
-    const latest = await prisma.googlePost.findFirst({ where: { businessId: b.id }, orderBy: { scheduledAt: "desc" } });
-    if (latest && (at.getTime() - latest.scheduledAt.getTime()) / 86400_000 < every - 0.01) continue;
-    const count = await prisma.googlePost.count({ where: { businessId: b.id } });
-    const keyword = keywords.length ? keywords[count % keywords.length].keyword : null;
+    const atMs = at.getTime();
+    if (atMs < nowMs) continue;
+    if (occupiedDays.has(date)) continue;
+    if (latestScheduledMs !== null && (atMs - latestScheduledMs) / 86400_000 < every - 0.01) continue;
+
+    const keyword = keywords.length ? keywords[totalCount % keywords.length].keyword : null;
     const occasion = FESTIVALS.find((f) => f.date === date)?.name ?? null;
     const summary = await googlePostText(b, keyword, occasion, language);
-    await prisma.googlePost.create({ data: { businessId: b.id, summary, keyword, source: "AGENT", status: "SCHEDULED", scheduledAt: at } });
-    created++;
+    toCreate.push({
+      businessId: b.id,
+      summary,
+      keyword,
+      source: "AGENT",
+      status: "SCHEDULED",
+      scheduledAt: at,
+    });
+    occupiedDays.add(date);
+    latestScheduledMs = atMs;
+    totalCount += 1;
   }
-  return created;
+
+  if (toCreate.length > 0) {
+    await prisma.googlePost.createMany({ data: toCreate });
+  }
+  return toCreate.length;
 }
 
 /** Send due Google posts and photos to the Google Business Profile with exponential retry backoff. */
 export async function publishDueGoogle() {
   const now = new Date();
-  const posts = await prisma.googlePost.findMany({
-    where: {
-      status: "SCHEDULED",
-      scheduledAt: { lte: now },
-      OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
-    },
-    include: { business: true },
-  });
+  const [posts, media] = await Promise.all([
+    prisma.googlePost.findMany({
+      where: {
+        status: "SCHEDULED",
+        scheduledAt: { lte: now },
+        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+      },
+      include: { business: true },
+    }),
+    prisma.googleMedia.findMany({
+      where: {
+        status: "SCHEDULED",
+        scheduledAt: { lte: now },
+        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+      },
+      include: { business: true },
+    }),
+  ]);
+
+  const postUpdates = [];
   for (const p of posts) {
     const r = await googleBusiness.createPost(p.business, p, links.store(p.business));
     if (r.ok) {
-      await prisma.googlePost.update({
-        where: { id: p.id },
-        data: {
-          status: "POSTED",
-          postedAt: now,
-          lastAttemptAt: now,
-          nextRetryAt: null,
-          provider: r.provider,
-          error: null,
-        },
-      });
+      postUpdates.push(
+        prisma.googlePost.update({
+          where: { id: p.id },
+          data: {
+            status: "POSTED",
+            postedAt: now,
+            lastAttemptAt: now,
+            nextRetryAt: null,
+            provider: r.provider,
+            error: null,
+          },
+        }),
+      );
     } else {
       const retry = computeRetrySchedule(p.retryCount, p.maxRetries, now);
-      await prisma.googlePost.update({
-        where: { id: p.id },
-        data: {
-          status: retry.nextStatus,
-          retryCount: retry.nextRetryCount,
-          nextRetryAt: retry.nextRetryAt,
-          lastAttemptAt: now,
-          provider: r.provider,
-          error: r.error ?? "Publishing failed",
-        },
-      });
+      postUpdates.push(
+        prisma.googlePost.update({
+          where: { id: p.id },
+          data: {
+            status: retry.nextStatus,
+            retryCount: retry.nextRetryCount,
+            nextRetryAt: retry.nextRetryAt,
+            lastAttemptAt: now,
+            provider: r.provider,
+            error: r.error ?? "Publishing failed",
+          },
+        }),
+      );
     }
   }
-  const media = await prisma.googleMedia.findMany({
-    where: {
-      status: "SCHEDULED",
-      scheduledAt: { lte: now },
-      OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
-    },
-    include: { business: true },
-  });
+
+  const mediaUpdates = [];
   for (const m of media) {
     const r = await googleBusiness.uploadPhoto(m.business, `${config.publicApiUrl}${m.imagePath}`, m.category);
     if (r.ok) {
-      await prisma.googleMedia.update({
-        where: { id: m.id },
-        data: {
-          status: "UPLOADED",
-          uploadedAt: now,
-          lastAttemptAt: now,
-          nextRetryAt: null,
-          provider: r.provider,
-          error: null,
-        },
-      });
+      mediaUpdates.push(
+        prisma.googleMedia.update({
+          where: { id: m.id },
+          data: {
+            status: "UPLOADED",
+            uploadedAt: now,
+            lastAttemptAt: now,
+            nextRetryAt: null,
+            provider: r.provider,
+            error: null,
+          },
+        }),
+      );
     } else {
       const retry = computeRetrySchedule(m.retryCount, m.maxRetries, now);
-      await prisma.googleMedia.update({
-        where: { id: m.id },
-        data: {
-          status: retry.nextStatus,
-          retryCount: retry.nextRetryCount,
-          nextRetryAt: retry.nextRetryAt,
-          lastAttemptAt: now,
-          provider: r.provider,
-          error: r.error ?? "Photo upload failed",
-        },
-      });
+      mediaUpdates.push(
+        prisma.googleMedia.update({
+          where: { id: m.id },
+          data: {
+            status: retry.nextStatus,
+            retryCount: retry.nextRetryCount,
+            nextRetryAt: retry.nextRetryAt,
+            lastAttemptAt: now,
+            provider: r.provider,
+            error: r.error ?? "Photo upload failed",
+          },
+        }),
+      );
     }
+  }
+
+  const allUpdates = [...postUpdates, ...mediaUpdates];
+  if (allUpdates.length > 0) {
+    await prisma.$transaction(allUpdates);
   }
   return { posts: posts.length, media: media.length };
 }

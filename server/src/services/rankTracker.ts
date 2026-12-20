@@ -17,8 +17,9 @@ export interface RunRankCheckResult {
 }
 
 /**
- * Checks up to `maxKeywords` tracked keywords for a business, records KeywordRankHistory snapshots,
- * and emits an in-app Notification when significant rank drops or Top-3 exits occur.
+ * Checks up to `maxKeywords` tracked keywords for a business, records KeywordRankHistory snapshots
+ * in a single batched transaction, and emits an in-app Notification when significant rank drops
+ * or Top-3 exits occur.
  */
 export async function runKeywordRankCheck(
   b: Business,
@@ -49,32 +50,31 @@ export async function runKeywordRankCheck(
   const center = b.googleLat != null && b.googleLng != null ? { lat: b.googleLat, lng: b.googleLng } : null;
   const checkedAt = new Date();
   const alerts: RankAlert[] = [];
-  let snapshotsCreated = 0;
+
+  const updateOps = [];
+  const historyRows = [];
 
   for (const k of keywords) {
     const previousRank = k.checkedAt ? k.rank : null;
     const r = sample ? sampleRank(k.keyword) : await rankForKeyword(k.keyword, center, b.googlePlaceId!);
     const delta = k.checkedAt ? computeRankDelta(previousRank, r.rank) : null;
 
-    await prisma.$transaction([
+    updateOps.push(
       prisma.keywordRank.update({
         where: { id: k.id },
         data: { rank: r.rank, topResults: r.top, sample, checkedAt },
       }),
-      prisma.keywordRankHistory.create({
-        data: {
-          businessId: b.id,
-          keywordId: k.id,
-          keyword: k.keyword,
-          rank: r.rank,
-          previousRank,
-          delta,
-          sample,
-          checkedAt,
-        },
-      }),
-    ]);
-    snapshotsCreated++;
+    );
+    historyRows.push({
+      businessId: b.id,
+      keywordId: k.id,
+      keyword: k.keyword,
+      rank: r.rank,
+      previousRank,
+      delta,
+      sample,
+      checkedAt,
+    });
 
     if (k.checkedAt) {
       const alert = classifyRankMovement({
@@ -86,6 +86,14 @@ export async function runKeywordRankCheck(
       if (alert) alerts.push(alert);
     }
   }
+
+  // Batched write: 1 transaction instead of N sequential per-keyword transactions.
+  await prisma.$transaction([
+    ...updateOps,
+    prisma.keywordRankHistory.createMany({ data: historyRows }),
+  ]);
+
+  const snapshotsCreated = historyRows.length;
 
   if (notifyInApp && alerts.length > 0) {
     const negatives = alerts.filter((a) => a.kind === "TOP3_EXIT" || a.kind === "RANK_DROP");

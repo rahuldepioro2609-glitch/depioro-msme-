@@ -5,7 +5,7 @@ import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 import { activeAiProvider, config } from "./config.js";
-import { prisma } from "./db.js";
+import { dbPoolConfig, dbQueryMetrics, prisma } from "./db.js";
 import { requireAdmin, requireAuth, requireBusiness } from "./lib/auth.js";
 import { getAuthSecurityPosture } from "./lib/authPosture.js";
 import { getContentStudioPosture } from "./lib/contentStudioPosture.js";
@@ -191,6 +191,8 @@ export function createApp() {
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
+        dbPool: dbPoolConfig,
+        dbQueries: dbQueryMetrics.snapshot(),
         jobs: jobQueue.getStats(),
         timestamp: new Date().toISOString(),
       });
