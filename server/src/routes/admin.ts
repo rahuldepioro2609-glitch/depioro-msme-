@@ -23,6 +23,16 @@ import {
   normalizeRevenueWindow,
   REVENUE_UNIT_ECONOMICS_KEY,
 } from "../lib/adminRevenueMetrics.js";
+import {
+  evaluateFeatureFlag,
+  FEATURE_FLAGS_SETTING_KEY,
+  formatFeatureFlagsCsv,
+  normalizeFeatureFlagsStore,
+  summarizeFeatureFlags,
+  VALID_FLAG_PLANS,
+  validateFeatureFlagInput,
+  type FeatureFlagRecord,
+} from "../lib/adminFeatureFlags.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
 import { adjustCredits, adjustCreditsInTx, DEFAULT_CREDIT_COSTS, getCreditCosts } from "../services/credits.js";
@@ -1171,4 +1181,156 @@ adminRouter.get("/revenue-metrics/export", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-revenue-metrics-${snapshot.windowDays}d.csv"`);
   res.send(csv);
+});
+
+// 14. P153 — Feature Flags & Staged Rollout Manager
+async function loadFeatureFlags(): Promise<FeatureFlagRecord[]> {
+  const setting = await prisma.systemSetting.findUnique({ where: { key: FEATURE_FLAGS_SETTING_KEY } });
+  return normalizeFeatureFlagsStore(setting?.value);
+}
+
+async function persistFeatureFlags(flags: FeatureFlagRecord[], actorId: string | undefined, action: string, targetId: string, meta: Record<string, unknown>) {
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: FEATURE_FLAGS_SETTING_KEY },
+      update: { value: flags as unknown as Prisma.InputJsonValue, updatedById: actorId },
+      create: { key: FEATURE_FLAGS_SETTING_KEY, value: flags as unknown as Prisma.InputJsonValue, updatedById: actorId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId,
+        action,
+        targetType: "FeatureFlag",
+        targetId,
+        meta: meta as Prisma.InputJsonValue,
+      },
+    }),
+  ]);
+}
+
+adminRouter.get("/feature-flags", async (_req, res) => {
+  const flags = await loadFeatureFlags();
+  res.json({ summary: summarizeFeatureFlags(flags), flags });
+});
+
+adminRouter.get("/feature-flags/export", async (req, res) => {
+  const flags = await loadFeatureFlags();
+  const csv = formatFeatureFlagsCsv(flags);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_FEATURE_FLAGS_EXPORTED",
+      targetType: "FeatureFlag",
+      meta: { count: flags.length },
+    },
+  });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-feature-flags.csv"');
+  res.send(csv);
+});
+
+adminRouter.post("/feature-flags", async (req, res) => {
+  const body = z
+    .object({
+      key: z.string().trim().min(1).max(60),
+      name: z.string().trim().min(1).max(80),
+      description: z.string().trim().max(300).optional(),
+      enabled: z.boolean().optional(),
+      rolloutPercentage: z.number().int().min(0).max(100).optional(),
+      targetPlans: z.array(z.string()).optional(),
+      allowBusinessIds: z.array(z.string()).optional(),
+      denyBusinessIds: z.array(z.string()).optional(),
+    })
+    .parse(req.body);
+
+  const check = validateFeatureFlagInput({ ...body, updatedById: req.userId });
+  if (!check.valid) throw new HttpError(400, check.error);
+
+  const flags = await loadFeatureFlags();
+  const next = [check.record, ...flags.filter((f) => f.key !== check.record.key)].sort((a, b) => a.key.localeCompare(b.key));
+  await persistFeatureFlags(next, req.userId, "ADMIN_FEATURE_FLAG_UPSERTED", check.record.key, {
+    enabled: check.record.enabled,
+    rolloutPercentage: check.record.rolloutPercentage,
+    targetPlans: check.record.targetPlans,
+  });
+
+  res.status(201).json(check.record);
+});
+
+adminRouter.patch("/feature-flags/:key", async (req, res) => {
+  const key = z.string().trim().toLowerCase().max(60).parse(param(req, "key"));
+  const body = z
+    .object({
+      name: z.string().trim().min(1).max(80).optional(),
+      description: z.string().trim().max(300).optional(),
+      enabled: z.boolean().optional(),
+      rolloutPercentage: z.number().int().min(0).max(100).optional(),
+      targetPlans: z.array(z.string()).optional(),
+      allowBusinessIds: z.array(z.string()).optional(),
+      denyBusinessIds: z.array(z.string()).optional(),
+    })
+    .parse(req.body);
+
+  const flags = await loadFeatureFlags();
+  const existing = flags.find((f) => f.key === key);
+  if (!existing) throw notFound("Feature flag");
+
+  const check = validateFeatureFlagInput({
+    key,
+    name: body.name ?? existing.name,
+    description: body.description ?? existing.description,
+    enabled: body.enabled ?? existing.enabled,
+    rolloutPercentage: body.rolloutPercentage ?? existing.rolloutPercentage,
+    targetPlans: body.targetPlans ?? existing.targetPlans,
+    allowBusinessIds: body.allowBusinessIds ?? existing.allowBusinessIds,
+    denyBusinessIds: body.denyBusinessIds ?? existing.denyBusinessIds,
+    updatedById: req.userId,
+  });
+  if (!check.valid) throw new HttpError(400, check.error);
+
+  const next = flags.map((f) => (f.key === key ? check.record : f));
+  await persistFeatureFlags(next, req.userId, "ADMIN_FEATURE_FLAG_UPDATED", key, {
+    enabled: check.record.enabled,
+    rolloutPercentage: check.record.rolloutPercentage,
+    targetPlans: check.record.targetPlans,
+    allowCount: check.record.allowBusinessIds.length,
+    denyCount: check.record.denyBusinessIds.length,
+  });
+
+  res.json(check.record);
+});
+
+adminRouter.delete("/feature-flags/:key", async (req, res) => {
+  const key = z.string().trim().toLowerCase().max(60).parse(param(req, "key"));
+  const flags = await loadFeatureFlags();
+  if (!flags.some((f) => f.key === key)) throw notFound("Feature flag");
+
+  const next = flags.filter((f) => f.key !== key);
+  await persistFeatureFlags(next, req.userId, "ADMIN_FEATURE_FLAG_DELETED", key, { key });
+  res.json({ ok: true, key });
+});
+
+adminRouter.post("/feature-flags/:key/evaluate", async (req, res) => {
+  const key = z.string().trim().toLowerCase().max(60).parse(param(req, "key"));
+  const body = z
+    .object({
+      businessId: z.string().trim().min(1).max(80),
+      planCode: z.enum(VALID_FLAG_PLANS).optional(),
+    })
+    .parse(req.body);
+
+  const flags = await loadFeatureFlags();
+  const flag = flags.find((f) => f.key === key);
+  if (!flag) throw notFound("Feature flag");
+
+  let planCode = body.planCode;
+  if (!planCode) {
+    const biz = await prisma.business.findUnique({
+      where: { id: body.businessId },
+      select: { subscription: { select: { plan: { select: { code: true } } } } },
+    });
+    planCode = (biz?.subscription?.plan?.code as (typeof VALID_FLAG_PLANS)[number] | undefined) ?? "FREE";
+  }
+
+  res.json(evaluateFeatureFlag(flag, { businessId: body.businessId, planCode }));
 });

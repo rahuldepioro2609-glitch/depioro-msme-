@@ -8,6 +8,7 @@ import {
   CreditCard,
   ExternalLink,
   FileClock,
+  Flag,
   LayoutDashboard,
   LifeBuoy,
   PackageCheck,
@@ -24,6 +25,7 @@ import {
 import { useDeferredValue, useState } from "react";
 import { Link } from "react-router-dom";
 import { AdminControlPlaneCard } from "../components/AdminControlPlaneCard";
+import { AdminFeatureFlagsCard } from "../components/AdminFeatureFlagsCard";
 import { AdminRevenueMetricsCard } from "../components/AdminRevenueMetricsCard";
 import { Logo } from "../components/Logo";
 import {
@@ -51,6 +53,7 @@ type Section =
   | "overview"
   | "control-plane"
   | "revenue-metrics"
+  | "feature-flags"
   | "users"
   | "businesses"
   | "subscriptions"
@@ -68,6 +71,7 @@ const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "control-plane", label: "Control Plane", icon: ShieldAlert },
   { id: "revenue-metrics", label: "Revenue & AI Margin", icon: TrendingUp },
+  { id: "feature-flags", label: "Feature Flags", icon: Flag },
   { id: "users", label: "Users", icon: Users },
   { id: "businesses", label: "Businesses", icon: Building2 },
   { id: "subscriptions", label: "Subscriptions", icon: PackageCheck },
@@ -190,6 +194,7 @@ export function AdminPage() {
           {section === "overview" && <OverviewSection query={overviewQ} onNavigate={setSection} />}
           {section === "control-plane" && <AdminControlPlaneCard />}
           {section === "revenue-metrics" && <AdminRevenueMetricsCard />}
+          {section === "feature-flags" && <AdminFeatureFlagsCard />}
           {section === "users" && <UsersSection />}
           {section === "businesses" && <BusinessesSection />}
           {section === "subscriptions" && <SubscriptionsSection />}

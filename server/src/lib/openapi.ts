@@ -4164,6 +4164,89 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "OWASP formula-safe CSV download" } },
         },
       },
+      "/admin/feature-flags": {
+        get: {
+          tags: ["Admin"],
+          summary: "List platform feature flags, rollout percentages, and summary KPIs",
+          security: [{ bearerAuth: [] }],
+          responses: { "200": { description: "Feature flags list and summary" } },
+        },
+        post: {
+          tags: ["Admin"],
+          summary: "Create or upsert a feature flag",
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["key", "name"],
+                  properties: {
+                    key: { type: "string" },
+                    name: { type: "string" },
+                    description: { type: "string" },
+                    enabled: { type: "boolean" },
+                    rolloutPercentage: { type: "integer", minimum: 0, maximum: 100 },
+                    targetPlans: { type: "array", items: { type: "string" } },
+                    allowBusinessIds: { type: "array", items: { type: "string" } },
+                    denyBusinessIds: { type: "array", items: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "201": { description: "Feature flag created or updated" } },
+        },
+      },
+      "/admin/feature-flags/export": {
+        get: {
+          tags: ["Admin"],
+          summary: "Export feature flags configuration as CSV",
+          security: [{ bearerAuth: [] }],
+          responses: { "200": { description: "OWASP formula-safe CSV download" } },
+        },
+      },
+      "/admin/feature-flags/{key}": {
+        patch: {
+          tags: ["Admin"],
+          summary: "Update a feature flag kill switch, rollout %, plans, or allow/deny lists",
+          security: [{ bearerAuth: [] }],
+          parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Feature flag updated" } },
+        },
+        delete: {
+          tags: ["Admin"],
+          summary: "Delete a feature flag",
+          security: [{ bearerAuth: [] }],
+          parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Feature flag deleted" } },
+        },
+      },
+      "/admin/feature-flags/{key}/evaluate": {
+        post: {
+          tags: ["Admin"],
+          summary: "Dry-run evaluate a feature flag for a specific tenant business",
+          security: [{ bearerAuth: [] }],
+          parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["businessId"],
+                  properties: {
+                    businessId: { type: "string" },
+                    planCode: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Evaluation decision, bucket, and reason" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
