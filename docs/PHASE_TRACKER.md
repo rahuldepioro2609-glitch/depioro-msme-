@@ -307,6 +307,8 @@
 
 | **P193** | Custom Domain, SSL & Edge WAF Protection | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/edgeWafPolicy.ts` (`EDGE_TLS_POLICY` Full Strict TLS >= 1.2 + TLS 1.3 + 1y HSTS preload; `EDGE_WAF_RULES` with auth/public rate limits, HMAC webhook bypasses & `/api/metrics` lock) + 2 native `node:test` tests (`server/src/lib/edgeWafPolicy.test.ts`); authored `docs/DOMAIN_SSL_WAF.md` covering Cloudflare DNS CNAMEs, TLS policy, WAF rules & deferred live SSL Labs checks. Verified: `edgeWafPolicy.test.ts` 2/2 passed and server `tsc` build passed. Live Cloudflare DNS/WAF provisioning deferred. |
 
+| **P194** | Live Provider Certification (Meta App Review, Google GBP Quota, Razorpay Live) | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/providerCertification.ts` (`evaluateProviderCertification` checking Meta Social/WhatsApp, Google OAuth/GBP/Places, Razorpay `rzp_live_` vs test, Resend & AI providers with zero secret leakage) + 2 native `node:test` tests (`server/src/lib/providerCertification.test.ts`); authored `docs/PROVIDER_CERTIFICATION.md` external approval checklist. Verified: `providerCertification.test.ts` 2/2 passed and server `tsc` build passed. External vendor approvals deferred to live consoles. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -329,4 +331,4 @@
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Complete (10/10) |
-| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (3/10) |
+| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (4/10) |
