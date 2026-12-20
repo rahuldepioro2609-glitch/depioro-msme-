@@ -119,6 +119,11 @@ import {
   type TeamMemberInput,
   type TeamSpecialty,
 } from "../lib/agencyTeamWorkload.js";
+import {
+  formatAgencyPostureCsv,
+  getAgencyPosture,
+  runAgencyIsolationQaSuite,
+} from "../lib/agencyPosture.js";
 import { biz } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
 import { slugify } from "../lib/ids.js";
@@ -2559,5 +2564,22 @@ agencyRouter.get("/team-workload/export", async (req, res) => {
   const csv = formatTeamWorkloadCsv(payload.workloads, payload.clients, payload.assignments);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-team-workload.csv"');
+  res.send(csv);
+});
+
+// ── Phase 150: Agency Isolation & Bulk Operations QA ──────────────────────────
+
+agencyRouter.get("/posture", async (_req, res) => {
+  const posture = getAgencyPosture();
+  const qa = runAgencyIsolationQaSuite();
+  res.json({ ok: true, posture, qa });
+});
+
+agencyRouter.get("/posture/export", async (_req, res) => {
+  const posture = getAgencyPosture();
+  const qa = runAgencyIsolationQaSuite();
+  const csv = formatAgencyPostureCsv(posture, qa);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-agency-posture-qa.csv"');
   res.send(csv);
 });

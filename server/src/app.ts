@@ -14,6 +14,7 @@ import { getWhatsAppCommunicationPosture } from "./lib/whatsappCommunicationPost
 import { getAutomationPosture } from "./lib/automationPosture.js";
 import { getAgentsBiPosture } from "./lib/aiEvaluationHarness.js";
 import { getBillingPosture } from "./lib/billingPosture.js";
+import { getAgencyPosture } from "./lib/agencyPosture.js";
 import { getCrmPosture } from "./lib/crmPosture.js";
 import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
@@ -183,6 +184,7 @@ export function createApp() {
         automationPosture: getAutomationPosture(),
         agentsBiPosture: getAgentsBiPosture(),
         billingPosture: getBillingPosture(),
+        agencyPosture: getAgencyPosture(),
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,

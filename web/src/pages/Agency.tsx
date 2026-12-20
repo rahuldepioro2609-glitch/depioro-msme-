@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Palette,
   SearchCheck,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import { useState } from "react";
@@ -16,6 +17,7 @@ import { AgencyClientPortalCard } from "../components/AgencyClientPortalCard";
 import { AgencyCommandDashboardCard } from "../components/AgencyCommandDashboardCard";
 import { AgencyCreditSeatsCard } from "../components/AgencyCreditSeatsCard";
 import { AgencyCustomDomainCard } from "../components/AgencyCustomDomainCard";
+import { AgencyPostureQaCard } from "../components/AgencyPostureQaCard";
 import { AgencyProspectAuditCard } from "../components/AgencyProspectAuditCard";
 import { AgencyTeamWorkloadCard } from "../components/AgencyTeamWorkloadCard";
 import { AgencyWhiteLabelCard } from "../components/AgencyWhiteLabelCard";
@@ -30,7 +32,8 @@ type AgencyTab =
   | "bulk"
   | "credits"
   | "audits"
-  | "team";
+  | "team"
+  | "qa";
 
 export function AgencyPage() {
   const [tab, setTab] = useState<AgencyTab>("command");
@@ -39,7 +42,7 @@ export function AgencyPage() {
     <div className="space-y-6">
       <PageHeader
         title="Agency & Multi-Branch Command Center"
-        subtitle="Monitor cross-workspace health, revenue, leads, and reviews, configure white-label branding & custom domains, manage client portals, run bulk actions, allocate credits & seats, pitch prospects with instant audits, and balance team workload."
+        subtitle="Monitor cross-workspace health, revenue, leads, and reviews, configure white-label branding & custom domains, manage client portals, run bulk actions, allocate credits & seats, pitch prospects with instant audits, balance team workload, and verify isolation & QA posture."
       />
 
       <div className="inline-flex flex-wrap rounded-full border border-slate-200 bg-white p-1 shadow-sm">
@@ -133,6 +136,16 @@ export function AgencyPage() {
         >
           <Users className="size-3.5" /> Team Workload
         </button>
+        <button
+          type="button"
+          onClick={() => setTab("qa")}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition",
+            tab === "qa" ? "bg-night text-white" : "text-slate-600 hover:text-slate-900",
+          )}
+        >
+          <ShieldCheck className="size-3.5" /> Isolation & QA
+        </button>
       </div>
 
       {tab === "command" && <AgencyCommandDashboardCard />}
@@ -144,6 +157,7 @@ export function AgencyPage() {
       {tab === "credits" && <AgencyCreditSeatsCard />}
       {tab === "audits" && <AgencyProspectAuditCard />}
       {tab === "team" && <AgencyTeamWorkloadCard />}
+      {tab === "qa" && <AgencyPostureQaCard />}
     </div>
   );
 }

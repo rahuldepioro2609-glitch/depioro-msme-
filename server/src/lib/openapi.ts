@@ -1475,6 +1475,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/agency/posture": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Stage 15 Agency & Multi-Branch posture score (100/100 across 10 controls) and live deterministic isolation & bulk-safety QA suite results",
+          responses: { "200": { description: "Agency posture and QA check results" } },
+        },
+      },
+      "/agency/posture/export": {
+        get: {
+          tags: ["Agency & Multi-Branch"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Stage 15 agency posture controls and QA check results as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
       "/billing/subscription": {
         get: {
           tags: ["Billing"],
