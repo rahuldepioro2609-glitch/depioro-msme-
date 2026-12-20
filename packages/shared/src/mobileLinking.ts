@@ -36,7 +36,8 @@ export type MobileRoute =
       format?: "A4_POSTER" | "A5_TENT" | "COUNTER_CARD" | "RECEIPT_STICKER";
       theme?: "emerald" | "midnight" | "royal" | "saffron" | "minimal";
       language?: "hinglish" | "hindi" | "english";
-    };
+    }
+  | { name: "geoGrid"; keyword?: string; gridSize?: 3 | 5 | 7; radiusKm?: number };
 
 export interface MobileNavSnapshot {
   tab: MobileTab;
@@ -73,6 +74,7 @@ export const MOBILE_ROUTE_TITLES: Record<MobileRoute["name"], string> = {
   inbox: "Inbox (WhatsApp & CRM)",
   posterStudio: "Poster Studio",
   reviewQrStandee: "QR Review Standee",
+  geoGrid: "Geo-Grid Heatmap",
 };
 
 export const MOBILE_TAB_TITLES: Record<MobileTab, string> = {
@@ -120,6 +122,7 @@ export const MOBILE_LINKING_SCREENS = {
   inbox: "inbox",
   posterStudio: "poster-studio",
   reviewQrStandee: "reviews/qr-standee",
+  geoGrid: "geogrid",
 } as const;
 
 function sanitizeSegment(raw: string | undefined): string {
@@ -316,6 +319,20 @@ export function parseMobileDeepLink(rawUrl: string | null | undefined): ParsedMo
   if (first === "competitors") {
     return { kind: "route", tab: "home", route: { name: "competitors" }, path: "/competitors", sourceUrl: input };
   }
+  if (first === "geogrid" || first === "geo-grid" || first === "heatmap") {
+    const keyword = sanitizeParam(params.get("keyword"));
+    const gs = Number(params.get("gridSize"));
+    const gridSize: 3 | 5 | 7 | undefined = gs === 3 || gs === 5 || gs === 7 ? gs : undefined;
+    const rk = Number(params.get("radiusKm"));
+    const radiusKm = Number.isFinite(rk) && rk >= 1 && rk <= 25 ? Math.round(rk) : undefined;
+    const route: MobileRoute = {
+      name: "geoGrid",
+      ...(keyword ? { keyword } : {}),
+      ...(gridSize ? { gridSize } : {}),
+      ...(radiusKm ? { radiusKm } : {}),
+    };
+    return { kind: "route", tab: "home", route, path: buildRoutePath({ route }), sourceUrl: input };
+  }
   if (first === "inbox") {
     const sub = (secondRaw ?? "").toLowerCase();
     const third = sanitizeSegment(segments[2]);
@@ -461,6 +478,13 @@ export function buildRoutePath(target: { tab: MobileTab } | { route: MobileRoute
       if (r.theme) parts.push(`theme=${encodeURIComponent(r.theme)}`);
       if (r.language) parts.push(`language=${encodeURIComponent(r.language)}`);
       return parts.length ? `/reviews/qr-standee?${parts.join("&")}` : "/reviews/qr-standee";
+    }
+    case "geoGrid": {
+      const parts: string[] = [];
+      if (r.keyword) parts.push(`keyword=${encodeURIComponent(r.keyword)}`);
+      if (r.gridSize) parts.push(`gridSize=${encodeURIComponent(String(r.gridSize))}`);
+      if (r.radiusKm) parts.push(`radiusKm=${encodeURIComponent(String(r.radiusKm))}`);
+      return parts.length ? `/geogrid?${parts.join("&")}` : "/geogrid";
     }
   }
 }

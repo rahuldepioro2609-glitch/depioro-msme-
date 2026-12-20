@@ -47,6 +47,7 @@ export function MoreScreen() {
     { icon: "📊", title: "Google Score Audit", sub: "Check your 0–100% Google Maps profile health", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "googleAudit" }) },
     { icon: "🗝️", title: "SEO Keywords & Rank", sub: "Track local Google search rankings with AI", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "keywords" }) },
     { icon: "🏆", title: "Competitor Analysis", sub: "Compare ratings, reviews & photos nearby", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "competitors" }) },
+    { icon: "🗺️", title: "Geo-Grid Heatmap", sub: "Multi-point local rank matrix & SoLV %", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "geoGrid" }) },
     { icon: "💳", title: "Billing & AI Credits", sub: `${business?.aiCredits ?? 0} credits available · plans & usage`, permission: "workspace.billing", onPress: () => nav.push({ name: "billing" }) },
     { icon: "🛡️", title: "Security & Active Devices", sub: "Manage signed-in devices & security activity", onPress: () => nav.push({ name: "security" }) },
     { icon: "🛟", title: "Help & Support", sub: "Raise a ticket or track existing issues", onPress: () => nav.push({ name: "support" }) },

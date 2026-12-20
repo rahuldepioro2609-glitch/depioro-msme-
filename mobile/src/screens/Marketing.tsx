@@ -205,6 +205,7 @@ export function MarketingHome() {
               { icon: "📊", label: "Google Audit", onPress: () => nav.push({ name: "googleAudit" }) },
               { icon: "🗝️", label: "Keywords", onPress: () => nav.push({ name: "keywords" }) },
               { icon: "🏆", label: "Competitors", onPress: () => nav.push({ name: "competitors" }) },
+              { icon: "🗺️", label: "Geo-Grid", onPress: () => nav.push({ name: "geoGrid" }) },
             ] as const
           ).map((q) => (
             <Pressable
@@ -1052,10 +1053,50 @@ interface CompetitorSnapshot {
   createdAt: string;
 }
 
+interface CompetitorRadarResponse {
+  hasSnapshot: boolean;
+  snapshotDate: string | null;
+  sample: boolean;
+  radar: {
+    you: {
+      name: string;
+      authorityScore: number;
+      marketRank: number;
+      totalEntities: number;
+      sovPct: number;
+      rating: number | null;
+      reviewCount: number;
+      photoCount: number;
+    };
+    benchmarks: {
+      marketAvgRating: number | null;
+      marketAvgReviews: number;
+      marketAvgPhotos: number;
+      leaderName: string | null;
+      reviewsNeededToBeatAvg: number;
+      photosGapToAvg: number;
+    };
+    entities: {
+      id: string;
+      name: string;
+      isYou: boolean;
+      rating: number | null;
+      reviewCount: number;
+      photoCount: number;
+      authorityScore: number;
+      sovPct: number;
+      threatLevel: "HIGH" | "MEDIUM" | "LOW" | null;
+    }[];
+    shareOfVoice: { name: string; isYou: boolean; appearances: number; sharePct: number }[];
+    playbook: { title: string; detail: string; priority: "HIGH" | "MEDIUM" }[];
+  };
+}
+
 export function CompetitorsScreen() {
   const nav = useNav();
   const toast = useToast();
   const { data, loading, error, reload } = useApi<{ snapshot: CompetitorSnapshot | null; defaultQuery: string }>("/ai/competitors", nav.version);
+  const radarRes = useApi<CompetitorRadarResponse>("/ai/competitors/radar", nav.version);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -1065,6 +1106,7 @@ export function CompetitorsScreen() {
       await post("/ai/competitors/analyze", { query: (query || data?.defaultQuery || "").trim() || undefined });
       toast("Competitor analysis updated ✅");
       reload();
+      radarRes.reload();
       nav.refresh();
     } catch (e) {
       toast((e as Error).message, true);
@@ -1077,46 +1119,131 @@ export function CompetitorsScreen() {
   if (!data) return <Loading />;
 
   const snap = data.snapshot;
+  const radar = radarRes.data?.radar;
   const insightList = Array.isArray(snap?.insights) ? snap.insights : snap?.insights?.actions ?? [];
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+    <ScrollView
+      contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}
+      refreshControl={
+        <RefreshControl
+          refreshing={loading || radarRes.loading}
+          onRefresh={() => {
+            reload();
+            radarRes.reload();
+          }}
+        />
+      }
+    >
+      {/* Phase 166: 1-Tap Geo-Grid Heatmap entry */}
+      <Pressable onPress={() => nav.push({ name: "geoGrid" })}>
+        <Card style={{ backgroundColor: C.ink, borderColor: C.ink, flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Text style={{ fontSize: 24 }}>🗺️</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 15 }}>Open Geo-Grid Heatmap</Text>
+            <Text style={{ color: "#ffffffb3", fontSize: 12 }}>See pin-by-pin Google Maps ranks across your city</Text>
+          </View>
+          <Text style={{ color: C.teal, fontSize: 20, fontWeight: "800" }}>›</Text>
+        </Card>
+      </Pressable>
+
       <Card style={{ gap: 10 }}>
         <T bold size={15}>Analyze Nearby Competitors</T>
         <TextInput value={query || data.defaultQuery} onChangeText={setQuery} placeholder="Category + city" placeholderTextColor={C.faint} style={s.input} />
-        <Button title="🏆 Run Competitor Analysis" onPress={analyze} loading={busy} />
+        <Button title="🏆 Run Competitor Radar" onPress={analyze} loading={busy} />
       </Card>
 
-      {!snap ? (
+      {radar && (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {[
+            { label: "Rank", value: `#${radar.you.marketRank}/${radar.you.totalEntities}`, color: C.brandDark },
+            { label: "Authority", value: `${radar.you.authorityScore}/100`, color: C.text },
+            { label: "SoV", value: `${radar.you.sovPct}%`, color: C.got },
+          ].map((kpi) => (
+            <Card key={kpi.label} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 4, alignItems: "center", gap: 2 }}>
+              <Text style={{ fontSize: 17, fontWeight: "900", color: kpi.color }}>{kpi.value}</Text>
+              <T muted size={10} bold>{kpi.label}</T>
+            </Card>
+          ))}
+        </View>
+      )}
+
+      {!snap && !radar ? (
         <EmptyState icon="🏆" title="No competitor report yet" subtitle="See how your rating and review count compare to top businesses near you." />
       ) : (
         <>
-          <Card style={{ backgroundColor: C.ink, borderColor: C.ink, gap: 4 }}>
-            <Text style={{ color: C.teal, fontSize: 11, fontWeight: "800" }}>YOUR BUSINESS</Text>
-            <Text style={{ color: "#fff", fontSize: 17, fontWeight: "800" }}>{snap.you.name}</Text>
-            <Text style={{ color: "#ffffffcc", fontSize: 13 }}>
-              ★ {snap.you.rating ?? "–"} · {snap.you.reviewCount} reviews · {snap.you.photoCount} photos
-            </Text>
-          </Card>
+          {radar && radar.entities.length > 0 && (
+            <Card style={{ paddingVertical: 4 }}>
+              <T bold size={14} style={{ paddingVertical: 8 }}>Competitor Authority Leaderboard</T>
+              {radar.entities.map((e, i) => {
+                const threatColor = e.threatLevel === "HIGH" ? "#b91c1c" : e.threatLevel === "MEDIUM" ? "#b45309" : "#047857";
+                const threatBg = e.threatLevel === "HIGH" ? "#fee2e2" : e.threatLevel === "MEDIUM" ? "#fef3c7" : "#d1fae5";
+                return (
+                  <View key={e.id} style={[s.between, { paddingVertical: 11, borderTopWidth: 1, borderTopColor: "#f1f5f9", gap: 8 }]}>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <T bold>{i + 1}. {e.name}</T>
+                        {e.isYou ? (
+                          <Badge text="YOU" color="#fff" bg={C.brand} />
+                        ) : (
+                          <Badge text={e.threatLevel === "HIGH" ? "High" : e.threatLevel === "MEDIUM" ? "Med" : "Low"} color={threatColor} bg={threatBg} />
+                        )}
+                      </View>
+                      <T muted size={11}>
+                        ★ {e.rating ?? "–"} · {e.reviewCount} reviews · {e.photoCount} photos · SoV {e.sovPct}%
+                      </T>
+                    </View>
+                    <View style={{ alignItems: "flex-end" }}>
+                      <T bold style={{ color: C.ink }}>{e.authorityScore}</T>
+                      <T muted size={10}>score</T>
+                    </View>
+                  </View>
+                );
+              })}
+            </Card>
+          )}
 
-          <Card style={{ paddingVertical: 4 }}>
-            {snap.rows.map((r, i) => (
-              <View key={i} style={[s.between, { paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: "#f1f5f9", gap: 10 }]}>
-                <View style={{ flex: 1 }}>
-                  <T bold>{r.name}</T>
-                  {!!r.address && <T muted size={11}>{r.address}</T>}
+          {radar && radar.shareOfVoice.length > 0 && (
+            <Card style={{ gap: 8 }}>
+              <T bold size={14}>Share of Voice (Top 5)</T>
+              {radar.shareOfVoice.slice(0, 5).map((sv, i) => (
+                <View key={i} style={{ gap: 3 }}>
+                  <View style={s.between}>
+                    <T size={12} bold={sv.isYou} style={{ color: sv.isYou ? C.brandDark : C.text }}>
+                      {sv.name}{sv.isYou ? " (You)" : ""}
+                    </T>
+                    <T size={12} bold>{sv.sharePct}%</T>
+                  </View>
+                  <View style={{ height: 7, backgroundColor: "#f1f5f9", borderRadius: 999, overflow: "hidden" }}>
+                    <View
+                      style={{
+                        height: 7,
+                        borderRadius: 999,
+                        width: `${Math.max(4, Math.min(100, sv.sharePct))}%`,
+                        backgroundColor: sv.isYou ? C.brand : "#94a3b8",
+                      }}
+                    />
+                  </View>
                 </View>
-                <View style={{ alignItems: "flex-end" }}>
-                  <T bold style={{ color: "#d97706" }}>★ {r.rating ?? "–"}</T>
-                  <T muted size={11}>{r.reviewCount} reviews</T>
+              ))}
+            </Card>
+          )}
+
+          {radar && radar.playbook.length > 0 && (
+            <Card style={{ backgroundColor: C.brandSoft, borderColor: "#d8ccff", gap: 8 }}>
+              <T bold size={14} style={{ color: C.brandDark }}>🎯 Gap-Closing Playbook</T>
+              {radar.playbook.map((item, i) => (
+                <View key={i} style={{ gap: 2 }}>
+                  <T bold size={12}>{item.priority === "HIGH" ? "🔥 " : "• "}{item.title}</T>
+                  <T size={12} muted>{item.detail}</T>
                 </View>
-              </View>
-            ))}
-          </Card>
+              ))}
+            </Card>
+          )}
 
           {insightList.length > 0 && (
-            <Card style={{ backgroundColor: C.brandSoft, borderColor: "#d8ccff", gap: 6 }}>
-              <T bold size={14} style={{ color: C.brandDark }}>✨ AI Strategy to Beat Competitors</T>
+            <Card style={{ gap: 6 }}>
+              <T bold size={14}>✨ AI Strategy to Beat Competitors</T>
               {insightList.map((tip, i) => (
                 <T key={i} size={13}>• {typeof tip === "string" ? tip : JSON.stringify(tip)}</T>
               ))}

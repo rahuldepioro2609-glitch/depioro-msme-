@@ -15,6 +15,7 @@ import { AutomationScreen, BillingScreen, CampaignScreen, MoreScreen, OrdersScre
 import { InboxScreen } from "./src/screens/Inbox";
 import { PosterStudioScreen } from "./src/screens/PosterStudio";
 import { ReviewQrStandeeScreen } from "./src/screens/ReviewQrStandee";
+import { GeoGridScreen } from "./src/screens/GeoGrid";
 import { SecurityScreen } from "./src/screens/Security";
 import { C, ToastProvider } from "./src/ui";
 
@@ -71,6 +72,8 @@ function renderRoute(r: Route) {
       return <PosterStudioScreen initialHeadline={r.headline} initialSubtext={r.subtext} initialBadge={r.badge} />;
     case "reviewQrStandee":
       return <ReviewQrStandeeScreen initialFormat={r.format} initialTheme={r.theme} initialLanguage={r.language} />;
+    case "geoGrid":
+      return <GeoGridScreen initialKeyword={r.keyword} initialGridSize={r.gridSize} initialRadiusKm={r.radiusKm} />;
   }
 }
 
