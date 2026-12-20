@@ -85,13 +85,46 @@ const TOUR_STEPS: TourStep[] = [
 ];
 
 const PLANS = [
-  { name: "Free", price: "₹0", desc: "Start with store basics, billing, and guided setup.", cta: "Start Free" },
-  { name: "Starter", price: "₹499/mo", desc: "Essential local SEO, review tools, and AI content credits.", cta: "Choose Starter" },
-  { name: "Growth", price: "₹1,499/mo", desc: "Full WhatsApp automation, CRM pipeline, and AI agents.", cta: "Start Growth Trial", featured: true },
-  { name: "Agency", price: "Custom", desc: "Multi-client command center, white-label portals, and seats.", cta: "Talk to Us" },
+  {
+    name: "Free",
+    monthly: "₹0",
+    annual: "₹0",
+    desc: "Start with store basics, billing, and 50 AI credits/mo.",
+    bonus: null,
+    cta: "Start Free",
+  },
+  {
+    name: "Growth",
+    monthly: "₹899/mo",
+    annual: "₹8,990/yr",
+    desc: "600 AI credits/mo, Google SEO, Reviews, WhatsApp CRM & AI Content.",
+    bonus: "Free Business Website + Mobile App (PWA)",
+    cta: "Start Growth Plan",
+    featured: true,
+  },
+  {
+    name: "Pro",
+    monthly: "₹1,499/mo",
+    annual: "₹14,990/yr",
+    desc: "1,500 AI credits/mo, up to 3 locations, Geo-Grid & auto-posting.",
+    bonus: "Free Website + App on 1-Year plan",
+    cta: "Choose Pro",
+  },
+  {
+    name: "Agency",
+    monthly: "₹2,999/mo",
+    annual: "₹29,990/yr",
+    desc: "5,000 AI credits/mo, 10 locations, white-label portals & custom domains.",
+    bonus: "Free Website + Branded PWA on 1-Year plan",
+    cta: "Choose Agency",
+  },
 ];
 
 const FAQS = [
+  {
+    q: "Do I get a Free Website and App with the 1-Year plan?",
+    a: "Yes. Every 1-Year paid plan unlocks your custom-domain Business Website (SEO-ready storefront) plus an installable PWA/mobile app experience at no extra setup cost.",
+  },
   {
     q: "Do I need technical skills to set up DEPIORO AI?",
     a: "No. Guided onboarding connects your business details, Google profile, and WhatsApp templates in minutes without code.",
@@ -104,14 +137,11 @@ const FAQS = [
     q: "Can agencies manage multiple client businesses safely?",
     a: "Yes. Each client lives in an isolated workspace with role-based permissions, audit logs, credit allocation, and white-label reporting.",
   },
-  {
-    q: "Is my data protected if I change plans or leave?",
-    a: "Yes. You can export your workspace data, manage consent records, and review deletion retention rules from privacy controls.",
-  },
 ];
 
 export function LandingPage() {
   const [activeId, setActiveId] = useState(TOUR_STEPS[0].id);
+  const [billingCycle, setBillingCycle] = useState<"annual" | "monthly">("annual");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const activeStep = TOUR_STEPS.find((s) => s.id === activeId) ?? TOUR_STEPS[0];
 
@@ -246,10 +276,34 @@ export function LandingPage() {
 
         <section id="pricing" className="mt-16 scroll-mt-20">
           <div className="mb-8 text-center">
-            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Simple plans for every stage</h2>
+            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Simple plans built to scale with you</h2>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-              Start free and upgrade only when your business needs more automation and AI credits.
+              Start at ₹899/mo or choose any 1-Year plan to get your Business Website & Mobile App (PWA) free.
             </p>
+            <div className="mt-4 inline-flex rounded-full border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => setBillingCycle("annual")}
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  billingCycle === "annual"
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                1-Year Plan (Free Website + App)
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle("monthly")}
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  billingCycle === "monthly"
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                Monthly
+              </button>
+            </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {PLANS.map((plan) => (
@@ -262,9 +316,23 @@ export function LandingPage() {
                 }`}
               >
                 <div>
-                  <h3 className="text-base font-bold">{plan.name}</h3>
-                  <p className="mt-2 text-2xl font-extrabold">{plan.price}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-base font-bold">{plan.name}</h3>
+                    {plan.featured && (
+                      <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                        Popular
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-2 text-2xl font-extrabold">
+                    {billingCycle === "annual" ? plan.annual : plan.monthly}
+                  </p>
                   <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{plan.desc}</p>
+                  {plan.bonus && billingCycle === "annual" && (
+                    <p className="mt-3 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      + {plan.bonus}
+                    </p>
+                  )}
                 </div>
                 <Link
                   to="/login"
