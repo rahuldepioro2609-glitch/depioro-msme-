@@ -4,17 +4,35 @@
     "slug": "depioro",
     "scheme": "depioro",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "orientation": "portrait",
     "icon": "./assets/brand/icon-1024.png",
     "userInterfaceStyle": "light",
     "ios": {
+      "bundleIdentifier": "ai.depioro.app",
+      "buildNumber": "1",
       "supportsTablet": true,
       "associatedDomains": [
         "applinks:app.depioro.ai",
         "applinks:depioro.ai"
-      ]
+      ],
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "DEPIORO AI accesses your photo library when you upload business images or save generated marketing posters.",
+        "NSCameraUsageDescription": "DEPIORO AI uses the camera when you capture product or storefront photos."
+      }
     },
     "android": {
+      "package": "ai.depioro.app",
+      "versionCode": 1,
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#10172D",
         "foregroundImage": "./assets/brand/icon-1024.png"
