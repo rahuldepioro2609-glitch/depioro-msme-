@@ -305,6 +305,8 @@
 
 | **P192** | Zero-Downtime Deployment Pipeline (Staging to Production Gate) | Yes | Yes | Yes | Yes | Added `.github/workflows/deploy.yml` (manual + `v*.*.*` tag-gated pre-flight quality/security/perf/SBOM gate with `staging` → approval-gated `production` GitHub Environments & web+worker Render deploy hooks), executable `scripts/smoke-deploy.sh` (`/api/health` + `/api/ready` polling), and `docs/DEPLOYMENT_PIPELINE.md` (expand-and-contract migrations + rollback). Verified: `bash -n scripts/smoke-deploy.sh` and YAML validation (`YAML_OK`) passed. Live deploy-hook triggers deferred to GitHub/Render setup. |
 
+| **P193** | Custom Domain, SSL & Edge WAF Protection | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/edgeWafPolicy.ts` (`EDGE_TLS_POLICY` Full Strict TLS >= 1.2 + TLS 1.3 + 1y HSTS preload; `EDGE_WAF_RULES` with auth/public rate limits, HMAC webhook bypasses & `/api/metrics` lock) + 2 native `node:test` tests (`server/src/lib/edgeWafPolicy.test.ts`); authored `docs/DOMAIN_SSL_WAF.md` covering Cloudflare DNS CNAMEs, TLS policy, WAF rules & deferred live SSL Labs checks. Verified: `edgeWafPolicy.test.ts` 2/2 passed and server `tsc` build passed. Live Cloudflare DNS/WAF provisioning deferred. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -327,4 +329,4 @@
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Complete (10/10) |
-| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (2/10) |
+| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (3/10) |
