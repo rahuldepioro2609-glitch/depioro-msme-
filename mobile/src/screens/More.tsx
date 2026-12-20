@@ -54,6 +54,7 @@ export function MoreScreen() {
     { icon: "📣", title: "WhatsApp offer", sub: "Send offers & festival wishes to customers", permission: "workspace.marketing.manage", onPress: () => nav.push({ name: "campaign" }) },
     { icon: "👥", title: "Customers", sub: "Your contacts for offers and review requests", permission: "workspace.operations.write", allowViewer: true, onPress: () => nav.push({ name: "customers" }) },
     { icon: "🎨", title: "AI posts & festival calendar", sub: "Write festival / offer posts with AI", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "aiPosts" }) },
+    { icon: "🖼️", title: "Poster Studio", sub: "Render branded posters & share to WhatsApp", permission: "workspace.marketing.manage", allowViewer: true, onPress: () => nav.push({ name: "posterStudio" }) },
     { icon: "🌐", title: "Share my website", sub: `/s/${business?.storeSlug}`, permission: "workspace.marketing.manage", allowViewer: true, onPress: () => shareStore(toast) },
     { icon: "📦", title: "Products", sub: "Items and prices on your website", permission: "workspace.operations.write", allowViewer: true, onPress: () => nav.push({ name: "products" }) },
     { icon: "🛒", title: "Website orders", sub: "Orders from your website", permission: "workspace.operations.write", allowViewer: true, onPress: () => nav.push({ name: "orders" }) },

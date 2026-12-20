@@ -148,6 +148,7 @@ interface Idea {
 const THEME_BG: Record<string, string> = { festive: "#ea580c", royal: "#7657F6", fresh: "#059669", night: "#10172D" };
 
 export function AiPostsScreen({ occasion: initial }: { occasion?: string }) {
+  const nav = useNav();
   const toast = useToast();
   const { data: festivals } = useApi<Festival[]>("/ai/festivals");
   const [kind, setKind] = useState<"FESTIVAL" | "OFFER" | "GREETING">("FESTIVAL");
@@ -238,6 +239,7 @@ export function AiPostsScreen({ occasion: initial }: { occasion?: string }) {
               </T>
               <View style={{ flexDirection: "row", gap: 8 }}>
                 <Button small variant="whatsapp" title="WhatsApp" style={{ flex: 1 }} onPress={() => Linking.openURL(`https://wa.me/?text=${encodeURIComponent(full)}`)} />
+                <Button small variant="secondary" title="Poster" style={{ flex: 1 }} onPress={() => nav.push({ name: "posterStudio", headline: i.headline, subtext: i.subtext, badge: i.badge || undefined })} />
                 <Button small variant="secondary" title="Share" style={{ flex: 1 }} onPress={() => Share.share({ message: full })} />
                 <Button small variant="secondary" title="Save" style={{ flex: 1 }} onPress={() => save(i)} />
               </View>

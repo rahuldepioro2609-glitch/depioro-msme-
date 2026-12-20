@@ -29,7 +29,8 @@ export type MobileRoute =
   | { name: "keywords" }
   | { name: "competitors" }
   | { name: "aiPosts"; occasion?: string }
-  | { name: "inbox"; section?: "whatsapp" | "crm"; threadId?: string; leadId?: string };
+  | { name: "inbox"; section?: "whatsapp" | "crm"; threadId?: string; leadId?: string }
+  | { name: "posterStudio"; headline?: string; subtext?: string; badge?: string };
 
 export interface MobileNavSnapshot {
   tab: MobileTab;
@@ -64,6 +65,7 @@ export const MOBILE_ROUTE_TITLES: Record<MobileRoute["name"], string> = {
   competitors: "Competitor Analysis",
   aiPosts: "AI posts",
   inbox: "Inbox (WhatsApp & CRM)",
+  posterStudio: "Poster Studio",
 };
 
 export const MOBILE_TAB_TITLES: Record<MobileTab, string> = {
@@ -109,6 +111,7 @@ export const MOBILE_LINKING_SCREENS = {
   keywords: "keywords",
   competitors: "competitors",
   inbox: "inbox",
+  posterStudio: "poster-studio",
 } as const;
 
 function sanitizeSegment(raw: string | undefined): string {
@@ -354,6 +357,18 @@ export function parseMobileDeepLink(rawUrl: string | null | undefined): ParsedMo
       sourceUrl: input,
     };
   }
+  if (first === "poster-studio" || first === "posters" || first === "poster") {
+    const headline = sanitizeParam(params.get("headline"));
+    const subtext = sanitizeParam(params.get("subtext"));
+    const badge = sanitizeParam(params.get("badge"));
+    const route: MobileRoute = {
+      name: "posterStudio",
+      ...(headline ? { headline } : {}),
+      ...(subtext ? { subtext } : {}),
+      ...(badge ? { badge } : {}),
+    };
+    return { kind: "route", tab: "posts", route, path: buildRoutePath({ route }), sourceUrl: input };
+  }
 
   return null;
 }
@@ -406,6 +421,13 @@ export function buildRoutePath(target: { tab: MobileTab } | { route: MobileRoute
       if (r.leadId) return `/inbox/crm/${encodeURIComponent(r.leadId)}`;
       if (r.section) return `/inbox/${r.section}`;
       return "/inbox";
+    }
+    case "posterStudio": {
+      const parts: string[] = [];
+      if (r.headline) parts.push(`headline=${encodeURIComponent(r.headline)}`);
+      if (r.subtext) parts.push(`subtext=${encodeURIComponent(r.subtext)}`);
+      if (r.badge) parts.push(`badge=${encodeURIComponent(r.badge)}`);
+      return parts.length ? `/poster-studio?${parts.join("&")}` : "/poster-studio";
     }
   }
 }
