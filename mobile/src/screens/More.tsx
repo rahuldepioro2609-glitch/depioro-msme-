@@ -378,6 +378,15 @@ export function BillingScreen() {
   );
 }
 
+interface SupportMessage {
+  id: string;
+  isAdmin: boolean;
+  body: string;
+  attachmentName?: string | null;
+  attachmentUrl?: string | null;
+  createdAt: string;
+}
+
 interface Ticket {
   id: string;
   ticketNumber: string;
@@ -386,7 +395,22 @@ interface Ticket {
   priority: string;
   status: string;
   updatedAt: string;
+  createdAt?: string;
+  awaitingReply?: boolean;
+  publicMessageCount?: number;
+  responseTargetLabel?: string;
+  firstAdminReplyAt?: string | null;
+  lastMessage?: { body: string; isAdmin: boolean; createdAt: string } | null;
   _count?: { messages: number };
+  messages?: SupportMessage[];
+}
+
+function statusBadgeStyle(status: string): { color: string; bg: string } {
+  if (status === "WAITING_FOR_CUSTOMER") return { color: "#b45309", bg: "#fef3c7" };
+  if (status === "OPEN") return { color: "#1d4ed8", bg: "#eff6ff" };
+  if (status === "IN_PROGRESS") return { color: C.amber, bg: C.amberSoft };
+  if (status === "RESOLVED") return { color: C.got, bg: "#ecfdf5" };
+  return { color: C.muted, bg: "#f1f5f9" };
 }
 
 export function SupportScreen() {
@@ -394,20 +418,38 @@ export function SupportScreen() {
   const toast = useToast();
   const { data, loading, error, reload } = useApi<Ticket[]>("/support/tickets", nav.version);
   const [creating, setCreating] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "AWAITING_REPLY" | "CLOSED">("ALL");
+
   const [subject, setSubject] = useState("");
-  const [category, setCategory] = useState<"GENERAL" | "BILLING" | "INTEGRATIONS" | "BUG">("GENERAL");
+  const [category, setCategory] = useState<"GENERAL" | "BILLING" | "INTEGRATIONS" | "BUG" | "FEATURE">("GENERAL");
+  const [priority, setPriority] = useState<"LOW" | "MEDIUM" | "HIGH" | "URGENT">("MEDIUM");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const [replyText, setReplyText] = useState("");
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+
+  const detail = useApi<Ticket>(selectedId ? `/support/tickets/${selectedId}` : "", nav.version);
 
   async function submit() {
     setBusy(true);
     try {
-      await post("/support/tickets", { subject: subject.trim(), category, description: description.trim() });
+      const created = await post<Ticket>("/support/tickets", {
+        subject: subject.trim(),
+        category,
+        priority,
+        description: description.trim(),
+      });
       toast("Support ticket created ✅");
       setSubject("");
       setDescription("");
+      setPriority("MEDIUM");
       setCreating(false);
+      setStatusFilter("ALL");
       reload();
+      setSelectedId(created.id);
     } catch (e) {
       toast((e as Error).message, true);
     } finally {
@@ -415,8 +457,157 @@ export function SupportScreen() {
     }
   }
 
+  async function sendReply() {
+    if (!selectedId || !replyText.trim()) return;
+    setReplyBusy(true);
+    try {
+      await post(`/support/tickets/${selectedId}/messages`, { body: replyText.trim() });
+      setReplyText("");
+      toast("Reply sent");
+      detail.reload();
+      reload();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setReplyBusy(false);
+    }
+  }
+
+  async function toggleStatus(nextStatus: "OPEN" | "CLOSED") {
+    if (!selectedId) return;
+    setStatusBusy(true);
+    try {
+      await api(`/support/tickets/${selectedId}/status`, { method: "PATCH", body: { status: nextStatus } });
+      toast(nextStatus === "CLOSED" ? "Ticket closed" : "Ticket reopened");
+      detail.reload();
+      reload();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
+  if (selectedId) {
+    const t = detail.data;
+    if (detail.error) return <ErrorBox message={detail.error} onRetry={detail.reload} />;
+    if (!t) return <Loading />;
+    const st = statusBadgeStyle(t.status);
+
+    return (
+      <ScrollView
+        contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={detail.loading}
+            onRefresh={() => {
+              detail.reload();
+              reload();
+            }}
+          />
+        }
+      >
+        <View style={s.between}>
+          <Button small variant="secondary" title="← All tickets" onPress={() => setSelectedId(null)} />
+          {t.status === "CLOSED" ? (
+            <Button small variant="secondary" title="Reopen" loading={statusBusy} onPress={() => toggleStatus("OPEN")} />
+          ) : (
+            <Button small variant="secondary" title="Close ticket" loading={statusBusy} onPress={() => toggleStatus("CLOSED")} />
+          )}
+        </View>
+
+        <Card style={{ gap: 6 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            <Badge text={t.ticketNumber} color={C.brandDark} bg={C.brandSoft} />
+            <Badge text={t.status.replace(/_/g, " ")} color={st.color} bg={st.bg} />
+            <Badge
+              text={t.priority}
+              color={t.priority === "URGENT" ? "#b91c1c" : C.muted}
+              bg={t.priority === "URGENT" ? "#fee2e2" : "#f1f5f9"}
+            />
+            <Badge text={t.category} color={C.muted} bg="#f1f5f9" />
+          </View>
+          <T bold size={17} style={{ marginTop: 4 }}>
+            {t.subject}
+          </T>
+          <T muted size={12}>
+            {t.responseTargetLabel && t.status !== "CLOSED" && t.status !== "RESOLVED"
+              ? `Target reply: ${t.responseTargetLabel} · `
+              : ""}
+            Updated {timeAgo(t.updatedAt)}
+          </T>
+          {t.status === "WAITING_FOR_CUSTOMER" && (
+            <View style={{ marginTop: 4, borderRadius: 10, backgroundColor: "#fef3c7", padding: 8 }}>
+              <T size={12} style={{ color: "#92400e", fontWeight: "600" }}>
+                Support is waiting for your reply. Send a message below to reopen.
+              </T>
+            </View>
+          )}
+        </Card>
+
+        <View style={{ gap: 8 }}>
+          {(t.messages ?? []).map((m) => (
+            <Card
+              key={m.id}
+              style={{
+                gap: 4,
+                backgroundColor: m.isAdmin ? C.brandSoft : "#fff",
+                borderColor: m.isAdmin ? "#d8ccff" : C.border,
+              }}
+            >
+              <View style={s.between}>
+                <T bold size={12} style={{ color: m.isAdmin ? C.brandDark : C.text }}>
+                  {m.isAdmin ? "DEPIORO Support" : "You"}
+                </T>
+                <T muted size={11}>
+                  {timeAgo(m.createdAt)}
+                </T>
+              </View>
+              <T size={14} style={{ lineHeight: 20 }}>
+                {m.body}
+              </T>
+              {m.attachmentUrl ? (
+                <T size={11} style={{ color: C.brandDark, marginTop: 4 }}>
+                  📎 {m.attachmentName || "Attachment"}
+                </T>
+              ) : null}
+            </Card>
+          ))}
+        </View>
+
+        {t.status !== "CLOSED" ? (
+          <Card style={{ gap: 10 }}>
+            <Input
+              label="Reply"
+              value={replyText}
+              onChangeText={setReplyText}
+              multiline
+              style={{ minHeight: 84, textAlignVertical: "top" }}
+              placeholder="Write a message to DEPIORO Support..."
+            />
+            <Button title="Send reply" onPress={sendReply} loading={replyBusy} disabled={!replyText.trim()} />
+          </Card>
+        ) : (
+          <Card style={{ backgroundColor: "#f8fafc" }}>
+            <T muted size={12} style={{ textAlign: "center" }}>
+              This ticket is closed. Tap Reopen above to send another reply.
+            </T>
+          </Card>
+        )}
+      </ScrollView>
+    );
+  }
+
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!data) return <Loading />;
+
+  const awaitingCount = data.filter((t) => t.status === "WAITING_FOR_CUSTOMER").length;
+  const filtered = data.filter((t) => {
+    if (statusFilter === "ACTIVE" && (t.status === "RESOLVED" || t.status === "CLOSED")) return false;
+    if (statusFilter === "AWAITING_REPLY" && t.status !== "WAITING_FOR_CUSTOMER") return false;
+    if (statusFilter === "CLOSED" && t.status !== "RESOLVED" && t.status !== "CLOSED") return false;
+    return true;
+  });
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
@@ -431,14 +622,35 @@ export function SupportScreen() {
           <T muted size={12} style={{ marginBottom: 6 }}>
             Category
           </T>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+            {(["GENERAL", "BILLING", "INTEGRATIONS", "BUG", "FEATURE"] as const).map((cat) => (
+              <Pressable
+                key={cat}
+                onPress={() => setCategory(cat)}
+                style={{
+                  borderRadius: 999,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  backgroundColor: category === cat ? C.brand : "#f1f5f9",
+                }}
+              >
+                <T size={12} style={{ color: category === cat ? "#fff" : C.text, fontWeight: "600" }}>
+                  {cat === "INTEGRATIONS" ? "Connect" : cat[0] + cat.slice(1).toLowerCase()}
+                </T>
+              </Pressable>
+            ))}
+          </View>
+          <T muted size={12} style={{ marginBottom: 6 }}>
+            Priority
+          </T>
           <Segmented
-            value={category}
-            onChange={setCategory}
+            value={priority}
+            onChange={setPriority}
             options={[
-              ["GENERAL", "General"],
-              ["BILLING", "Billing"],
-              ["INTEGRATIONS", "Connect"],
-              ["BUG", "Bug"],
+              ["LOW", "Low"],
+              ["MEDIUM", "Medium"],
+              ["HIGH", "High"],
+              ["URGENT", "Urgent"],
             ]}
           />
           <View style={{ height: 12 }} />
@@ -447,23 +659,53 @@ export function SupportScreen() {
         </Card>
       )}
 
-      {data.length === 0 ? (
-        <EmptyState icon="🛟" title="No support tickets yet" subtitle="Need help connecting Google, Instagram, or billing? Raise a ticket anytime." action={{ label: "+ New ticket", onPress: () => setCreating(true) }} />
+      {data.length > 0 && (
+        <Segmented
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            ["ALL", "All"],
+            ["ACTIVE", "Active"],
+            ["AWAITING_REPLY", awaitingCount > 0 ? `Reply (${awaitingCount})` : "Needs Reply"],
+            ["CLOSED", "Closed"],
+          ]}
+        />
+      )}
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon="🛟"
+          title={data.length === 0 ? "No support tickets yet" : "No tickets in this filter"}
+          subtitle={data.length === 0 ? "Need help connecting Google, Instagram, or billing? Raise a ticket anytime." : "Try switching the status filter above."}
+          action={data.length === 0 ? { label: "+ New ticket", onPress: () => setCreating(true) } : undefined}
+        />
       ) : (
-        data.map((t) => (
-          <Card key={t.id} style={{ gap: 6 }}>
-            <View style={s.between}>
-              <Badge text={t.ticketNumber} color={C.brandDark} bg={C.brandSoft} />
-              <Badge text={t.status} color={t.status === "OPEN" ? C.amber : C.got} bg={t.status === "OPEN" ? C.amberSoft : "#ecfdf5"} />
-            </View>
-            <T bold size={15}>
-              {t.subject}
-            </T>
-            <T muted size={12}>
-              {t.category} · {timeAgo(t.updatedAt)} · {t._count?.messages ?? 1} message(s)
-            </T>
-          </Card>
-        ))
+        filtered.map((t) => {
+          const st = statusBadgeStyle(t.status);
+          return (
+            <Pressable key={t.id} onPress={() => setSelectedId(t.id)}>
+              <Card style={{ gap: 6 }}>
+                <View style={s.between}>
+                  <Badge text={t.ticketNumber} color={C.brandDark} bg={C.brandSoft} />
+                  <Badge text={t.status.replace(/_/g, " ")} color={st.color} bg={st.bg} />
+                </View>
+                <T bold size={15}>
+                  {t.subject}
+                </T>
+                {t.lastMessage ? (
+                  <Text numberOfLines={1} style={{ color: C.muted, fontSize: 12 }}>
+                    {t.lastMessage.isAdmin ? "Support: " : "You: "}
+                    {t.lastMessage.body}
+                  </Text>
+                ) : null}
+                <T muted size={12}>
+                  {t.category}
+                  {t.responseTargetLabel ? ` · Target ${t.responseTargetLabel}` : ""} · {t.publicMessageCount ?? t._count?.messages ?? 1} msg · {timeAgo(t.updatedAt)}
+                </T>
+              </Card>
+            </Pressable>
+          );
+        })
       )}
     </ScrollView>
   );

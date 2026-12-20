@@ -2533,14 +2533,45 @@ export function buildOpenApiSpec(serverUrl: string) {
         get: {
           tags: ["Support"],
           security: [{ bearerAuth: [] }],
-          summary: "List support tickets for current user",
-          responses: { "200": { description: "Tickets list" } },
+          summary: "List support tickets for current user with customer-safe SLA target, last message preview, and awaiting-reply flag",
+          parameters: [
+            { name: "status", in: "query", schema: { type: "string", enum: ["ALL", "ACTIVE", "AWAITING_REPLY", "CLOSED"], default: "ALL" } },
+            { name: "q", in: "query", schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Enriched support tickets list" } },
         },
         post: {
           tags: ["Support"],
           security: [{ bearerAuth: [] }],
           summary: "Create a new support ticket",
           responses: { "201": { description: "Ticket created" } },
+        },
+      },
+      "/support/tickets/{id}": {
+        get: {
+          tags: ["Support"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get a support ticket and its public two-way message thread (internal notes stripped)",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Support ticket detail and public messages" }, "404": { description: "Support ticket not found" } },
+        },
+      },
+      "/support/tickets/{id}/messages": {
+        post: {
+          tags: ["Support"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send a customer reply on a support ticket thread (auto-reopens if closed/resolved/waiting)",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "201": { description: "Reply created" }, "404": { description: "Support ticket not found" } },
+        },
+      },
+      "/support/tickets/{id}/status": {
+        patch: {
+          tags: ["Support"],
+          security: [{ bearerAuth: [] }],
+          summary: "Close or reopen a customer support ticket with audit logging",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Ticket status updated" }, "404": { description: "Support ticket not found" } },
         },
       },
       "/whatsapp/status": {

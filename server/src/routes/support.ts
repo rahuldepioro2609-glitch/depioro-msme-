@@ -1,8 +1,15 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { notFound, param } from "../lib/http.js";
+import { SUPPORT_SLA_POLICY_KEY, normalizeSlaPolicy } from "../lib/adminSupportDesk.js";
+import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import {
+  enrichCustomerTicketSummary,
+  filterCustomerTickets,
+  sanitizeCustomerThreadView,
+  validateCustomerStatusTransition,
+} from "../lib/supportThreads.js";
 
 export const supportRouter = Router();
 
@@ -14,16 +21,34 @@ const safeAttachmentUrl = z
     "Attachment must be an http(s) URL or PNG/JPEG/WEBP image",
   );
 
+async function loadSlaPolicy() {
+  const row = await prisma.systemSetting.findUnique({ where: { key: SUPPORT_SLA_POLICY_KEY } });
+  return normalizeSlaPolicy(row?.value);
+}
+
 supportRouter.get("/tickets", async (req, res) => {
-  const tickets = await prisma.supportTicket.findMany({
-    where: { userId: req.userId },
-    orderBy: { updatedAt: "desc" },
-    include: {
-      business: { select: { id: true, name: true } },
-      _count: { select: { messages: { where: { isInternal: false } } } },
-    },
-  });
-  res.json(tickets);
+  const statusFilter = typeof req.query.status === "string" ? req.query.status : "ALL";
+  const q = typeof req.query.q === "string" ? req.query.q : "";
+  const [policy, tickets] = await Promise.all([
+    loadSlaPolicy(),
+    prisma.supportTicket.findMany({
+      where: { userId: req.userId },
+      orderBy: { updatedAt: "desc" },
+      include: {
+        business: { select: { id: true, name: true } },
+        _count: { select: { messages: { where: { isInternal: false } } } },
+        messages: {
+          where: { isInternal: false },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { isAdmin: true, isInternal: true, body: true, createdAt: true },
+        },
+      },
+    }),
+  ]);
+
+  const enriched = tickets.map((t) => enrichCustomerTicketSummary(t, policy));
+  res.json(filterCustomerTickets(enriched, { status: statusFilter, q }));
 });
 
 supportRouter.post("/tickets", async (req, res) => {
@@ -79,18 +104,21 @@ supportRouter.post("/tickets", async (req, res) => {
 });
 
 supportRouter.get("/tickets/:id", async (req, res) => {
-  const ticket = await prisma.supportTicket.findFirst({
-    where: { id: param(req, "id"), userId: req.userId },
-    include: {
-      business: { select: { id: true, name: true } },
-      messages: {
-        where: { isInternal: false },
-        orderBy: { createdAt: "asc" },
+  const [policy, ticket] = await Promise.all([
+    loadSlaPolicy(),
+    prisma.supportTicket.findFirst({
+      where: { id: param(req, "id"), userId: req.userId },
+      include: {
+        business: { select: { id: true, name: true } },
+        messages: {
+          where: { isInternal: false },
+          orderBy: { createdAt: "asc" },
+        },
       },
-    },
-  });
+    }),
+  ]);
   if (!ticket) throw notFound("Support ticket");
-  res.json(ticket);
+  res.json(sanitizeCustomerThreadView(ticket, policy));
 });
 
 supportRouter.post("/tickets/:id/messages", async (req, res) => {
@@ -104,6 +132,10 @@ supportRouter.post("/tickets/:id/messages", async (req, res) => {
       attachmentUrl: safeAttachmentUrl.optional(),
     })
     .parse(req.body);
+
+  const shouldReopen =
+    ticket.status === "RESOLVED" || ticket.status === "CLOSED" || ticket.status === "WAITING_FOR_CUSTOMER";
+  const nextStatus = shouldReopen ? "OPEN" : ticket.status;
 
   const msg = await prisma.$transaction(async (tx) => {
     const created = await tx.supportMessage.create({
@@ -120,7 +152,18 @@ supportRouter.post("/tickets/:id/messages", async (req, res) => {
     await tx.supportTicket.update({
       where: { id: ticket.id },
       data: {
-        status: ticket.status === "RESOLVED" || ticket.status === "CLOSED" || ticket.status === "WAITING_FOR_CUSTOMER" ? "OPEN" : ticket.status,
+        status: nextStatus,
+        resolvedAt: nextStatus === "OPEN" ? null : ticket.resolvedAt,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: ticket.businessId ?? req.business?.id ?? null,
+        action: "SUPPORT_TICKET_REPLIED",
+        targetType: "SupportTicket",
+        targetId: ticket.id,
+        meta: { ticketNumber: ticket.ticketNumber, reopened: shouldReopen, hasAttachment: Boolean(body.attachmentUrl) },
       },
     });
     return created;
@@ -133,9 +176,28 @@ supportRouter.patch("/tickets/:id/status", async (req, res) => {
   const ticket = await prisma.supportTicket.findFirst({ where: { id: param(req, "id"), userId: req.userId } });
   if (!ticket) throw notFound("Support ticket");
   const { status } = z.object({ status: z.enum(["OPEN", "CLOSED"]) }).parse(req.body);
-  const updated = await prisma.supportTicket.update({
-    where: { id: ticket.id },
-    data: { status, resolvedAt: status === "CLOSED" ? new Date() : null },
+  const check = validateCustomerStatusTransition(ticket.status, status);
+  if (!check.valid) throw new HttpError(400, check.reason);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.supportTicket.update({
+      where: { id: ticket.id },
+      data: { status, resolvedAt: status === "CLOSED" ? new Date() : null },
+    });
+    if (check.changed) {
+      await tx.auditLog.create({
+        data: {
+          actorId: req.userId,
+          businessId: ticket.businessId ?? req.business?.id ?? null,
+          action: "SUPPORT_TICKET_STATUS_UPDATED",
+          targetType: "SupportTicket",
+          targetId: ticket.id,
+          meta: { ticketNumber: ticket.ticketNumber, from: ticket.status, to: status, reopened: check.reopened },
+        },
+      });
+    }
+    return row;
   });
+
   res.json(updated);
 });

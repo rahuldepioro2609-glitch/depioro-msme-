@@ -1,10 +1,28 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, LifeBuoy, MessageSquare, Paperclip, Plus, RotateCcw, Send } from "lucide-react";
+import { CheckCircle2, Clock, LifeBuoy, MessageSquare, Paperclip, Plus, RotateCcw, Search, Send } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, errorText, useToast } from "../components/ui";
 import { api, patch, post } from "../lib/api";
 import { dateIN } from "../lib/format";
 import type { SupportTicketT, TicketPriority, TicketStatus } from "../lib/types";
+
+type CustomerTicketRow = SupportTicketT & {
+  publicMessageCount?: number;
+  awaitingReply?: boolean;
+  lastMessage?: { body: string; isAdmin: boolean; createdAt: string } | null;
+  responseTargetMinutes?: number;
+  responseTargetLabel?: string;
+  firstAdminReplyAt?: string | null;
+};
+
+type StatusBucket = "ALL" | "ACTIVE" | "AWAITING_REPLY" | "CLOSED";
+
+const STATUS_FILTERS: { id: StatusBucket; label: string }[] = [
+  { id: "ALL", label: "All" },
+  { id: "ACTIVE", label: "Active" },
+  { id: "AWAITING_REPLY", label: "Needs Reply" },
+  { id: "CLOSED", label: "Closed" },
+];
 
 const STATUS_COLOR: Record<TicketStatus, "blue" | "amber" | "green" | "gray"> = {
   OPEN: "blue",
@@ -39,6 +57,8 @@ export function SupportPage() {
   const toast = useToast();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusBucket>("ALL");
+  const [searchQ, setSearchQ] = useState("");
   const [newOpen, setNewOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
@@ -57,22 +77,41 @@ export function SupportPage() {
 
   const ticketsQ = useQuery({
     queryKey: ["support-tickets"],
-    queryFn: () => api<SupportTicketT[]>("/support/tickets"),
+    queryFn: () => api<CustomerTicketRow[]>("/support/tickets"),
+    refetchInterval: 30_000,
   });
 
-  const activeId = selectedId ?? ticketsQ.data?.[0]?.id ?? null;
+  const allTickets = ticketsQ.data ?? [];
+  const filteredTickets = allTickets.filter((t) => {
+    if (statusFilter === "ACTIVE" && (t.status === "RESOLVED" || t.status === "CLOSED")) return false;
+    if (statusFilter === "AWAITING_REPLY" && t.status !== "WAITING_FOR_CUSTOMER") return false;
+    if (statusFilter === "CLOSED" && t.status !== "RESOLVED" && t.status !== "CLOSED") return false;
+    const q = searchQ.trim().toLowerCase();
+    if (q) {
+      const hay = `${t.ticketNumber} ${t.subject} ${t.category}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const awaitingCount = allTickets.filter((t) => t.status === "WAITING_FOR_CUSTOMER").length;
+  const activeId =
+    selectedId && filteredTickets.some((t) => t.id === selectedId)
+      ? selectedId
+      : filteredTickets[0]?.id ?? allTickets[0]?.id ?? null;
 
   const detailQ = useQuery({
     queryKey: ["support-ticket", activeId],
-    queryFn: () => api<SupportTicketT>(`/support/tickets/${activeId}`),
+    queryFn: () => api<CustomerTicketRow>(`/support/tickets/${activeId}`),
     enabled: Boolean(activeId),
+    refetchInterval: 30_000,
   });
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setCreating(true);
     try {
-      const created = await post<SupportTicketT>("/support/tickets", {
+      const created = await post<CustomerTicketRow>("/support/tickets", {
         subject: form.subject,
         category: form.category,
         priority: form.priority,
@@ -83,6 +122,7 @@ export function SupportPage() {
       toast(`Ticket ${created.ticketNumber} created`);
       setNewOpen(false);
       setForm({ subject: "", category: "GENERAL", priority: "MEDIUM", description: "", attachmentName: "", attachmentUrl: "" });
+      setStatusFilter("ALL");
       setSelectedId(created.id);
       await qc.invalidateQueries({ queryKey: ["support-tickets"] });
     } catch (err) {
@@ -132,14 +172,13 @@ export function SupportPage() {
     }
   }
 
-  const tickets = ticketsQ.data ?? [];
   const active = detailQ.data;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Help & Support"
-        subtitle="Raise a support ticket, attach screenshots, and track replies from the DEPIORO team."
+        subtitle="Raise a support ticket, attach screenshots, and track live two-way replies from the DEPIORO team."
         actions={
           <Button onClick={() => setNewOpen(true)}>
             <Plus className="size-4" /> New Ticket
@@ -149,7 +188,7 @@ export function SupportPage() {
 
       {ticketsQ.isLoading ? (
         <Spinner />
-      ) : tickets.length === 0 ? (
+      ) : allTickets.length === 0 ? (
         <Card>
           <EmptyState
             icon={<LifeBuoy className="size-7" />}
@@ -165,32 +204,77 @@ export function SupportPage() {
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {/* Ticket List */}
-          <Card className="divide-y divide-slate-100 overflow-hidden">
-            <div className="bg-slate-50/70 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-500">
-              Your Tickets ({tickets.length})
+          <Card className="overflow-hidden">
+            <div className="space-y-2.5 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+                <span>Your Tickets ({filteredTickets.length})</span>
+                {awaitingCount > 0 && <Badge color="amber">{awaitingCount} needs reply</Badge>}
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-slate-400" />
+                <Input
+                  value={searchQ}
+                  onChange={(e) => setSearchQ(e.target.value)}
+                  placeholder="Search ID, subject, category..."
+                  className="h-8 pl-8 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {STATUS_FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setStatusFilter(f.id)}
+                    className={cx(
+                      "rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
+                      statusFilter === f.id
+                        ? "bg-brand-600 text-white"
+                        : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100",
+                    )}
+                  >
+                    {f.label}
+                    {f.id === "AWAITING_REPLY" && awaitingCount > 0 ? ` (${awaitingCount})` : ""}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="max-h-[620px] divide-y divide-slate-100 overflow-y-auto">
-              {tickets.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSelectedId(t.id)}
-                  className={cx(
-                    "w-full px-4 py-3.5 text-left transition hover:bg-slate-50",
-                    activeId === t.id && "bg-brand-50/60",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-brand-700">{t.ticketNumber}</span>
-                    <Badge color={STATUS_COLOR[t.status]}>{t.status.replace(/_/g, " ")}</Badge>
-                  </div>
-                  <p className="mt-1 line-clamp-1 font-semibold text-slate-900">{t.subject}</p>
-                  <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500">
-                    <span>{t.category}</span>
-                    <span>{dateIN(t.updatedAt)}</span>
-                  </div>
-                </button>
-              ))}
+            <div className="max-h-[600px] divide-y divide-slate-100 overflow-y-auto">
+              {filteredTickets.length === 0 ? (
+                <div className="px-4 py-8 text-center text-xs text-slate-500">No tickets match this filter.</div>
+              ) : (
+                filteredTickets.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedId(t.id)}
+                    className={cx(
+                      "w-full px-4 py-3.5 text-left transition hover:bg-slate-50",
+                      activeId === t.id && "bg-brand-50/60",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-brand-700">{t.ticketNumber}</span>
+                      <Badge color={STATUS_COLOR[t.status]}>{t.status.replace(/_/g, " ")}</Badge>
+                    </div>
+                    <p className="mt-1 line-clamp-1 font-semibold text-slate-900">{t.subject}</p>
+                    {t.lastMessage && (
+                      <p className="mt-1 line-clamp-1 text-xs text-slate-500">
+                        <span className="font-semibold text-slate-600">{t.lastMessage.isAdmin ? "Support: " : "You: "}</span>
+                        {t.lastMessage.body}
+                      </p>
+                    )}
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span>
+                        {t.category}
+                        {t.responseTargetLabel ? ` · Target ${t.responseTargetLabel}` : ""}
+                      </span>
+                      <span>
+                        {t.publicMessageCount ?? t._count?.messages ?? 1} msg · {dateIN(t.updatedAt)}
+                      </span>
+                    </div>
+                  </button>
+                ))
+              )}
             </div>
           </Card>
 
@@ -207,11 +291,17 @@ export function SupportPage() {
                       <Badge color={STATUS_COLOR[active.status]}>{active.status.replace(/_/g, " ")}</Badge>
                       <Badge color={PRIORITY_COLOR[active.priority]}>{active.priority}</Badge>
                       <Badge color="gray">{active.category}</Badge>
+                      {active.responseTargetLabel && active.status !== "CLOSED" && active.status !== "RESOLVED" && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                          <Clock className="size-3" /> Target reply: {active.responseTargetLabel}
+                        </span>
+                      )}
                     </div>
                     <h2 className="mt-1.5 text-lg font-bold text-slate-900">{active.subject}</h2>
                     <p className="mt-0.5 text-xs text-slate-500">
                       Opened {dateIN(active.createdAt, true)}
                       {active.business ? ` · Business: ${active.business.name}` : ""}
+                      {active.firstAdminReplyAt ? ` · First reply ${dateIN(active.firstAdminReplyAt, true)}` : ""}
                     </p>
                   </div>
 
@@ -225,6 +315,12 @@ export function SupportPage() {
                     </Button>
                   )}
                 </div>
+
+                {active.status === "WAITING_FOR_CUSTOMER" && (
+                  <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800">
+                    Support is waiting for your reply. Send a message below to move this ticket back to Open.
+                  </div>
+                )}
 
                 <div className="my-4 max-h-[380px] flex-1 space-y-3 overflow-y-auto pr-1">
                   {(active.messages ?? []).map((m) => (
