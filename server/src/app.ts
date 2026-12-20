@@ -22,6 +22,7 @@ import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
 import { getReputationPosture } from "./lib/reputationPosture.js";
 import { getMultiTenancyPosture } from "./lib/tenancyPosture.js";
 import { cacheStore } from "./lib/cache.js";
+import { CACHE_TTL_MS, multiTierCache } from "./lib/multiTierCache.js";
 import { csrfProtectionMiddleware } from "./lib/cookies.js";
 import { isGoogleAuthConfigured } from "./lib/googleAuth.js";
 import { GST_RATES, STATES } from "./lib/gst.js";
@@ -189,6 +190,7 @@ export function createApp() {
         agencyPosture: getAgencyPosture(),
         adminSupportPosture: getAdminSupportPosture(),
         cacheBackend: cacheStore.backend,
+        cacheStats: multiTierCache.stats(),
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
         dbPool: dbPoolConfig,
@@ -201,8 +203,15 @@ export function createApp() {
       res.status(503).json({ ready: false, db: "error" });
     }
   });
-  app.get("/api/meta", (_req, res) => {
-    res.json({ states: STATES, gstRates: GST_RATES });
+  app.get("/api/meta", async (_req, res) => {
+    const payload = await multiTierCache.getOrLoad(
+      "meta:catalog",
+      CACHE_TTL_MS.META_CATALOG,
+      async () => ({ states: STATES, gstRates: GST_RATES }),
+      { tags: ["meta"] },
+    );
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.json(payload);
   });
   app.get("/api/openapi.json", (_req, res) => {
     res.json(buildOpenApiSpec(config.publicApiUrl));
