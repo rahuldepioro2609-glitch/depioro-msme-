@@ -297,6 +297,12 @@
 
 | **P190** | Security Sign-Off & Bug-Bash Stabilization | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/securityQaPosture.ts` (`getSecurityQaStage19Posture` 100/100 across all 10 Stage 19 controls composing live OWASP & WCAG theme audits) + 2 native `node:test` tests (`server/src/lib/securityQaPosture.test.ts`); exposed `securityQaPosture` on `GET /api/ready` (`server/src/app.ts`) and expanded `verify:security` in `server/package.json` to all 16 security/privacy/a11y/E2E/mobile/SBOM suites. Verified: `verify:security` **58/58** passed (`479ms`), server `tsc`, web `vite build` (`1.80s`), `check-perf-budgets.mjs` passed, `generate-sbom.mjs --check` passed (`0` insecure tarballs, `875` lock entries), mobile `tsc --noEmit` (`PHASE190_STAGE19_VERIFIED_OK`). **Stage 19 Complete.** |
 
+## Stage 20: Production Deployment & Launch (P191–P200)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P191** | Production Infrastructure-as-Code (Managed Postgres + Redis + R2) | Yes | Yes | Yes | Yes | Added production Render Blueprint `render.production.yaml` (stateless `depioro-prod-web` with `WORKER_ENABLED=false` & `/api/ready` probe, dedicated `depioro-prod-worker` running `node dist/worker.js`, managed PostgreSQL 17 `depioro-prod-db`, independent `TOKEN_ENCRYPTION_KEY`/`JWT_SECRET`/`METRICS_TOKEN`, Upstash Redis REST, Cloudflare R2/S3, Stripe/Razorpay, Sentry/OTel); built zero-dependency `server/src/lib/infraReadiness.ts` + 2 native `node:test` tests (`server/src/lib/infraReadiness.test.ts`); documented in `docs/PRODUCTION_INFRA.md`. Verified: `infraReadiness.test.ts` 2/2 passed and server `tsc` build passed. Live cloud provisioning deferred. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -319,4 +325,4 @@
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Complete (10/10) |
-| Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
+| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (1/10) |
