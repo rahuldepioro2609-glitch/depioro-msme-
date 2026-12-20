@@ -14,10 +14,17 @@ import {
   switchFreePlanAtomic,
 } from "../lib/atomicBilling.js";
 import {
+  evaluateAnnualWebsiteAppPerk,
+  type BillingCycleCode,
+  type BillingPlanCode,
+  type SubscriptionState,
+} from "../lib/annualBundlePerk.js";
+import {
   buildBillingPortalSnapshot,
   buildCheckoutParityPayload,
   formatBillingPortalSummaryCsv,
 } from "../lib/billingPortal.js";
+import { SCALE_GUARDRAILS_5K } from "../lib/scaleCostGuardrails.js";
 import {
   REFUND_REASONS,
   evaluateRefundEligibility,
@@ -1219,10 +1226,57 @@ async function buildWorkspacePortalSnapshot(businessId: string, businessName: st
   });
 }
 
+function normalizePerkPlanCode(code?: string | null): BillingPlanCode {
+  if (code === "STARTER" || code === "PROFESSIONAL" || code === "BUSINESS") return code;
+  return "FREE";
+}
+
+function normalizePerkBillingCycle(cycle?: string | null): BillingCycleCode {
+  return cycle === "ANNUAL" ? "ANNUAL" : "MONTHLY";
+}
+
+function normalizePerkSubscriptionState(status?: string | null): SubscriptionState {
+  if (status === "TRIALING" || status === "PAST_DUE" || status === "EXPIRED") return status;
+  if (status === "CANCELLED" || status === "CANCELED") return "CANCELLED";
+  return "ACTIVE";
+}
+
 billingRouter.get("/portal", async (req, res) => {
   const b = biz(req);
   const snapshot = await buildWorkspacePortalSnapshot(b.id, b.name, b.aiCredits);
-  res.json({ ok: true, snapshot });
+  const planCode = normalizePerkPlanCode(snapshot.currentPlanCode);
+  const billingCycle = normalizePerkBillingCycle(snapshot.billingCycle);
+  const subscriptionStatus = normalizePerkSubscriptionState(snapshot.subscriptionStatus);
+  const annualWebsiteAppPerk = evaluateAnnualWebsiteAppPerk({
+    planCode,
+    billingCycle,
+    subscriptionStatus,
+    slug: b.storeSlug,
+  });
+  const scaleGuardrails = SCALE_GUARDRAILS_5K[planCode];
+  res.json({ ok: true, snapshot, annualWebsiteAppPerk, scaleGuardrails });
+});
+
+billingRouter.get("/annual-perk", async (req, res) => {
+  const b = biz(req);
+  const sub = await prisma.subscription.findUnique({ where: { businessId: b.id }, include: { plan: true } });
+  const planCode = normalizePerkPlanCode(sub?.plan?.code);
+  const billingCycle = normalizePerkBillingCycle(sub?.billingCycle);
+  const subscriptionStatus = normalizePerkSubscriptionState(sub?.status);
+  const annualWebsiteAppPerk = evaluateAnnualWebsiteAppPerk({
+    planCode,
+    billingCycle,
+    subscriptionStatus,
+    slug: b.storeSlug,
+  });
+  res.json({
+    ok: true,
+    planCode,
+    billingCycle,
+    subscriptionStatus,
+    annualWebsiteAppPerk,
+    scaleGuardrails: SCALE_GUARDRAILS_5K[planCode],
+  });
 });
 
 billingRouter.post("/portal/checkout-preview", async (req, res) => {
