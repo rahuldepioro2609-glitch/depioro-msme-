@@ -22,6 +22,7 @@ import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
 import { getReputationPosture } from "./lib/reputationPosture.js";
 import { getMultiTenancyPosture } from "./lib/tenancyPosture.js";
+import { getOwaspTop10Posture, securityHardeningMiddleware } from "./lib/owaspHardening.js";
 import { cacheStore } from "./lib/cache.js";
 import { CACHE_TTL_MS, multiTierCache } from "./lib/multiTierCache.js";
 import { csrfProtectionMiddleware } from "./lib/cookies.js";
@@ -91,6 +92,7 @@ const aiLimiter = createRateLimiter({
 
 export function createApp() {
   const app = express();
+  app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.use(requestIdMiddleware);
   app.use(traceContextMiddleware());
@@ -130,6 +132,7 @@ export function createApp() {
       },
     }),
   );
+  app.use(securityHardeningMiddleware({ isProd: config.isProd }));
   if (!config.isProd) {
     app.use(morgan("dev"));
   } else {
@@ -202,6 +205,7 @@ export function createApp() {
         adminSupportPosture: getAdminSupportPosture(),
         scalingPosture: getHorizontalScalingPosture(),
         observability: getObservabilityPosture(),
+        owaspPosture: getOwaspTop10Posture(),
         cacheBackend: cacheStore.backend,
         cacheStats: multiTierCache.stats(),
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
