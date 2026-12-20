@@ -22,6 +22,7 @@ import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
 import { getReputationPosture } from "./lib/reputationPosture.js";
 import { getMultiTenancyPosture } from "./lib/tenancyPosture.js";
+import { auditSecretsConfiguration } from "./lib/keyRotation.js";
 import { getOwaspTop10Posture, securityHardeningMiddleware } from "./lib/owaspHardening.js";
 import { cacheStore } from "./lib/cache.js";
 import { CACHE_TTL_MS, multiTierCache } from "./lib/multiTierCache.js";
@@ -206,6 +207,15 @@ export function createApp() {
         scalingPosture: getHorizontalScalingPosture(),
         observability: getObservabilityPosture(),
         owaspPosture: getOwaspTop10Posture(),
+        secretsAudit: auditSecretsConfiguration({
+          jwtSecret: config.jwtSecret,
+          tokenEncryptionKey: config.tokenKey,
+          tokenEncryptionKeyPrevious: config.tokenKeyPrevious,
+          razorpayWebhookSecret: config.razorpay.webhookSecret,
+          whatsappAppSecret: config.whatsapp.appSecret,
+          metricsToken: config.observability.metricsToken,
+          isProd: config.isProd,
+        }),
         cacheBackend: cacheStore.backend,
         cacheStats: multiTierCache.stats(),
         storageBackend: objectStorage.isEnabled ? "s3" : "db",

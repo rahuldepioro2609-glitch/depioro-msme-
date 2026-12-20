@@ -79,6 +79,8 @@ export const config = {
   },
   /** Key used to encrypt stored OAuth tokens (falls back to JWT_SECRET). */
   tokenKey: env("TOKEN_ENCRYPTION_KEY", "") || env("JWT_SECRET"),
+  /** Optional previous encryption key kept temporarily during zero-downtime key rotation. */
+  tokenKeyPrevious: env("TOKEN_ENCRYPTION_KEY_PREVIOUS", ""),
   social: {
     // mock = posts are only logged; meta = real Facebook Page + Instagram publishing
     provider: env("SOCIAL_PROVIDER", "mock"),

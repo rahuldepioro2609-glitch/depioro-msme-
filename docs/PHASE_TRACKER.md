@@ -279,6 +279,8 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P181** | OWASP Top 10 Application Hardening & Remediation | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/owaspHardening.ts` (`sanitizePayload` stripping `__proto__`/`constructor`/`prototype` & null bytes with `MAX_JSON_NESTING_DEPTH = 12`, `isSafeRedirectUrl` open-redirect guard, `isBlockedSsrfHost` loopback/RFC-1918/link-local/metadata blocker, `securityHardeningMiddleware` enforcing `nosniff`/`DENY`/`Referrer-Policy`/`Permissions-Policy`/prod HSTS & payload sanitization, `getOwaspTop10Posture` 100/100 OWASP Top 10 2021) + 5 native `node:test` tests (`server/src/lib/owaspHardening.test.ts`); wired `app.disable("x-powered-by")`, `securityHardeningMiddleware()`, and `owaspPosture` on `GET /api/ready` in `server/src/app.ts`; documented matrix in `docs/OWASP_HARDENING.md`. Verified: `npm test` 646/646 server tests (128 suites, 0 failures, `3.42s`), server `tsc`, web `vite build` (`1.81s`), `check-perf-budgets.mjs` passed, mobile `tsc --noEmit` (`PHASE181_ALL_BUILDS_OK`). |
 
+| **P182** | Secrets Encryption Audit & Key Rotation Runbook | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/keyRotation.ts` (`deriveAes256Key`, non-reversible `fingerprintKey`, versioned AES-256-GCM `encryptWithKeyring`/`decryptWithKeyring`, zero-downtime dual-key `reencryptIfNeeded`, non-leaking `auditSecretsConfiguration`) + 5 native `node:test` tests (`server/src/lib/keyRotation.test.ts`); added `tokenKeyPrevious` (`TOKEN_ENCRYPTION_KEY_PREVIOUS`) in `server/src/config.ts`, exposed `secretsAudit` on `GET /api/ready` (`server/src/app.ts`), and authored `docs/KEY_ROTATION.md` runbook. Verified: `npm test` 651/651 server tests (129 suites, 0 failures, `3.54s`), server `tsc`, web `vite build` (`1.80s`), `check-perf-budgets.mjs` passed, mobile `tsc --noEmit` (`PHASE182_ALL_BUILDS_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -300,5 +302,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (1/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (2/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
