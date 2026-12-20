@@ -1,6 +1,6 @@
 import { FacebookIcon, InstagramIcon } from "../../components/BrandIcons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Copy, Download, MessageCircle, Save, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { BarChart3, CalendarClock, Copy, Download, FolderOpen, Layers, MessageCircle, Save, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentQueue } from "../../components/AgentPosts";
 import { BrandDnaCard } from "../../components/BrandDnaCard";
@@ -29,11 +29,36 @@ import { tr } from "../../lib/i18n";
 import type { AiStatus, Festival, PostIdea, PosterThemeId, Product, SocialPost } from "../../lib/types";
 
 const KINDS = [
-  ["FESTIVAL", tr("Festival / greeting")],
-  ["OFFER", tr("Offer / sale")],
-  ["PRODUCT", tr("Product promotion")],
-  ["GREETING", tr("Good morning / thank you")],
-  ["TIP", tr("Helpful tip")],
+  ["FESTIVAL", "🎉", tr("Festival")],
+  ["OFFER", "🏷️", tr("Offer / Sale")],
+  ["PRODUCT", "🛍️", tr("Product")],
+  ["GREETING", "🙏", tr("Greeting")],
+  ["TIP", "💡", tr("Helpful Tip")],
+] as const;
+
+type StudioSection = "create" | "library" | "pro" | "social";
+
+const PRO_TOOLS = [
+  ["brand-dna", tr("Brand DNA")],
+  ["copy", tr("Multi-Channel Copy")],
+  ["templates", tr("Poster Templates")],
+  ["calendar", tr("Campaign Calendar")],
+  ["storyboard", tr("Storyboard")],
+  ["reach", tr("Reach Optimizer")],
+  ["repurpose", tr("Repurposer")],
+  ["approvals", tr("Approval Queue")],
+  ["report", tr("Studio Report")],
+] as const;
+
+const SOCIAL_TOOLS = [
+  ["queue", tr("Publish Queue")],
+  ["calendar", tr("Social Calendar")],
+  ["formats", tr("Multi-Format")],
+  ["inbox", tr("Social Inbox")],
+  ["analytics", tr("Analytics")],
+  ["evergreen", tr("Evergreen")],
+  ["benchmarks", tr("Benchmarks")],
+  ["report", tr("Social Report")],
 ] as const;
 
 function usePoster(idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { badge?: string | null }, aspect: PosterAspect, customColor: string | null) {
@@ -59,6 +84,11 @@ function usePoster(idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { ba
 export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occasion?: string; kind?: string } }) {
   const business = useBusiness();
   const toast = useToast();
+  const [section, setSection] = useState<StudioSection>("create");
+  const [proTool, setProTool] = useState<(typeof PRO_TOOLS)[number][0]>("brand-dna");
+  const [socialTool, setSocialTool] = useState<(typeof SOCIAL_TOOLS)[number][0]>("queue");
+  const resultsRef = useRef<HTMLDivElement>(null);
+
   const { data: festivals } = useQuery({ queryKey: ["ai-festivals"], queryFn: () => api<Festival[]>("/ai/festivals"), staleTime: 3600_000 });
   const { data: products } = useQuery({ queryKey: ["products", ""], queryFn: () => api<Product[]>("/products") });
   const [form, setForm] = useState({
@@ -72,7 +102,10 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
 
   const generate = useMutation({
     mutationFn: (f: typeof form) => post<{ ideas: PostIdea[] }>("/ai/posts/generate", { ...f, count: 3 }),
-    onSuccess: (r) => setIdeas(r.ideas),
+    onSuccess: (r) => {
+      setIdeas(r.ideas);
+      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+    },
     onError: (e) => toast(errorText(e), "error"),
   });
 
@@ -89,130 +122,269 @@ export function StudioTab({ status, preset }: { status: AiStatus; preset?: { occ
   };
 
   return (
-    <div className="space-y-6">
-      <AgentQueue />
-      <BrandDnaCard />
-      <MultiChannelCopyStudioCard />
-      <PosterTemplateStudioCard />
-      <CampaignCalendarCard />
-      <StoryboardStudioCard />
-      <ReachOptimizerCard />
-      <ContentRepurposerCard />
-      <ContentApprovalQueueCard />
-      <StudioExecutiveReportCard />
-      <SocialPublishQueueCard />
-      <SocialCalendarCard />
-      <SocialMultiFormatCard />
-      <SocialInboxCard />
-      <SocialAnalyticsCard />
-      <SocialEvergreenCard />
-      <SocialBenchmarksCard />
-      <SocialExecutiveReportCard />
-      <Card className="p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="inline-block rounded-full bg-[#7657F6]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#7657F6]">{tr("Step 1 of 3")}</span>
-            <h2 className="mt-1 font-semibold">{tr("Pick an upcoming festival or occasion")}</h2>
-          </div>
-          <span className="text-xs text-slate-500">{tr("Tap any festival to create 3 posters automatically")}</span>
-        </div>
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {festivals?.slice(0, 12).map((f) => (
-            <button
-              key={f.date + f.name}
-              onClick={() => pickFestival(f)}
-              className="min-w-36 shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left transition hover:border-brand-500 hover:bg-brand-50"
-            >
-              <p className="truncate text-sm font-semibold">{f.name}</p>
-              <p className="text-xs text-slate-500">
-                {dateIN(f.date)}
-                {f.approx ? " (approx)" : ""}
-              </p>
-              <p className={cx("mt-1 text-xs font-semibold", f.daysLeft <= 7 ? "text-red-600" : "text-brand-600")}>{f.daysLeft === 0 ? tr("Today") : tr("{n} days left", { n: f.daysLeft })}</p>
-            </button>
-          ))}
-        </div>
-      </Card>
+    <div className="space-y-5">
+      {/* Clean 4-tab studio switcher — keeps Quick Create front & center */}
+      <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm">
+        {(
+          [
+            ["create", Sparkles, tr("Create Post")],
+            ["library", FolderOpen, tr("My Library")],
+            ["pro", Layers, tr("Pro Studio")],
+            ["social", BarChart3, tr("Social & Schedule")],
+          ] as const
+        ).map(([id, Icon, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSection(id)}
+            className={cx(
+              "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:flex-1 sm:justify-center sm:text-sm",
+              section === id
+                ? "bg-[#7657F6] text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+            )}
+          >
+            <Icon className="size-4" />
+            {label}
+          </button>
+        ))}
+      </div>
 
-      <Card className="p-5">
-        <div className="mb-4">
-          <span className="inline-block rounded-full bg-[#7657F6]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#7657F6]">{tr("Step 2 of 3")}</span>
-          <h2 className="mt-1 flex items-center gap-2 font-semibold">
-            <Wand2 className="size-4 text-brand-600" /> {tr("Customize your post details & generate")}
-          </h2>
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            generate.mutate(form);
-          }}
-          className="grid gap-4 md:grid-cols-2"
-        >
-          <Field label={tr("Post type")}>
-            <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-              {KINDS.map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={tr("Occasion (optional)")}>
-            <Input value={form.occasion} onChange={(e) => setForm({ ...form, occasion: e.target.value })} placeholder={tr("e.g. Diwali, Weekend sale, New arrivals")} />
-          </Field>
-          <Field label={tr("What should the post say? (optional)")} className="md:col-span-2" hint={tr("Mention real offers only, e.g. '10% off on all sweets till Sunday'. AI won't invent discounts.")}>
-            <Textarea value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} className="min-h-16" />
-          </Field>
-          {(form.kind === "PRODUCT" || form.kind === "OFFER") && (
-            <Field label={tr("Feature products (up to 5)")} className="md:col-span-2">
-              <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
-                {products?.map((p) => {
-                  const on = form.productIds.includes(p.id);
+      {section === "create" && (
+        <div className="space-y-5">
+          {/* Step 1: Quick Festival Strip */}
+          {festivals && festivals.length > 0 && (
+            <Card className="p-4 sm:p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex size-6 items-center justify-center rounded-full bg-[#7657F6]/10 text-xs font-bold text-[#7657F6]">1</span>
+                  <h2 className="text-sm font-semibold sm:text-base">{tr("Quick festival poster")}</h2>
+                </div>
+                <span className="text-xs text-slate-500">{tr("1-tap me 3 posters ready")}</span>
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {festivals.slice(0, 10).map((f) => {
+                  const selected = form.occasion === f.name;
                   return (
                     <button
+                      key={f.date + f.name}
                       type="button"
-                      key={p.id}
-                      onClick={() => setForm({ ...form, productIds: on ? form.productIds.filter((x) => x !== p.id) : [...form.productIds, p.id].slice(0, 5) })}
-                      className={cx("rounded-full border px-3 py-1 text-xs", on ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 bg-white text-slate-700")}
+                      disabled={generate.isPending}
+                      onClick={() => pickFestival(f)}
+                      className={cx(
+                        "min-w-36 shrink-0 rounded-xl border px-3 py-2 text-left transition disabled:opacity-60",
+                        selected
+                          ? "border-[#7657F6] bg-[#7657F6]/5 ring-1 ring-[#7657F6]"
+                          : "border-slate-200 bg-white hover:border-brand-500 hover:bg-brand-50",
+                      )}
                     >
-                      {p.name} · {rupees(p.price)}
+                      <p className="truncate text-sm font-semibold text-slate-900">{f.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {dateIN(f.date)}
+                        {f.approx ? " (approx)" : ""}
+                      </p>
+                      <p className={cx("mt-1 text-xs font-semibold", f.daysLeft <= 7 ? "text-red-600" : "text-brand-600")}>
+                        {f.daysLeft === 0 ? tr("Today") : tr("{n} days left", { n: f.daysLeft })}
+                      </p>
                     </button>
                   );
                 })}
               </div>
-            </Field>
+            </Card>
           )}
-          <Field label={tr("Language")}>
-            <Select value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value as typeof form.language })}>
-              <option value="hinglish">Hinglish</option>
-              <option value="hindi">हिंदी</option>
-              <option value="english">English</option>
-            </Select>
-          </Field>
-          <div className="flex items-end">
-            <Button type="submit" size="lg" className="w-full" loading={generate.isPending}>
-              <Sparkles className="size-4" /> {tr("Generate 3 posts")}
-            </Button>
-          </div>
-        </form>
-      </Card>
 
-      {generate.isPending && <Spinner />}
-      {ideas.length > 0 && !generate.isPending && (
-        <div>
-          <div className="mb-3">
-            <span className="inline-block rounded-full bg-[#19C8D8]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#0E9AA8]">{tr("Step 3 of 3")}</span>
-            <h2 className="mt-1 font-semibold">{tr("Edit, save, download or publish your poster")}</h2>
-          </div>
-          <div className="grid gap-4 lg:grid-cols-3">
-            {ideas.map((idea, i) => (
-              <IdeaCard key={i + idea.headline} idea={idea} status={status} kind={form.kind} occasion={form.occasion} language={form.language} />
-            ))}
+          {/* Step 2: Simple Guided Post Builder */}
+          <Card className="p-4 sm:p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <span className="inline-flex size-6 items-center justify-center rounded-full bg-[#7657F6]/10 text-xs font-bold text-[#7657F6]">2</span>
+              <h2 className="flex items-center gap-2 text-sm font-semibold sm:text-base">
+                <Wand2 className="size-4 text-brand-600" /> {tr("Apna post banaiye")}
+              </h2>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                generate.mutate(form);
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <p className="mb-2 text-xs font-semibold text-slate-600">{tr("Post type chunein")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {KINDS.map(([k, emoji, label]) => {
+                    const active = form.kind === k;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setForm({ ...form, kind: k })}
+                        className={cx(
+                          "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition",
+                          active
+                            ? "border-[#7657F6] bg-[#7657F6] text-white shadow-sm"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-brand-400 hover:bg-brand-50/60",
+                        )}
+                      >
+                        <span>{emoji}</span>
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <Field label={tr("Occasion / Title (optional)")}>
+                  <Input
+                    value={form.occasion}
+                    onChange={(e) => setForm({ ...form, occasion: e.target.value })}
+                    placeholder={tr("e.g. Diwali, Weekend Sale, New Menu")}
+                  />
+                </Field>
+                <Field label={tr("Language")}>
+                  <Select value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value as typeof form.language })}>
+                    <option value="hinglish">Hinglish</option>
+                    <option value="hindi">हिंदी (Devanagari)</option>
+                    <option value="english">English</option>
+                  </Select>
+                </Field>
+              </div>
+
+              <Field
+                label={tr("Post me kya likhna hai? (optional)")}
+                hint={tr("Sirf real offer likhein, jaise 'Sunday tak 10% off'. AI fake discount nahi banayega.")}
+              >
+                <Textarea
+                  value={form.topic}
+                  onChange={(e) => setForm({ ...form, topic: e.target.value })}
+                  placeholder={tr("e.g. Fresh winter snacks aur chai combo ₹99 me — aaj hi visit karein!")}
+                  className="min-h-16"
+                />
+              </Field>
+
+              {(form.kind === "PRODUCT" || form.kind === "OFFER") && products && products.length > 0 && (
+                <Field label={tr("Feature products (up to 5)")}>
+                  <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                    {products.map((p) => {
+                      const on = form.productIds.includes(p.id);
+                      return (
+                        <button
+                          type="button"
+                          key={p.id}
+                          onClick={() =>
+                            setForm({
+                              ...form,
+                              productIds: on ? form.productIds.filter((x) => x !== p.id) : [...form.productIds, p.id].slice(0, 5),
+                            })
+                          }
+                          className={cx(
+                            "rounded-full border px-3 py-1 text-xs font-medium transition",
+                            on ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-brand-400",
+                          )}
+                        >
+                          {p.name} · {rupees(p.price)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+              )}
+
+              <Button type="submit" size="lg" className="w-full sm:w-auto sm:min-w-60" loading={generate.isPending}>
+                <Sparkles className="size-4" /> {generate.isPending ? tr("Generating 3 posters...") : tr("Generate 3 Posts with AI")}
+              </Button>
+            </form>
+          </Card>
+
+          {/* Step 3: Generated Posters */}
+          <div ref={resultsRef}>
+            {generate.isPending && (
+              <Card className="p-8 text-center">
+                <Spinner />
+                <p className="mt-2 text-sm font-medium text-slate-600">{tr("AI aapke business ke liye 3 posters bana raha hai...")}</p>
+              </Card>
+            )}
+            {ideas.length > 0 && !generate.isPending && (
+              <div>
+                <div className="mb-3 flex items-center gap-2">
+                  <span className="inline-flex size-6 items-center justify-center rounded-full bg-[#19C8D8]/15 text-xs font-bold text-[#0E9AA8]">3</span>
+                  <h2 className="text-sm font-semibold sm:text-base">{tr("Pasand aaya poster edit, download ya share karein")}</h2>
+                </div>
+                <div className="grid gap-4 lg:grid-cols-3">
+                  {ideas.map((idea, i) => (
+                    <IdeaCard key={i + idea.headline} idea={idea} status={status} kind={form.kind} occasion={form.occasion} language={form.language} />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      <Library status={status} />
+      {section === "library" && (
+        <div className="space-y-6">
+          <AgentQueue />
+          <Library status={status} />
+        </div>
+      )}
+
+      {section === "pro" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {PRO_TOOLS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setProTool(id)}
+                className={cx(
+                  "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  proTool === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {proTool === "brand-dna" && <BrandDnaCard />}
+          {proTool === "copy" && <MultiChannelCopyStudioCard />}
+          {proTool === "templates" && <PosterTemplateStudioCard />}
+          {proTool === "calendar" && <CampaignCalendarCard />}
+          {proTool === "storyboard" && <StoryboardStudioCard />}
+          {proTool === "reach" && <ReachOptimizerCard />}
+          {proTool === "repurpose" && <ContentRepurposerCard />}
+          {proTool === "approvals" && <ContentApprovalQueueCard />}
+          {proTool === "report" && <StudioExecutiveReportCard />}
+        </div>
+      )}
+
+      {section === "social" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {SOCIAL_TOOLS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSocialTool(id)}
+                className={cx(
+                  "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  socialTool === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {socialTool === "queue" && <SocialPublishQueueCard />}
+          {socialTool === "calendar" && <SocialCalendarCard />}
+          {socialTool === "formats" && <SocialMultiFormatCard />}
+          {socialTool === "inbox" && <SocialInboxCard />}
+          {socialTool === "analytics" && <SocialAnalyticsCard />}
+          {socialTool === "evergreen" && <SocialEvergreenCard />}
+          {socialTool === "benchmarks" && <SocialBenchmarksCard />}
+          {socialTool === "report" && <SocialExecutiveReportCard />}
+        </div>
+      )}
     </div>
   );
 }
