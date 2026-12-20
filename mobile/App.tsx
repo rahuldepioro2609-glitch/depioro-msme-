@@ -2,6 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef } from "react";
 import { ActivityIndicator, Animated, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { OfflineSyncBar } from "./src/components/OfflineSyncBar";
 import { AuthProvider, NavProvider, useAuth, useNav, type Route, type Tab } from "./src/context";
 import { ErrorBoundary } from "./src/ErrorBoundary";
 import { MOBILE_ROUTE_TITLES } from "./src/linking";
@@ -97,6 +98,7 @@ function Shell() {
 
   return (
     <View style={{ flex: 1 }}>
+      <OfflineSyncBar />
       {top && (
         <View
           style={{

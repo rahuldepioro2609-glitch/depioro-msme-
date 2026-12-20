@@ -20,6 +20,7 @@ import {
   type MobileRoute,
   type MobileTab,
 } from "./linking";
+import { clearAllOfflineCache } from "./offlineCache";
 import { hasWorkspacePermission, resolveWorkspaceRole, type WorkspacePermission, type WorkspaceRole } from "./rbac";
 import type { Business, User } from "./types";
 
@@ -50,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clearLocalSession = useCallback(async () => {
     setToken(null);
     setRefreshToken(null);
+    clearAllOfflineCache();
     await Promise.all([tokenStore.set(null), refreshTokenStore.set(null)]);
     setUser(null);
     setBusiness(null);

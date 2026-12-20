@@ -2,6 +2,18 @@ import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
+import {
+  DEFAULT_CACHE_TTL_MS,
+  DEFAULT_MAX_STALE_MS,
+  enqueueOfflineMutation,
+  flushOfflineQueue,
+  isOfflineNetworkError,
+  readCacheEntry,
+  registerQueueFlushRunner,
+  reportNetworkStatus,
+  writeCacheEntry,
+  type OfflineMutationMethod,
+} from "./offlineCache";
 
 /**
  * API base URL.
@@ -108,7 +120,7 @@ export async function logoutRemote(): Promise<void> {
 
 export async function api<T = unknown>(
   path: string,
-  options: { method?: string; body?: unknown; _retried?: boolean } = {},
+  options: { method?: string; body?: unknown; headers?: Record<string, string>; _retried?: boolean } = {},
 ): Promise<T> {
   let res: Response;
   try {
@@ -117,10 +129,13 @@ export async function api<T = unknown>(
       headers: {
         ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {}),
+        ...(options.headers ?? {}),
       },
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
+    reportNetworkStatus(true);
   } catch {
+    reportNetworkStatus(false);
     throw new Error(`Cannot reach server at ${API_URL}. Is the API running?`);
   }
 
@@ -139,6 +154,14 @@ export async function api<T = unknown>(
   return data as T;
 }
 
+registerQueueFlushRunner((item) =>
+  api(item.path, {
+    method: item.method,
+    body: item.body,
+    headers: { "X-Idempotency-Key": item.idempotencyKey },
+  }),
+);
+
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>(path, { method: "POST", body });
 export const put = <T = unknown>(path: string, body: unknown) => api<T>(path, { method: "PUT", body });
 export const del = <T = unknown>(path: string) => api<T>(path, { method: "DELETE" });
@@ -146,26 +169,102 @@ export const getAuthProviders = () =>
   api<{ google: { enabled: boolean; webRedirectEnabled: boolean; clientId: string | null } }>("/auth/providers");
 export const signInWithGoogleToken = <T = unknown>(idToken: string) => post<T>("/auth/google", { idToken });
 
-/** Tiny data-fetching hook: { data, loading, error, reload }. */
-export function useApi<T>(path: string | null, refreshKey?: unknown) {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(Boolean(path));
+/**
+ * Offline-resilient mutation helper: executes immediately when reachable,
+ * or queues with an idempotency key for automatic retry when reconnected.
+ */
+export async function mutateWithQueue<T = unknown>(
+  path: string,
+  options: { method: OfflineMutationMethod; body?: unknown; label?: string; idempotencyKey?: string },
+): Promise<{ queued: boolean; data?: T; mutationId?: string }> {
+  const idempotencyKey = options.idempotencyKey ?? `${options.method}:${path}:${Date.now()}`;
+  try {
+    const data = await api<T>(path, {
+      method: options.method,
+      body: options.body,
+      headers: { "X-Idempotency-Key": idempotencyKey },
+    });
+    // Opportunistically flush any earlier queued changes after a successful request
+    void flushOfflineQueue();
+    return { queued: false, data };
+  } catch (err) {
+    if (isOfflineNetworkError(err)) {
+      const queued = enqueueOfflineMutation({
+        path,
+        method: options.method,
+        body: options.body,
+        label: options.label,
+        idempotencyKey,
+      });
+      return { queued: true, mutationId: queued.id };
+    }
+    throw err;
+  }
+}
+
+export interface UseApiOptions {
+  ttlMs?: number;
+  maxStaleMs?: number;
+  skipCache?: boolean;
+}
+
+/**
+ * Stale-while-revalidate data-fetching hook with offline cache fallback:
+ * { data, loading, error, reload, setData, isStale, fromCache, updatedAt }.
+ */
+export function useApi<T>(path: string | null, refreshKey?: unknown, options?: UseApiOptions) {
+  const ttlMs = options?.ttlMs ?? DEFAULT_CACHE_TTL_MS;
+  const maxStaleMs = options?.maxStaleMs ?? DEFAULT_MAX_STALE_MS;
+  const skipCache = options?.skipCache ?? false;
+
+  const initialCache = path && !skipCache ? readCacheEntry<T>(path) : null;
+  const [data, setData] = useState<T | null>(() => initialCache?.data ?? null);
+  const [loading, setLoading] = useState<boolean>(Boolean(path && !initialCache));
   const [error, setError] = useState<string | null>(null);
+  const [isStale, setIsStale] = useState<boolean>(Boolean(initialCache && !initialCache.fresh));
+  const [fromCache, setFromCache] = useState<boolean>(Boolean(initialCache));
+  const [updatedAt, setUpdatedAt] = useState<number | null>(initialCache?.storedAt ?? null);
+
   const load = useCallback(async () => {
     if (!path) return;
-    setLoading(true);
+    const cached = !skipCache ? readCacheEntry<T>(path) : null;
+    if (cached) {
+      setData(cached.data);
+      setFromCache(true);
+      setIsStale(!cached.fresh);
+      setUpdatedAt(cached.storedAt);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
-      setData(await api<T>(path));
+      const fresh = await api<T>(path);
+      const now = Date.now();
+      setData(fresh);
+      setFromCache(false);
+      setIsStale(false);
+      setUpdatedAt(now);
+      if (!skipCache) {
+        writeCacheEntry(path, fresh, { ttlMs, maxStaleMs });
+      }
     } catch (e) {
-      setError((e as Error).message);
+      if (cached && isOfflineNetworkError(e)) {
+        // Keep serving stale cached data gracefully when offline
+        setFromCache(true);
+        setIsStale(true);
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, refreshKey]);
+  }, [path, refreshKey, skipCache, ttlMs, maxStaleMs]);
+
   useEffect(() => {
     load();
   }, [load]);
-  return { data, loading, error, reload: load, setData };
+
+  return { data, loading, error, reload: load, setData, isStale, fromCache, updatedAt };
 }
