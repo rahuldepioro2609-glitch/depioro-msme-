@@ -291,6 +291,8 @@
 
 | **P187** | Playwright Web E2E Regression Suite | Yes | Yes | Yes | Yes | Added zero-dependency-impact Playwright regression suite under `e2e/playwright.config.ts` & `e2e/depioro-regression.spec.ts` (shell/WCAG/zero-error check, PWA manifest/offline fallback, protected route redirect check, `390×844` mobile overflow & keyboard check), `docs/WEB_E2E.md`, and native `node:test` artifact/contract verifier `server/src/lib/webE2eMatrix.test.ts` validating live `web/dist/index.html` & `web/dist/manifest.webmanifest`. Verified: `webE2eMatrix.test.ts` 2/2 passed. Live Chromium run against staging deferred (`docs/WEB_E2E.md`). |
 
+| **P188** | Mobile Automated Critical-Flow Smoke Tests | Yes | Yes | Yes | Yes | Built zero-dependency native `node:test` smoke suite `server/src/lib/mobileSmokeFlows.test.ts` (4 tests verifying all 15 mobile screens exist, `mobile/app.json` + `mobile/eas.json` store readiness via `validateExpoAppConfig`/`validateEasBuildConfig`, `@depioro/shared` deep linking across Inbox/Poster/QR Standee/Geo-Grid/Billing/Support with traversal & unsafe-scheme rejection, and offline SWR cache + idempotent mutation queue backoff/drop behavior); documented in `docs/MOBILE_SMOKE_TESTS.md`. Verified: `mobileSmokeFlows.test.ts` 4/4 (`118ms`), mobile `tsc --noEmit` (`PHASE188_MOBILE_SMOKE_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -312,5 +314,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (7/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (8/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
