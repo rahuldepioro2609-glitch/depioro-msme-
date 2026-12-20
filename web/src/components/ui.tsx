@@ -321,6 +321,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((t) => [...t, { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
   }, []);
+  useEffect(() => {
+    const onToast = (e: Event) => {
+      const detail = (e as CustomEvent<{ text?: string; tone?: Toast["tone"] }>).detail;
+      if (detail?.text) show(detail.text, detail.tone ?? "error");
+    };
+    window.addEventListener("depioro:toast", onToast);
+    return () => window.removeEventListener("depioro:toast", onToast);
+  }, [show]);
   return (
     <ToastContext.Provider value={show}>
       {children}

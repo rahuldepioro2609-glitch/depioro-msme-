@@ -94,7 +94,7 @@ const aiLimiter = createRateLimiter({
   windowMs: 60 * 60_000,
   maxRequests: Math.max(10, config.ai.maxCallsPerHour),
   keyFn: (req) => req.business?.id ?? req.userId ?? req.ip ?? "unknown",
-  skip: (req) => req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS",
+  skip: (req) => req.method !== "POST",
   message: "Hourly AI call limit reached for this business. Please try again shortly.",
 });
 
@@ -285,9 +285,9 @@ export function createApp() {
   app.use("/api/automations", ...authed, automationsRouter);
   app.use("/api/messages", ...authed, messagesRouter);
   app.use("/api/reports", ...authed, reportsRouter);
-  app.use("/api/ai", ...authed, aiLimiter, aiRouter);
   app.use("/api/ai", ...authed, growthRouter);
   app.use("/api/ai", ...authed, agentRouter);
+  app.use("/api/ai", ...authed, aiLimiter, aiRouter);
   app.use("/api/google", ...authed, googleRouter);
   app.use("/api/meta-social", ...authed, metaRouter);
   app.use("/api/whatsapp", ...authed, whatsappCloudRouter);

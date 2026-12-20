@@ -149,7 +149,8 @@ export function csrfProtectionMiddleware(req: Request, _res: Response, next: Nex
     return;
   }
 
-  const reqPath = req.originalUrl.split("?")[0] ?? req.path;
+  const rawPath = req.baseUrl ? `${req.baseUrl}${req.path}` : (req.originalUrl || req.path);
+  const reqPath = (rawPath.split("?")[0] ?? req.path).replace(/^\/api\/v\d+(?=\/|$)/, "/api");
   if (CSRF_EXEMPT_PREFIXES.some((prefix) => reqPath.startsWith(prefix))) {
     next();
     return;

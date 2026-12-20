@@ -171,39 +171,53 @@ export async function apiFetch(
   return res;
 }
 
+function emitApiToast(text: string, tone: "success" | "error" = "error"): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("depioro:toast", { detail: { text, tone } }));
+  }
+}
+
 /** Downloads an authenticated API export (CSV/ICS/MD/JSON/etc.) with automatic Bearer + 401 refresh. */
 export async function downloadFromApi(path: string, fallbackFilename = "export.csv"): Promise<void> {
-  const res = await apiFetch(path);
-  if (!res.ok) {
-    const err = await res.json().catch(() => null);
-    throw new ApiError(res.status, (err as { error?: string } | null)?.error ?? `Download failed (${res.status})`);
+  try {
+    const res = await apiFetch(path);
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      throw new ApiError(res.status, (err as { error?: string } | null)?.error ?? `Download failed (${res.status})`);
+    }
+    const cd = res.headers.get("Content-Disposition") ?? "";
+    const match = cd.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1].trim()) : fallbackFilename;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (err) {
+    emitApiToast(err instanceof Error ? err.message : "Download failed. Please try again.");
   }
-  const cd = res.headers.get("Content-Disposition") ?? "";
-  const match = cd.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i);
-  const filename = match ? decodeURIComponent(match[1].trim()) : fallbackFilename;
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /** Opens an authenticated HTML report from the API in a new browser tab via a Blob URL. */
 export async function openHtmlFromApi(path: string): Promise<void> {
-  const res = await apiFetch(path);
-  if (!res.ok) {
-    const err = await res.json().catch(() => null);
-    throw new ApiError(res.status, (err as { error?: string } | null)?.error ?? `Report failed (${res.status})`);
+  try {
+    const res = await apiFetch(path);
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      throw new ApiError(res.status, (err as { error?: string } | null)?.error ?? `Report failed (${res.status})`);
+    }
+    const html = await res.text();
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    emitApiToast(err instanceof Error ? err.message : "Could not open report. Please try again.");
   }
-  const html = await res.text();
-  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  window.open(url, "_blank", "noopener,noreferrer");
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>(path, { method: "POST", body });
