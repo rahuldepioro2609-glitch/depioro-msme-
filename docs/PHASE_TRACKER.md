@@ -311,6 +311,8 @@
 
 | **P195** | Production Monitoring & Incident Alerting Runbooks | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/incidentAlerts.ts` + 2 native `node:test` tests (`server/src/lib/incidentAlerts.test.ts`, SEV1 outage/5xx spike & SEV2 latency/worker/webhook breach classification); authored `docs/INCIDENT_RUNBOOK.md`. Verified: `incidentAlerts.test.ts` 2/2 (`113ms`) and server `tsc` build passed. Live PagerDuty/Slack alert routing deferred to staging/production consoles. |
 
+| **P196** | Public Marketing Landing Page & Interactive Product Tour | Yes | Yes | Yes | Yes | Built lazy-loaded `web/src/pages/Landing.tsx` (`11.54 kB` / `3.80 kB` gzip) mounted at `/welcome` & `/tour` in `web/src/App.tsx` (5-tab interactive product tour, 4-tier pricing overview, FAQ accordion, dark-mode & WCAG AA token styling), zero-dependency `server/src/lib/marketingLanding.ts` + 2 native `node:test` tests (`server/src/lib/marketingLanding.test.ts`). Verified: `marketingLanding.test.ts` 2/2 (`115ms`), server `tsc`, web `vite build` (`1.81s`), `check-perf-budgets.mjs` passed (`entryRawKb: 368.24 / 420`, `entryGzipKb: 110.11 / 140`, `maxChunkRawKb: 575.81 / 650`, `totalCssRawKb: 109.19 / 140`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -333,4 +335,4 @@
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Complete (10/10) |
-| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (5/10) |
+| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (6/10) |
