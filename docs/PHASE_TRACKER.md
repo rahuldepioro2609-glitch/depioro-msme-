@@ -315,6 +315,8 @@
 
 | **P197** | Onboarding Activation Drip & In-App Growth Loops | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/activationDrip.ts` (Day 0/1/3/7/14 milestone-gated drip evaluator with deduplication + contextual referral/QR/storefront growth loop prompts) + 2 native `node:test` tests (`server/src/lib/activationDrip.test.ts`); authored `docs/ACTIVATION_GROWTH_LOOPS.md`. Verified: `activationDrip.test.ts` 2/2 (`114ms`) and server `tsc` build passed. Live Resend/WhatsApp drip dispatch deferred to staging/production consoles. |
 
+| **P198** | Closed Beta Launch (10-25 Local Businesses) & Telemetry | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/betaTelemetry.ts` (10–25 business cohort bounds, activation/retention/5xx/CSAT/bug GA gate evaluator) + 2 native `node:test` tests (`server/src/lib/betaTelemetry.test.ts`); authored `docs/CLOSED_BETA_PLAYBOOK.md`. Verified: `betaTelemetry.test.ts` 2/2 (`169ms`) and server `tsc` build passed. Live cohort recruitment and telemetry collection deferred to deployed staging/production. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -337,4 +339,4 @@
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Complete (10/10) |
-| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (7/10) |
+| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (8/10) |
