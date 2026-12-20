@@ -46,6 +46,11 @@ jobs:
           npm --prefix web run typecheck
           npm --prefix web run build
 
+      - name: Check performance regression budgets (Stage 18)
+        run: |
+          node scripts/check-perf-budgets.mjs
+          npm --prefix server run verify:perf
+
       - name: Typecheck mobile
         run: |
           cd mobile
