@@ -9,6 +9,9 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/depioro_ci
+      JWT_SECRET: ci-test-secret-minimum-32-characters-long
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,9 +34,6 @@ jobs:
           node --test packages/shared/test/shared.test.mjs
 
       - name: Generate Prisma client, typecheck, build & test server
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/depioro_ci
-          JWT_SECRET: ci-test-secret-minimum-32-characters-long
         run: |
           cd server
           npx prisma generate
