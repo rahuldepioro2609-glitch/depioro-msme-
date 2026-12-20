@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, csrfStore, post, setUnauthorizedHandler, tokenStore, tryRotateToken } from "./api";
+import { ApiError, api, csrfStore, post, setUnauthorizedHandler, tokenStore, tryRotateToken } from "./api";
 import { hasWorkspacePermission, resolveWorkspaceRole, type WorkspacePermission, type WorkspaceRole } from "./rbac";
 import type { Business, User } from "./types";
 
@@ -65,16 +65,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     (async () => {
-      try {
+      const loadMe = async () => {
         if (!tokenStore.get() && csrfStore.get()) {
           await tryRotateToken();
         }
-        const d = await api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me");
+        return api<{ user: User; business: Business | null; businesses?: Business[] }>("/auth/me");
+      };
+
+      try {
+        let d;
+        try {
+          d = await loadMe();
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) throw err;
+          await new Promise((r) => setTimeout(r, 1500));
+          d = await loadMe();
+        }
         setUser(d.user);
         setBusinessState(d.business);
         setBusinesses(d.businesses ?? (d.business ? [d.business] : []));
-      } catch {
-        tokenStore.clear();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          tokenStore.clear();
+        }
       } finally {
         setReady(true);
       }

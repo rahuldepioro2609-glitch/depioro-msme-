@@ -51,7 +51,7 @@ export function AiSettingsTab({ status }: { status: AiStatus }) {
         <Field label={tr("Default language for posts and replies")}>
           <Select value={language} onChange={(e) => setLanguage(e.target.value as typeof language)}>
             <option value="hinglish">Hinglish (Roman Hindi + English)</option>
-            <option value="hindi">हिंदी (Devanagari)</option>
+            <option value="hindi">हिन्दी (Devanagari)</option>
             <option value="english">English</option>
           </Select>
         </Field>

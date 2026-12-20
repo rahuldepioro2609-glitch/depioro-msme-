@@ -3,6 +3,7 @@ import { config } from "./config.js";
 import { disconnectDb } from "./db.js";
 import { logger } from "./lib/logger.js";
 import { resolveProcessRole } from "./lib/scalingPosture.js";
+import { ensureProdBootstrap } from "./services/bootstrap.js";
 import { forgetLostPosters } from "./services/images.js";
 import { providers } from "./services/notify.js";
 import { startWorkerScheduler } from "./workerRunner.js";
@@ -20,6 +21,10 @@ const server = app.listen(config.port, () => {
     workerEnabled: config.workerEnabled,
   });
 });
+
+ensureProdBootstrap().catch((err) =>
+  logger.error("prod_bootstrap_failed", { error: err instanceof Error ? err.message : String(err) }),
+);
 
 forgetLostPosters()
   .then((n) => n && logger.info("images_cleanup", { lostPostersReset: n }))

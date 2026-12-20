@@ -77,6 +77,9 @@ const authLimiter = createRateLimiter({
   name: "auth",
   windowMs: 15 * 60_000,
   maxRequests: 30,
+  skip: (req) =>
+    (req.method === "GET" && (req.path === "/me" || req.path === "/sessions")) ||
+    (req.method === "POST" && (req.path === "/refresh" || req.path === "/logout")),
   message: "Too many authentication attempts. Please wait 15 minutes and try again.",
 });
 
