@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, LifeBuoy, MessageSquare, Paperclip, Plus, RotateCcw, Search, Send } from "lucide-react";
+import { BookOpen, CheckCircle2, Clock, LifeBuoy, MessageSquare, Paperclip, Plus, RotateCcw, Search, Send } from "lucide-react";
 import { useState } from "react";
+import { HelpTooltip } from "../components/HelpTooltip";
+import { KnowledgeBasePanel } from "../components/KnowledgeBasePanel";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, errorText, useToast } from "../components/ui";
 import { api, patch, post } from "../lib/api";
 import { dateIN } from "../lib/format";
@@ -56,6 +58,7 @@ export function SupportPage() {
   const qc = useQueryClient();
   const toast = useToast();
 
+  const [activeTab, setActiveTab] = useState<"tickets" | "kb">("tickets");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusBucket>("ALL");
   const [searchQ, setSearchQ] = useState("");
@@ -178,7 +181,7 @@ export function SupportPage() {
     <div className="space-y-6">
       <PageHeader
         title="Help & Support"
-        subtitle="Raise a support ticket, attach screenshots, and track live two-way replies from the DEPIORO team."
+        subtitle="Browse step-by-step guides, interactive walkthroughs, or track live two-way support tickets."
         actions={
           <Button onClick={() => setNewOpen(true)}>
             <Plus className="size-4" /> New Ticket
@@ -186,7 +189,42 @@ export function SupportPage() {
         }
       />
 
-      {ticketsQ.isLoading ? (
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("tickets")}
+          className={cx(
+            "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold transition",
+            activeTab === "tickets"
+              ? "bg-brand-600 text-white"
+              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50",
+          )}
+        >
+          <LifeBuoy className="size-4" /> Support Tickets
+          {awaitingCount > 0 && (
+            <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-slate-900">
+              {awaitingCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("kb")}
+          className={cx(
+            "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold transition",
+            activeTab === "kb"
+              ? "bg-brand-600 text-white"
+              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50",
+          )}
+        >
+          <BookOpen className="size-4" /> Knowledge Base & Guides
+        </button>
+        <HelpTooltip text="Switch between your live ticket threads and self-serve guides with interactive checklists." />
+      </div>
+
+      {activeTab === "kb" ? (
+        <KnowledgeBasePanel />
+      ) : ticketsQ.isLoading ? (
         <Spinner />
       ) : allTickets.length === 0 ? (
         <Card>

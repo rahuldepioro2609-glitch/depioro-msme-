@@ -61,6 +61,18 @@ import {
   type CannedReply,
   type SupportSlaPolicy,
 } from "../lib/adminSupportDesk.js";
+import {
+  KB_ARTICLES_SETTING_KEY,
+  KB_CATEGORIES,
+  KB_CATEGORY_LABELS,
+  KB_WALKTHROUGHS_SETTING_KEY,
+  computeKbSummary,
+  formatKbCsv,
+  normalizeKbArticles,
+  normalizeWalkthroughs,
+  validateKbArticleInput,
+  type KbArticle,
+} from "../lib/knowledgeBase.js";
 import { jobQueue } from "../lib/jobQueue.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
@@ -1837,5 +1849,114 @@ adminRouter.get("/ops-health/export", async (req, res) => {
   });
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-ops-health-${snapshot.windowHours}h.csv"`);
+  res.send(csv);
+});
+
+// 17. P158 — Knowledge Base & Walkthrough Management
+async function loadAdminKbStore() {
+  const rows = await prisma.systemSetting.findMany({
+    where: { key: { in: [KB_ARTICLES_SETTING_KEY, KB_WALKTHROUGHS_SETTING_KEY] } },
+  });
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    articles: normalizeKbArticles(map.get(KB_ARTICLES_SETTING_KEY)),
+    walkthroughs: normalizeWalkthroughs(map.get(KB_WALKTHROUGHS_SETTING_KEY)),
+  };
+}
+
+adminRouter.get("/kb", async (_req, res) => {
+  const { articles, walkthroughs } = await loadAdminKbStore();
+  const summary = computeKbSummary(articles, walkthroughs);
+  const categories = KB_CATEGORIES.map((id) => ({
+    id,
+    label: KB_CATEGORY_LABELS[id],
+    count: summary.categoryCounts[id],
+  }));
+  res.json({ articles, walkthroughs, categories, summary });
+});
+
+adminRouter.post("/kb/articles", async (req, res) => {
+  const check = validateKbArticleInput(req.body);
+  if (!check.ok) throw new HttpError(400, check.reason);
+
+  const { articles } = await loadAdminKbStore();
+  const existing = articles.find((a) => a.slug === check.value.slug);
+  const record: KbArticle = {
+    slug: check.value.slug,
+    title: check.value.title,
+    category: check.value.category as KbArticle["category"],
+    summary: check.value.summary,
+    body: check.value.body,
+    steps: check.value.steps ?? [],
+    tags: check.value.tags ?? [],
+    published: check.value.published !== false,
+    helpfulCount: existing?.helpfulCount ?? 0,
+    notHelpfulCount: existing?.notHelpfulCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const next = existing
+    ? articles.map((a) => (a.slug === record.slug ? record : a))
+    : [record, ...articles];
+
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: KB_ARTICLES_SETTING_KEY },
+      update: { value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: KB_ARTICLES_SETTING_KEY, value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: existing ? "ADMIN_KB_ARTICLE_UPDATED" : "ADMIN_KB_ARTICLE_CREATED",
+        targetType: "KnowledgeBaseArticle",
+        targetId: record.slug,
+        meta: { category: record.category, published: record.published },
+      },
+    }),
+  ]);
+
+  res.status(existing ? 200 : 201).json({ ok: true, article: record });
+});
+
+adminRouter.delete("/kb/articles/:slug", async (req, res) => {
+  const slug = z.string().trim().toLowerCase().max(80).parse(param(req, "slug"));
+  const { articles } = await loadAdminKbStore();
+  if (!articles.some((a) => a.slug === slug)) throw notFound("Knowledge base article");
+
+  const next = articles.filter((a) => a.slug !== slug);
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: KB_ARTICLES_SETTING_KEY },
+      update: { value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: KB_ARTICLES_SETTING_KEY, value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_KB_ARTICLE_DELETED",
+        targetType: "KnowledgeBaseArticle",
+        targetId: slug,
+        meta: { slug },
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, slug });
+});
+
+adminRouter.get("/kb/export", async (req, res) => {
+  const { articles } = await loadAdminKbStore();
+  const csv = formatKbCsv(articles);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_KB_EXPORTED",
+      targetType: "KnowledgeBaseArticle",
+      meta: { count: articles.length },
+    },
+  });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-knowledge-base.csv"');
   res.send(csv);
 });

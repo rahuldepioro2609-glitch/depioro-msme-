@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import {
   Activity,
   ArrowLeft,
+  BookOpen,
   Building2,
   ChevronRight,
   Cpu,
@@ -26,6 +27,7 @@ import { Link } from "react-router-dom";
 import { AdminControlPlaneCard } from "../components/AdminControlPlaneCard";
 import { AdminAiMonitorCard } from "../components/AdminAiMonitorCard";
 import { AdminFeatureFlagsCard } from "../components/AdminFeatureFlagsCard";
+import { AdminKnowledgeBaseCard } from "../components/AdminKnowledgeBaseCard";
 import { AdminOpsHealthCard } from "../components/AdminOpsHealthCard";
 import { AdminRevenueMetricsCard } from "../components/AdminRevenueMetricsCard";
 import { AdminSupportDeskCard } from "../components/AdminSupportDeskCard";
@@ -65,6 +67,7 @@ type Section =
   | "payments"
   | "transactions"
   | "support"
+  | "knowledge-base"
   | "ai-usage"
   | "integrations"
   | "settings"
@@ -85,6 +88,7 @@ const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "payments", label: "Payments", icon: Receipt },
   { id: "transactions", label: "Transactions", icon: Activity },
   { id: "support", label: "Support Tickets", icon: LifeBuoy },
+  { id: "knowledge-base", label: "Knowledge Base", icon: BookOpen },
   { id: "ai-usage", label: "AI Usage", icon: Cpu },
   { id: "integrations", label: "Integrations", icon: Plug },
   { id: "settings", label: "System Settings", icon: Settings2 },
@@ -210,6 +214,7 @@ export function AdminPage() {
           {section === "payments" && <PaymentsSection />}
           {section === "transactions" && <TransactionsSection />}
           {section === "support" && <AdminSupportDeskCard />}
+          {section === "knowledge-base" && <AdminKnowledgeBaseCard />}
           {section === "ai-usage" && <AiUsageSection overview={overviewQ.data} />}
           {section === "integrations" && <IntegrationsSection />}
           {section === "settings" && <SettingsAdminSection />}

@@ -2574,6 +2574,60 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Ticket status updated" }, "404": { description: "Support ticket not found" } },
         },
       },
+      "/support/kb": {
+        get: {
+          tags: ["Support"],
+          security: [{ bearerAuth: [] }],
+          summary: "Search published Knowledge Base articles, categories, and interactive guided walkthroughs",
+          parameters: [
+            { name: "category", in: "query", schema: { type: "string" } },
+            { name: "q", in: "query", schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Knowledge base articles, walkthroughs, and summary" } },
+        },
+      },
+      "/support/kb/{slug}/feedback": {
+        post: {
+          tags: ["Support"],
+          security: [{ bearerAuth: [] }],
+          summary: "Record helpful / not-helpful feedback vote on a published Knowledge Base article",
+          parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Feedback recorded" }, "404": { description: "Article not found" } },
+        },
+      },
+      "/admin/kb": {
+        get: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "List all Knowledge Base articles (including drafts), walkthroughs, and helpfulness KPIs",
+          responses: { "200": { description: "Admin knowledge base overview" } },
+        },
+      },
+      "/admin/kb/articles": {
+        post: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create or upsert a Knowledge Base article with audit logging",
+          responses: { "200": { description: "Article updated" }, "201": { description: "Article created" } },
+        },
+      },
+      "/admin/kb/articles/{slug}": {
+        delete: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a Knowledge Base article by slug with audit logging",
+          parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Article deleted" }, "404": { description: "Article not found" } },
+        },
+      },
+      "/admin/kb/export": {
+        get: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Knowledge Base articles and helpfulness metrics as OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV download" } },
+        },
+      },
       "/whatsapp/status": {
         get: {
           tags: ["WhatsApp Cloud API"],

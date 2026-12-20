@@ -1,9 +1,21 @@
+import type { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { SUPPORT_SLA_POLICY_KEY, normalizeSlaPolicy } from "../lib/adminSupportDesk.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { publicId } from "../lib/ids.js";
+import {
+  KB_ARTICLES_SETTING_KEY,
+  KB_CATEGORIES,
+  KB_CATEGORY_LABELS,
+  KB_WALKTHROUGHS_SETTING_KEY,
+  applyKbFeedback,
+  computeKbSummary,
+  filterKbArticles,
+  normalizeKbArticles,
+  normalizeWalkthroughs,
+} from "../lib/knowledgeBase.js";
 import {
   enrichCustomerTicketSummary,
   filterCustomerTickets,
@@ -200,4 +212,46 @@ supportRouter.patch("/tickets/:id/status", async (req, res) => {
   });
 
   res.json(updated);
+});
+
+// P158 — In-App Knowledge Base & Guided Walkthroughs
+async function loadKbData() {
+  const rows = await prisma.systemSetting.findMany({
+    where: { key: { in: [KB_ARTICLES_SETTING_KEY, KB_WALKTHROUGHS_SETTING_KEY] } },
+  });
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    articles: normalizeKbArticles(map.get(KB_ARTICLES_SETTING_KEY)),
+    walkthroughs: normalizeWalkthroughs(map.get(KB_WALKTHROUGHS_SETTING_KEY)),
+  };
+}
+
+supportRouter.get("/kb", async (req, res) => {
+  const category = typeof req.query.category === "string" ? req.query.category : "ALL";
+  const q = typeof req.query.q === "string" ? req.query.q : "";
+  const { articles, walkthroughs } = await loadKbData();
+  const summary = computeKbSummary(articles, walkthroughs, { publishedOnly: true });
+  const filtered = filterKbArticles(articles, { category, q, includeDrafts: false });
+  const categories = KB_CATEGORIES.map((id) => ({
+    id,
+    label: KB_CATEGORY_LABELS[id],
+    count: summary.categoryCounts[id],
+  }));
+  res.json({ articles: filtered, walkthroughs, categories, summary });
+});
+
+supportRouter.post("/kb/:slug/feedback", async (req, res) => {
+  const slug = z.string().trim().toLowerCase().max(80).parse(param(req, "slug"));
+  const { helpful } = z.object({ helpful: z.boolean() }).parse(req.body);
+  const { articles } = await loadKbData();
+  const result = applyKbFeedback(articles, slug, helpful);
+  if (!result) throw notFound("Knowledge base article");
+
+  await prisma.systemSetting.upsert({
+    where: { key: KB_ARTICLES_SETTING_KEY },
+    update: { value: result.articles as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    create: { key: KB_ARTICLES_SETTING_KEY, value: result.articles as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+  });
+
+  res.json({ ok: true, article: result.updated });
 });
