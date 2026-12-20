@@ -280,8 +280,13 @@ export function GeminiChatbox() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <p className="truncate text-sm font-bold">DEPIORO AI Gemini</p>
-                <span className={cx("rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase", mode === "gemini" ? "bg-emerald-400/20 text-emerald-200" : "bg-white/15 text-white/80")}>
-                  {mode === "gemini" ? "Gemini" : mode === "claude" ? "Claude" : "Test"}
+                <span
+                  className={cx(
+                    "rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase",
+                    mode !== "mock" ? "bg-emerald-400/20 text-emerald-200" : "bg-white/15 text-white/80",
+                  )}
+                >
+                  {mode === "hybrid" ? "Hybrid" : mode === "gemini" ? "Gemini" : mode === "claude" ? "Claude" : "Test"}
                 </span>
               </div>
               <p className="truncate text-[11px] text-white/75">

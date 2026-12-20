@@ -15,6 +15,10 @@ export function EmailVerifyBanner() {
     mutationFn: () => post<{ ok: boolean; provider?: string; devVerifyToken?: string }>("/auth/resend-verification", {}),
     onSuccess: (res) => {
       if (res.devVerifyToken) setDevToken(res.devVerifyToken);
+      if (res.provider === "mock" && !res.devVerifyToken) {
+        toast("Email delivery is not configured yet (add RESEND_API_KEY on the server).", "error");
+        return;
+      }
       toast(
         res.provider === "mock"
           ? "Verification email logged in dev mode — click Verify now to test"

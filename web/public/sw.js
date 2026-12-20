@@ -1,5 +1,5 @@
 /* DEPIORO AI Service Worker (Phase 169) — Zero-dependency offline shell & static caching */
-const CACHE_NAME = "depioro-pwa-v1";
+const CACHE_NAME = "depioro-pwa-v2";
 const PRECACHE_URLS = [
   "/",
   "/offline.html",

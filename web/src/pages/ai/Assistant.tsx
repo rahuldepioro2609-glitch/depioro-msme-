@@ -78,6 +78,7 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   useEffect(() => {
     if (!homeAsk || askedFromHome.current || isLoading) return;
     askedFromHome.current = true;
+    setSubTab("chat");
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
     submit(homeAsk);
     // eslint-disable-next-line react-hooks/exhaustive-deps
