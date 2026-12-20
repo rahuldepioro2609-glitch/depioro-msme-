@@ -11,7 +11,9 @@ import { BillScreen, BillsScreen, NewBillScreen } from "./src/screens/Bills";
 import { CustomersScreen } from "./src/screens/Customers";
 import { CustomerScreen, KhataScreen } from "./src/screens/Khata";
 import { CompetitorsScreen, GoogleAuditScreen, KeywordsScreen, MarketingHome, PostsSection, ReviewsScreen } from "./src/screens/Marketing";
-import { AutomationScreen, BillingScreen, CampaignScreen, MoreScreen, OrdersScreen, ProductsScreen, SupportScreen } from "./src/screens/More";
+import { AutomationScreen, CampaignScreen, MoreScreen, OrdersScreen, ProductsScreen } from "./src/screens/More";
+import { BillingScreen } from "./src/screens/Billing";
+import { SupportScreen } from "./src/screens/Support";
 import { InboxScreen } from "./src/screens/Inbox";
 import { PosterStudioScreen } from "./src/screens/PosterStudio";
 import { ReviewQrStandeeScreen } from "./src/screens/ReviewQrStandee";
@@ -53,9 +55,9 @@ function renderRoute(r: Route) {
     case "bills":
       return <BillsScreen />;
     case "billing":
-      return <BillingScreen />;
+      return <BillingScreen initialTab={r.tab} />;
     case "support":
-      return <SupportScreen />;
+      return <SupportScreen initialTicketId={r.ticketId} initialView={r.view} />;
     case "security":
       return <SecurityScreen />;
     case "googleAudit":

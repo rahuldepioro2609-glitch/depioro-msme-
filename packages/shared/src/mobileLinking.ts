@@ -22,8 +22,8 @@ export type MobileRoute =
   | { name: "customers" }
   | { name: "khata" }
   | { name: "bills" }
-  | { name: "billing" }
-  | { name: "support" }
+  | { name: "billing"; tab?: "plans" | "topups" | "invoices" | "ledger" }
+  | { name: "support"; ticketId?: string; view?: "tickets" | "kb" | "updates" }
   | { name: "security" }
   | { name: "googleAudit" }
   | { name: "keywords" }
@@ -302,10 +302,40 @@ export function parseMobileDeepLink(rawUrl: string | null | undefined): ParsedMo
     return { kind: "route", tab: "more", route: { name: "products" }, path: "/products", sourceUrl: input };
   }
   if (first === "billing") {
-    return { kind: "route", tab: "more", route: { name: "billing" }, path: "/billing", sourceUrl: input };
+    const sub = (secondRaw ?? "").toLowerCase();
+    const tabVal =
+      sub === "topups" || sub === "topup" || sub === "credits"
+        ? "topups"
+        : sub === "invoices" || sub === "invoice" || sub === "payments"
+          ? "invoices"
+          : sub === "ledger" || sub === "history"
+            ? "ledger"
+            : sub === "plans"
+              ? "plans"
+              : undefined;
+    const route: MobileRoute = tabVal ? { name: "billing", tab: tabVal } : { name: "billing" };
+    return { kind: "route", tab: "more", route, path: buildRoutePath({ route }), sourceUrl: input };
   }
   if (first === "support") {
-    return { kind: "route", tab: "more", route: { name: "support" }, path: "/support", sourceUrl: input };
+    const sub = (secondRaw ?? "").toLowerCase();
+    if (sub === "tickets" && segments[2]) {
+      const ticketId = sanitizeSegment(segments[2]);
+      if (ticketId) {
+        const route: MobileRoute = { name: "support", ticketId };
+        return { kind: "route", tab: "more", route, path: buildRoutePath({ route }), sourceUrl: input };
+      }
+    }
+    if (sub === "kb" || sub === "docs" || sub === "articles") {
+      const route: MobileRoute = { name: "support", view: "kb" };
+      return { kind: "route", tab: "more", route, path: "/support/kb", sourceUrl: input };
+    }
+    if (sub === "updates" || sub === "announcements" || sub === "changelog") {
+      const route: MobileRoute = { name: "support", view: "updates" };
+      return { kind: "route", tab: "more", route, path: "/support/updates", sourceUrl: input };
+    }
+    const ticketIdParam = sanitizeParam(params.get("ticketId"));
+    const route: MobileRoute = ticketIdParam ? { name: "support", ticketId: ticketIdParam } : { name: "support" };
+    return { kind: "route", tab: "more", route, path: buildRoutePath({ route }), sourceUrl: input };
   }
   if (first === "security") {
     return { kind: "route", tab: "more", route: { name: "security" }, path: "/security", sourceUrl: input };
@@ -446,8 +476,10 @@ export function buildRoutePath(target: { tab: MobileTab } | { route: MobileRoute
     case "bills":
       return "/bills";
     case "billing":
-      return "/billing";
+      return r.tab ? `/billing/${encodeURIComponent(r.tab)}` : "/billing";
     case "support":
+      if (r.ticketId) return `/support/tickets/${encodeURIComponent(r.ticketId)}`;
+      if (r.view && r.view !== "tickets") return `/support/${encodeURIComponent(r.view)}`;
       return "/support";
     case "security":
       return "/security";
