@@ -2628,6 +2628,72 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV download" } },
         },
       },
+      "/support/announcements": {
+        get: {
+          tags: ["Support"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get active maintenance banner, plan-targeted announcements, and published changelog entries",
+          responses: { "200": { description: "Active notices and changelog" } },
+        },
+      },
+      "/admin/announcements": {
+        get: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "List maintenance banner config, all announcements, changelog entries, and KPIs",
+          responses: { "200": { description: "Admin announcements store" } },
+        },
+      },
+      "/admin/announcements/maintenance": {
+        put: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update the global maintenance banner configuration with audit logging",
+          responses: { "200": { description: "Maintenance banner updated" } },
+        },
+      },
+      "/admin/announcements/items": {
+        post: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create or upsert an in-app platform announcement with audit logging",
+          responses: { "200": { description: "Announcement updated" }, "201": { description: "Announcement created" } },
+        },
+      },
+      "/admin/announcements/items/{id}": {
+        delete: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete an in-app platform announcement by ID with audit logging",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Announcement deleted" } },
+        },
+      },
+      "/admin/announcements/changelog": {
+        post: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Create or upsert a product changelog entry with audit logging",
+          responses: { "200": { description: "Changelog updated" }, "201": { description: "Changelog created" } },
+        },
+      },
+      "/admin/announcements/changelog/{id}": {
+        delete: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Delete a product changelog entry by ID with audit logging",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Changelog deleted" } },
+        },
+      },
+      "/admin/announcements/export": {
+        get: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export announcements and changelog entries as OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV download" } },
+        },
+      },
       "/whatsapp/status": {
         get: {
           tags: ["WhatsApp Cloud API"],

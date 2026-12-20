@@ -73,6 +73,20 @@ import {
   validateKbArticleInput,
   type KbArticle,
 } from "../lib/knowledgeBase.js";
+import {
+  PLATFORM_ANNOUNCEMENTS_KEY,
+  PLATFORM_CHANGELOG_KEY,
+  PLATFORM_MAINTENANCE_KEY,
+  computeAnnouncementsSummary,
+  formatAnnouncementsCsv,
+  normalizeAnnouncements,
+  normalizeChangelog,
+  normalizeMaintenanceBanner,
+  validateAnnouncementInput,
+  validateChangelogInput,
+  type ChangelogEntry,
+  type PlatformAnnouncement,
+} from "../lib/platformAnnouncements.js";
 import { jobQueue } from "../lib/jobQueue.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
@@ -1958,5 +1972,188 @@ adminRouter.get("/kb/export", async (req, res) => {
   });
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-knowledge-base.csv"');
+  res.send(csv);
+});
+
+// 18. P159 — Platform Announcements, Maintenance Banner & Changelog
+async function loadAdminAnnouncementsStore() {
+  const rows = await prisma.systemSetting.findMany({
+    where: {
+      key: { in: [PLATFORM_MAINTENANCE_KEY, PLATFORM_ANNOUNCEMENTS_KEY, PLATFORM_CHANGELOG_KEY] },
+    },
+  });
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    maintenance: normalizeMaintenanceBanner(map.get(PLATFORM_MAINTENANCE_KEY)),
+    announcements: normalizeAnnouncements(map.get(PLATFORM_ANNOUNCEMENTS_KEY)),
+    changelog: normalizeChangelog(map.get(PLATFORM_CHANGELOG_KEY)),
+  };
+}
+
+adminRouter.get("/announcements", async (_req, res) => {
+  const store = await loadAdminAnnouncementsStore();
+  res.json({ ...store, summary: computeAnnouncementsSummary(store) });
+});
+
+adminRouter.put("/announcements/maintenance", async (req, res) => {
+  const normalized = {
+    ...normalizeMaintenanceBanner(req.body),
+    updatedAt: new Date().toISOString(),
+  };
+
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: PLATFORM_MAINTENANCE_KEY },
+      update: { value: normalized as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: PLATFORM_MAINTENANCE_KEY, value: normalized as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_MAINTENANCE_BANNER_UPDATED",
+        targetType: "SystemSetting",
+        targetId: PLATFORM_MAINTENANCE_KEY,
+        meta: { enabled: normalized.enabled, severity: normalized.severity },
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, maintenance: normalized });
+});
+
+adminRouter.post("/announcements/items", async (req, res) => {
+  const check = validateAnnouncementInput(req.body);
+  if (!check.ok) throw new HttpError(400, check.reason);
+
+  const { announcements } = await loadAdminAnnouncementsStore();
+  const existing = announcements.find((a) => a.id === check.value.id);
+  const record: PlatformAnnouncement = {
+    ...check.value,
+    updatedAt: new Date().toISOString(),
+  };
+  const next = existing
+    ? announcements.map((a) => (a.id === record.id ? record : a))
+    : [record, ...announcements];
+
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: PLATFORM_ANNOUNCEMENTS_KEY },
+      update: { value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: PLATFORM_ANNOUNCEMENTS_KEY, value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: existing ? "ADMIN_ANNOUNCEMENT_UPDATED" : "ADMIN_ANNOUNCEMENT_CREATED",
+        targetType: "PlatformAnnouncement",
+        targetId: record.id,
+        meta: { severity: record.severity, active: record.active },
+      },
+    }),
+  ]);
+
+  res.status(existing ? 200 : 201).json({ ok: true, announcement: record });
+});
+
+adminRouter.delete("/announcements/items/:id", async (req, res) => {
+  const id = z.string().trim().toLowerCase().max(80).parse(param(req, "id"));
+  const { announcements } = await loadAdminAnnouncementsStore();
+  if (!announcements.some((a) => a.id === id)) throw notFound("Announcement");
+
+  const next = announcements.filter((a) => a.id !== id);
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: PLATFORM_ANNOUNCEMENTS_KEY },
+      update: { value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: PLATFORM_ANNOUNCEMENTS_KEY, value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_ANNOUNCEMENT_DELETED",
+        targetType: "PlatformAnnouncement",
+        targetId: id,
+        meta: { id },
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, id });
+});
+
+adminRouter.post("/announcements/changelog", async (req, res) => {
+  const check = validateChangelogInput(req.body);
+  if (!check.ok) throw new HttpError(400, check.reason);
+
+  const { changelog } = await loadAdminAnnouncementsStore();
+  const existing = changelog.find((c) => c.id === check.value.id);
+  const record: ChangelogEntry = {
+    ...check.value,
+    updatedAt: new Date().toISOString(),
+  };
+  const next = (existing
+    ? changelog.map((c) => (c.id === record.id ? record : c))
+    : [record, ...changelog]
+  ).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: PLATFORM_CHANGELOG_KEY },
+      update: { value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: PLATFORM_CHANGELOG_KEY, value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: existing ? "ADMIN_CHANGELOG_UPDATED" : "ADMIN_CHANGELOG_CREATED",
+        targetType: "ChangelogEntry",
+        targetId: record.id,
+        meta: { version: record.version, type: record.type, published: record.published },
+      },
+    }),
+  ]);
+
+  res.status(existing ? 200 : 201).json({ ok: true, entry: record });
+});
+
+adminRouter.delete("/announcements/changelog/:id", async (req, res) => {
+  const id = z.string().trim().toLowerCase().max(80).parse(param(req, "id"));
+  const { changelog } = await loadAdminAnnouncementsStore();
+  if (!changelog.some((c) => c.id === id)) throw notFound("Changelog entry");
+
+  const next = changelog.filter((c) => c.id !== id);
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: PLATFORM_CHANGELOG_KEY },
+      update: { value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: PLATFORM_CHANGELOG_KEY, value: next as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_CHANGELOG_DELETED",
+        targetType: "ChangelogEntry",
+        targetId: id,
+        meta: { id },
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, id });
+});
+
+adminRouter.get("/announcements/export", async (req, res) => {
+  const { announcements, changelog } = await loadAdminAnnouncementsStore();
+  const csv = formatAnnouncementsCsv({ announcements, changelog });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_ANNOUNCEMENTS_EXPORTED",
+      targetType: "PlatformAnnouncement",
+      meta: { announcements: announcements.length, changelog: changelog.length },
+    },
+  });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-announcements-changelog.csv"');
   res.send(csv);
 });

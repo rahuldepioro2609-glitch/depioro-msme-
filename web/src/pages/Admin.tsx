@@ -12,6 +12,7 @@ import {
   Flag,
   LayoutDashboard,
   LifeBuoy,
+  Megaphone,
   PackageCheck,
   Plug,
   Receipt,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { Link } from "react-router-dom";
+import { AdminAnnouncementsCard } from "../components/AdminAnnouncementsCard";
 import { AdminControlPlaneCard } from "../components/AdminControlPlaneCard";
 import { AdminAiMonitorCard } from "../components/AdminAiMonitorCard";
 import { AdminFeatureFlagsCard } from "../components/AdminFeatureFlagsCard";
@@ -68,6 +70,7 @@ type Section =
   | "transactions"
   | "support"
   | "knowledge-base"
+  | "announcements"
   | "ai-usage"
   | "integrations"
   | "settings"
@@ -89,6 +92,7 @@ const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "transactions", label: "Transactions", icon: Activity },
   { id: "support", label: "Support Tickets", icon: LifeBuoy },
   { id: "knowledge-base", label: "Knowledge Base", icon: BookOpen },
+  { id: "announcements", label: "Announcements", icon: Megaphone },
   { id: "ai-usage", label: "AI Usage", icon: Cpu },
   { id: "integrations", label: "Integrations", icon: Plug },
   { id: "settings", label: "System Settings", icon: Settings2 },
@@ -215,6 +219,7 @@ export function AdminPage() {
           {section === "transactions" && <TransactionsSection />}
           {section === "support" && <AdminSupportDeskCard />}
           {section === "knowledge-base" && <AdminKnowledgeBaseCard />}
+          {section === "announcements" && <AdminAnnouncementsCard />}
           {section === "ai-usage" && <AiUsageSection overview={overviewQ.data} />}
           {section === "integrations" && <IntegrationsSection />}
           {section === "settings" && <SettingsAdminSection />}

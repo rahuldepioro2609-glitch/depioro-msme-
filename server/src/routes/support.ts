@@ -17,6 +17,15 @@ import {
   normalizeWalkthroughs,
 } from "../lib/knowledgeBase.js";
 import {
+  PLATFORM_ANNOUNCEMENTS_KEY,
+  PLATFORM_CHANGELOG_KEY,
+  PLATFORM_MAINTENANCE_KEY,
+  getActivePublicNotices,
+  normalizeAnnouncements,
+  normalizeChangelog,
+  normalizeMaintenanceBanner,
+} from "../lib/platformAnnouncements.js";
+import {
   enrichCustomerTicketSummary,
   filterCustomerTickets,
   sanitizeCustomerThreadView,
@@ -254,4 +263,41 @@ supportRouter.post("/kb/:slug/feedback", async (req, res) => {
   });
 
   res.json({ ok: true, article: result.updated });
+});
+
+// P159 — Platform Announcements, Maintenance Banners & Changelog
+supportRouter.get("/announcements", async (req, res) => {
+  const [rows, sub] = await Promise.all([
+    prisma.systemSetting.findMany({
+      where: {
+        key: {
+          in: [
+            PLATFORM_MAINTENANCE_KEY,
+            PLATFORM_ANNOUNCEMENTS_KEY,
+            PLATFORM_CHANGELOG_KEY,
+          ],
+        },
+      },
+    }),
+    req.business?.id
+      ? prisma.subscription.findUnique({
+          where: { businessId: req.business.id },
+          include: { plan: { select: { code: true } } },
+        })
+      : Promise.resolve(null),
+  ]);
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  const maintenance = normalizeMaintenanceBanner(map.get(PLATFORM_MAINTENANCE_KEY));
+  const announcements = normalizeAnnouncements(map.get(PLATFORM_ANNOUNCEMENTS_KEY));
+  const changelog = normalizeChangelog(map.get(PLATFORM_CHANGELOG_KEY));
+  const planCode = sub?.plan?.code ?? "FREE";
+
+  res.json(
+    getActivePublicNotices({
+      maintenance,
+      announcements,
+      changelog,
+      planCode,
+    }),
+  );
 });

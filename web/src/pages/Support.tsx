@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, CheckCircle2, Clock, LifeBuoy, MessageSquare, Paperclip, Plus, RotateCcw, Search, Send } from "lucide-react";
+import { BookOpen, CheckCircle2, Clock, LifeBuoy, MessageSquare, Paperclip, Plus, RotateCcw, Search, Send, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { ChangelogPanel } from "../components/ChangelogPanel";
 import { HelpTooltip } from "../components/HelpTooltip";
 import { KnowledgeBasePanel } from "../components/KnowledgeBasePanel";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, errorText, useToast } from "../components/ui";
@@ -58,7 +59,7 @@ export function SupportPage() {
   const qc = useQueryClient();
   const toast = useToast();
 
-  const [activeTab, setActiveTab] = useState<"tickets" | "kb">("tickets");
+  const [activeTab, setActiveTab] = useState<"tickets" | "kb" | "changelog">("tickets");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusBucket>("ALL");
   const [searchQ, setSearchQ] = useState("");
@@ -219,11 +220,25 @@ export function SupportPage() {
         >
           <BookOpen className="size-4" /> Knowledge Base & Guides
         </button>
-        <HelpTooltip text="Switch between your live ticket threads and self-serve guides with interactive checklists." />
+        <button
+          type="button"
+          onClick={() => setActiveTab("changelog")}
+          className={cx(
+            "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold transition",
+            activeTab === "changelog"
+              ? "bg-brand-600 text-white"
+              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50",
+          )}
+        >
+          <Sparkles className="size-4" /> What's New
+        </button>
+        <HelpTooltip text="Switch between your live ticket threads, self-serve guides, and product release notes." />
       </div>
 
       {activeTab === "kb" ? (
         <KnowledgeBasePanel />
+      ) : activeTab === "changelog" ? (
+        <ChangelogPanel />
       ) : ticketsQ.isLoading ? (
         <Spinner />
       ) : allTickets.length === 0 ? (
