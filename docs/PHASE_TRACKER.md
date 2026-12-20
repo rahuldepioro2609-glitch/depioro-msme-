@@ -289,6 +289,8 @@
 
 | **P186** | Backend Unit & Integration Test Suite (>=80% Critical Path Coverage) | Yes | Yes | Yes | Yes | Added `verify:security` (12 critical-path suites) and native `test:coverage` (`--experimental-test-coverage`) scripts in `server/package.json` (zero new dependencies); measured verified coverage across core security/auth/tenancy/billing modules (`keyRotation.ts` 100%, `rbac.ts` 100%, `cookies.ts` 99.42%, `dataPrivacy.ts` 99.40%, `httpSecurityPolicy.ts` 98.76%, `rateLimit.ts` 97.96%, `owaspHardening.ts` 97.53%, `accessibilityAudit.ts` 97.46%, `tenancyPosture.ts` 92.65%, `atomicBilling.ts` 92.26%, `totp.ts` 92.06%, `apiKeys.ts` 86.87%, `invites.ts` 81.97%); documented report & deferred ephemeral-Postgres integration tests in `docs/TEST_COVERAGE.md`. Verified: `verify:security` passed (`exit_code: 0`). |
 
+| **P187** | Playwright Web E2E Regression Suite | Yes | Yes | Yes | Yes | Added zero-dependency-impact Playwright regression suite under `e2e/playwright.config.ts` & `e2e/depioro-regression.spec.ts` (shell/WCAG/zero-error check, PWA manifest/offline fallback, protected route redirect check, `390×844` mobile overflow & keyboard check), `docs/WEB_E2E.md`, and native `node:test` artifact/contract verifier `server/src/lib/webE2eMatrix.test.ts` validating live `web/dist/index.html` & `web/dist/manifest.webmanifest`. Verified: `webE2eMatrix.test.ts` 2/2 passed. Live Chromium run against staging deferred (`docs/WEB_E2E.md`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -310,5 +312,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (6/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (7/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
