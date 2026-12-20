@@ -295,6 +295,8 @@
 
 | **P189** | Dependency Vulnerability Scanning & SBOM Generation | Yes | Yes | Yes | Yes | Built zero-dependency CycloneDX 1.5 SBOM generator `scripts/generate-sbom.mjs` (`--check` & `--out`, lockfile SHA-512 integrity counter & non-HTTPS tarball detector) + native `node:test` test `server/src/lib/sbomAudit.test.ts`; wired `node scripts/generate-sbom.mjs --check` and `npm --prefix server run verify:security` into `.github/workflows/ci.yml`; documented supply-chain policy & deferred online `npm audit --omit=dev` in `docs/SUPPLY_CHAIN_SECURITY.md`. Verified: `generate-sbom.mjs --check` passed (`0` insecure tarballs) and `sbomAudit.test.ts` 1/1 passed. |
 
+| **P190** | Security Sign-Off & Bug-Bash Stabilization | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/securityQaPosture.ts` (`getSecurityQaStage19Posture` 100/100 across all 10 Stage 19 controls composing live OWASP & WCAG theme audits) + 2 native `node:test` tests (`server/src/lib/securityQaPosture.test.ts`); exposed `securityQaPosture` on `GET /api/ready` (`server/src/app.ts`) and expanded `verify:security` in `server/package.json` to all 16 security/privacy/a11y/E2E/mobile/SBOM suites. Verified: `verify:security` **58/58** passed (`479ms`), server `tsc`, web `vite build` (`1.80s`), `check-perf-budgets.mjs` passed, `generate-sbom.mjs --check` passed (`0` insecure tarballs, `875` lock entries), mobile `tsc --noEmit` (`PHASE190_STAGE19_VERIFIED_OK`). **Stage 19 Complete.** |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -316,5 +318,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (9/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Complete (10/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |

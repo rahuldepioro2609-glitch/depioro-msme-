@@ -25,6 +25,7 @@ import { getMultiTenancyPosture } from "./lib/tenancyPosture.js";
 import { buildHstsHeader, buildStrictCspDirectives, isOriginAllowed, normalizeCorsAllowlist } from "./lib/httpSecurityPolicy.js";
 import { auditSecretsConfiguration } from "./lib/keyRotation.js";
 import { getOwaspTop10Posture, securityHardeningMiddleware } from "./lib/owaspHardening.js";
+import { getSecurityQaStage19Posture } from "./lib/securityQaPosture.js";
 import { cacheStore } from "./lib/cache.js";
 import { CACHE_TTL_MS, multiTierCache } from "./lib/multiTierCache.js";
 import { csrfProtectionMiddleware } from "./lib/cookies.js";
@@ -206,6 +207,7 @@ export function createApp() {
         scalingPosture: getHorizontalScalingPosture(),
         observability: getObservabilityPosture(),
         owaspPosture: getOwaspTop10Posture(),
+        securityQaPosture: getSecurityQaStage19Posture(),
         secretsAudit: auditSecretsConfiguration({
           jwtSecret: config.jwtSecret,
           tokenEncryptionKey: config.tokenKey,
