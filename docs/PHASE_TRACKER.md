@@ -285,6 +285,8 @@
 
 | **P184** | Data Privacy & Compliance (Data Export, Deletion Cascade, Consent Logs) | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/dataPrivacy.ts` (`redactSensitiveExportFields`, non-reversible `hashClientIp`, `buildConsentLogEntry`, `evaluateDeletionCascadePlan` honoring ownership transfers & 8-FY GST tax invoice retention, SHA-256 `buildPrivacyExportEnvelope`) + 5 native `node:test` tests (`server/src/lib/dataPrivacy.test.ts`); added authenticated `server/src/routes/privacy.ts` mounted at `/api/privacy` (`GET /export`, `GET/POST /consents`, `POST /deletion-plan`) in `server/src/app.ts`; documented DPDP Act 2023 / GDPR controls in `docs/DATA_PRIVACY.md`. Verified: `dataPrivacy.test.ts` passed, full `npm test` passed (`exit_code: 0`, 0 failures), server `tsc`, web `vite build` (`1.84s`), `check-perf-budgets.mjs` passed, mobile `tsc --noEmit` (`PHASE184_ALL_BUILDS_OK`). |
 
+| **P185** | WCAG 2.1 AA Accessibility Audit | Yes | Yes | Yes | Yes | Added global `@media (prefers-reduced-motion: reduce)` rule in `web/src/index.css`; built zero-dependency `server/src/lib/accessibilityAudit.ts` (exact WCAG 2.1 relative luminance & contrast ratio math, `auditDepioroThemeTokens` verifying all 10 light/dark token pairs pass AA `>= 4.5:1`, `auditHtmlA11y` verifying `lang`, `<title>`, and zoom-safe viewport) + 3 native `node:test` tests (`server/src/lib/accessibilityAudit.test.ts`); documented audit & deferred staging VoiceOver/NVDA + P187 axe checks in `docs/ACCESSIBILITY_AUDIT.md`. Verified: `accessibilityAudit.test.ts` 3/3 (`152ms`), server `tsc`, web `vite build` (`1.97s`), `check-perf-budgets.mjs` passed (`totalCssRawKb: 107.24 / 140`), mobile `tsc --noEmit` (`PHASE185_ALL_BUILDS_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -306,5 +308,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (4/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (5/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
