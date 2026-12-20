@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { OfflineBanner } from "./components/OfflineBanner";
+import { PwaInstallBanner } from "./components/PwaInstallBanner";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
 import { BUSINESS_TOOLS } from "./lib/features";
@@ -50,6 +51,7 @@ export function App() {
   return (
     <ErrorBoundary>
       <OfflineBanner />
+      <PwaInstallBanner />
       <Suspense fallback={<Spinner className="min-h-screen" />}>
         <Routes>
       {/* public pages for customers & team invites */}

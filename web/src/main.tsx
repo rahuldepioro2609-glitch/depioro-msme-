@@ -6,6 +6,9 @@ import { App } from "./App";
 import { ToastProvider } from "./components/ui";
 import "./index.css";
 import { AuthProvider } from "./lib/auth";
+import { registerPwaServiceWorker } from "./lib/pwa";
+
+registerPwaServiceWorker();
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false } },
