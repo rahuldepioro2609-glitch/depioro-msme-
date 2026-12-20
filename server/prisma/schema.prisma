@@ -330,6 +330,8 @@ model Customer {
   crmLeads CrmLead[]
 
   @@index([businessId, name])
+  @@index([businessId, balance])
+  @@index([businessId, phone])
 }
 
 enum EntryType {
@@ -352,6 +354,8 @@ model LedgerEntry {
   createdAt  DateTime  @default(now())
 
   @@index([customerId, date])
+  @@index([businessId, date])
+  @@index([businessId, type, date])
 }
 
 model Product {
@@ -378,6 +382,7 @@ model Product {
   orderItems   OrderItem[]
 
   @@index([businessId, name])
+  @@index([businessId, active, showInStore])
 }
 
 enum InvoiceStatus {
@@ -425,6 +430,8 @@ model Invoice {
 
   @@unique([businessId, number])
   @@index([businessId, date])
+  @@index([businessId, status, date])
+  @@index([businessId, customerId, date])
 }
 
 model InvoiceItem {
@@ -471,6 +478,7 @@ model Order {
 
   @@unique([businessId, number])
   @@index([businessId, createdAt])
+  @@index([businessId, status, createdAt])
 }
 
 model OrderItem {
@@ -519,6 +527,9 @@ model Campaign {
   updatedAt   DateTime       @updatedAt
 
   messages MessageLog[]
+
+  @@index([businessId, status, scheduledAt])
+  @@index([businessId, createdAt])
 }
 
 model MessageLog {
@@ -542,6 +553,8 @@ model MessageLog {
   createdAt   DateTime  @default(now())
 
   @@index([businessId, createdAt])
+  @@index([businessId, kind, createdAt])
+  @@index([businessId, status, createdAt])
 }
 
 model AutomationRule {
@@ -597,6 +610,8 @@ model SocialPost {
   image       StoredImage?
 
   @@index([businessId, createdAt])
+  @@index([businessId, status, scheduledAt])
+  @@index([businessId, approval, createdAt])
 }
 
 /// A Google Business Profile health check ("Google score") and the AI's advice.
@@ -655,6 +670,8 @@ model GoogleReview {
 
   @@unique([businessId, externalKey])
   @@index([businessId, replyStatus])
+  @@index([businessId, rating, createdAt])
+  @@index([businessId, reviewedAt])
 }
 
 /// Review generation campaign with smart rating funnel (/r/:slug).
@@ -1032,6 +1049,7 @@ model Payment {
   createdAt         DateTime      @default(now())
 
   @@index([businessId, createdAt])
+  @@index([businessId, status, createdAt])
 }
 
 model AiCreditLedger {
@@ -1045,6 +1063,7 @@ model AiCreditLedger {
   createdAt    DateTime @default(now())
 
   @@index([businessId, createdAt])
+  @@index([businessId, reason, createdAt])
 }
 
 model Notification {
@@ -1059,6 +1078,7 @@ model Notification {
   createdAt  DateTime  @default(now())
 
   @@index([businessId, createdAt])
+  @@index([businessId, readAt, createdAt])
 }
 
 model SupportTicket {
@@ -1080,6 +1100,7 @@ model SupportTicket {
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
+  @@index([businessId, status, createdAt])
 }
 
 model SupportMessage {
@@ -1128,6 +1149,7 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([businessId, createdAt])
+  @@index([businessId, action, createdAt])
 }
 
 // ---------- Stage 11: CRM & Lead Management ----------

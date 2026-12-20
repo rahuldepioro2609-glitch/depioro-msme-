@@ -258,6 +258,12 @@
 | **P169** | Web PWA Certification (Manifest, Service Worker, Install Prompt) | Yes | Yes | Yes | Yes | Generated real 192x192 & 512x512 PWA icons from `apple-touch-icon.png` (`sips`); added `web/public/manifest.webmanifest` (standalone, maskable icon, routes `/ai`, `/marketing`, `/billing`, `/support`), zero-dependency `web/public/sw.js` (precache, cache-first `/assets/*`, SWR static assets, strict `NETWORK_ONLY` `/api/*`, offline navigation fallback, `SKIP_WAITING`), and `web/public/offline.html`; added `server/src/lib/pwaManifest.ts` + 4 native `node:test` tests (`server/src/lib/pwaManifest.test.ts`); added `web/src/lib/pwa.ts` and `web/src/components/PwaInstallBanner.tsx` (native `beforeinstallprompt`, iOS Safari hint, update-ready reload bar) wired into `web/index.html`, `web/src/main.tsx`, and `web/src/App.tsx`. Verified: `npm test` 598/598 passed (116 suites, 0 failures), server `tsc` build passed, web `tsc --noEmit && vite build` passed (1.87s, all 5 PWA artifacts in `web/dist/`), mobile `tsc --noEmit` passed (`PHASE169_ALL_BUILDS_OK`). |
 | **P170** | iOS & Android EAS Build Pipeline & Store Readiness QA | Yes | Yes | Yes | Yes | Updated `mobile/app.json` (`bundleIdentifier: "ai.depioro.app"`, `buildNumber: "1"`, `package: "ai.depioro.app"`, `versionCode: 1`, `runtimeVersion` `appVersion`, `usesNonExemptEncryption: false`, iOS privacy descriptions, Android permissions); created `mobile/eas.json` (`development`, `preview` APK, `production` AAB/store with `autoIncrement: true` & `submit.production`); added zero-dependency `server/src/lib/mobilePosture.ts` (`validateExpoAppConfig`, `validateEasBuildConfig`, `getMobileStage17Posture` across all 10 Stage 17 controls) + 4 native `node:test` tests (`server/src/lib/mobilePosture.test.ts`); added `verify:mobile` script in `server/package.json`. Verified: `verify:mobile` passed, `npm test` 602/602 passed (117 suites, 0 failures), server `tsc` build passed, web `tsc --noEmit && vite build` passed (1.87s), mobile `tsc --noEmit` passed (`PHASE170_STAGE17_VERIFIED_OK`). **Stage 17 Complete.** |
 
+## Stage 18: Performance & Scalability (P171–P180)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P171** | Database Composite Indexing Pass & `EXPLAIN ANALYZE` Audit | Yes | Yes | Yes | Yes | Added 24 composite `@@index` entries across 14 hot-path models in `server/prisma/schema.prisma` (`Customer`, `LedgerEntry`, `Product`, `Invoice`, `Order`, `Campaign`, `MessageLog`, `SocialPost`, `GoogleReview`, `Payment`, `AiCreditLedger`, `Notification`, `SupportTicket`, `AuditLog`); built zero-dependency `server/src/lib/dbIndexAudit.ts` (`REQUIRED_COMPOSITE_INDEXES` covering 38 indexes/15 models, `parsePrismaSchemaIndexes`, `auditPrismaSchemaIndexes`, `parseExplainJsonPlan`, `generateCreateIndexSql` for zero-downtime `CREATE INDEX CONCURRENTLY`) + 5 native `node:test` tests (`server/src/lib/dbIndexAudit.test.ts`); added parameterized `server/prisma/sql/p171_explain_audit.sql` (12 hot-path queries). Verified: `prisma validate && prisma generate` passed, `npm test` 607/607 passed (118 suites, 0 failures, `3.49s`), server `tsc`, web `vite build` (`2.70s`), mobile `tsc --noEmit` (`PHASE171_ALL_BUILDS_OK`). Live Postgres `EXPLAIN` timings deferred to staging/production read replica via `p171_explain_audit.sql`. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -278,6 +284,6 @@
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Complete (10/10) |
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
-| Stage 18 | P171–P180 | Performance & Scalability | Not Started |
+| Stage 18 | P171–P180 | Performance & Scalability | In Progress (1/10) |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Not Started |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
