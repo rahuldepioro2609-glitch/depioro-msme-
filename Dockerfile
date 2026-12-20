@@ -42,4 +42,4 @@ COPY --from=build /app/web/dist web/dist
 WORKDIR /app/server
 EXPOSE 4000
 # apply migrations and sync any post-migration schema additions, then start
-CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node_modules/.bin/prisma db push --skip-generate && exec node dist/index.js"]
+CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node_modules/.bin/prisma db push --skip-generate --accept-data-loss && exec node dist/index.js"]
