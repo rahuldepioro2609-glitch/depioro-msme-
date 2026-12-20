@@ -4070,6 +4070,54 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV file download" } },
         },
       },
+      "/admin/tenants": {
+        get: {
+          tags: ["Super Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "List tenants with computed 0-100 health score, grade, risk flags, and search/health/plan filters (SUPER_ADMIN/ADMIN only)",
+          responses: { "200": { description: "Tenant directory summary and paginated rows" } },
+        },
+      },
+      "/admin/tenants/export": {
+        get: {
+          tags: ["Super Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export filtered tenant directory as an OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV file download" } },
+        },
+      },
+      "/admin/tenants/{id}/override": {
+        post: {
+          tags: ["Super Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Apply an atomic audited plan, status, credit delta, and/or feature flag override to a tenant workspace with mandatory reason",
+          responses: { "200": { description: "Override applied" }, "400": { description: "Validation failed" } },
+        },
+      },
+      "/admin/tenants/{id}/impersonate": {
+        post: {
+          tags: ["Super Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Start an audited, time-boxed (5-60m) HMAC-signed impersonation session for a non-SUPER_ADMIN tenant owner with mandatory reason",
+          responses: { "201": { description: "Impersonation session and short-lived token" }, "403": { description: "Privileged target blocked" } },
+        },
+      },
+      "/admin/impersonations": {
+        get: {
+          tags: ["Super Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "List recent and active audited admin impersonation sessions",
+          responses: { "200": { description: "Impersonation session history" } },
+        },
+      },
+      "/admin/impersonations/{sessionId}/revoke": {
+        post: {
+          tags: ["Super Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Immediately revoke an active impersonation session and record an AuditLog entry",
+          responses: { "200": { description: "Session revoked" }, "404": { description: "Session not found" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],

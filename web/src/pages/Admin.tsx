@@ -16,11 +16,13 @@ import {
   Search,
   Send,
   Settings2,
+  ShieldAlert,
   Sparkles,
   Users,
 } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { Link } from "react-router-dom";
+import { AdminControlPlaneCard } from "../components/AdminControlPlaneCard";
 import { Logo } from "../components/Logo";
 import {
   Badge,
@@ -45,6 +47,7 @@ import type { AiCreditLedgerT, PaymentT, PlanCode, PlanT, SupportTicketT, Ticket
 
 type Section =
   | "overview"
+  | "control-plane"
   | "users"
   | "businesses"
   | "subscriptions"
@@ -60,6 +63,7 @@ type Section =
 
 const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "control-plane", label: "Control Plane", icon: ShieldAlert },
   { id: "users", label: "Users", icon: Users },
   { id: "businesses", label: "Businesses", icon: Building2 },
   { id: "subscriptions", label: "Subscriptions", icon: PackageCheck },
@@ -180,6 +184,7 @@ export function AdminPage() {
 
         <main className="min-w-0 flex-1 space-y-5">
           {section === "overview" && <OverviewSection query={overviewQ} onNavigate={setSection} />}
+          {section === "control-plane" && <AdminControlPlaneCard />}
           {section === "users" && <UsersSection />}
           {section === "businesses" && <BusinessesSection />}
           {section === "subscriptions" && <SubscriptionsSection />}

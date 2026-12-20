@@ -2,9 +2,23 @@ import { Router } from "express";
 import { z } from "zod";
 import { aiLive, config } from "../config.js";
 import { prisma } from "../db.js";
+import {
+  evaluateImpersonationGuard,
+  evaluateTenantHealth,
+  formatTenantDirectoryCsv,
+  IMPERSONATION_MAX_HISTORY,
+  IMPERSONATION_MAX_TTL_MINUTES,
+  IMPERSONATION_SETTING_KEY,
+  issueImpersonationToken,
+  MAX_OVERRIDE_CREDIT_DELTA,
+  normalizeImpersonationHistory,
+  validatePlanOverride,
+  type ImpersonationSessionRecord,
+  type TenantHealthFilter,
+} from "../lib/adminControlPlane.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
-import { adjustCredits, DEFAULT_CREDIT_COSTS, getCreditCosts } from "../services/credits.js";
+import { adjustCredits, adjustCreditsInTx, DEFAULT_CREDIT_COSTS, getCreditCosts } from "../services/credits.js";
 import type { Prisma } from "@prisma/client";
 
 /**
@@ -633,4 +647,412 @@ adminRouter.get("/audit-logs", async (req, res) => {
     }),
   ]);
   res.json({ total, rows });
+});
+
+// 12. P151 — Super Admin Control Plane (Tenant Directory, Plan Overrides & Audited Impersonation)
+const tenantSummarySelect = {
+  ...summary,
+  archivedAt: true,
+  featureOverrides: true,
+  owner: { select: { id: true, name: true, phone: true, email: true, role: true, suspended: true } },
+} satisfies Prisma.BusinessSelect;
+
+function toTenantRow(b: Prisma.BusinessGetPayload<{ select: typeof tenantSummarySelect }>) {
+  const base = toRow(b);
+  const planCode = b.subscription?.plan?.code ?? "FREE";
+  const subscriptionStatus = b.subscription?.status ?? "ACTIVE";
+  const health = evaluateTenantHealth({
+    aiCredits: b.aiCredits,
+    planCode,
+    subscriptionStatus,
+    archivedAt: b.archivedAt,
+    ownerSuspended: Boolean(b.owner.suspended),
+    googleConnected: base.googleConnected,
+    facebookConnected: base.facebookConnected,
+    instagramConnected: base.instagramConnected,
+    counts: base.counts,
+  });
+  return {
+    ...base,
+    owner: b.owner,
+    archivedAt: b.archivedAt,
+    featureOverrides: (b.featureOverrides ?? {}) as Record<string, boolean>,
+    planCode,
+    subscriptionStatus,
+    health,
+  };
+}
+
+function matchesHealthFilter(row: ReturnType<typeof toTenantRow>, filter: TenantHealthFilter): boolean {
+  switch (filter) {
+    case "ACTIVE":
+      return !row.archivedAt && !row.owner.suspended;
+    case "ARCHIVED":
+      return Boolean(row.archivedAt);
+    case "LOW_CREDITS":
+      return row.aiCredits <= 10;
+    case "PAID":
+      return row.planCode !== "FREE";
+    case "FREE":
+      return row.planCode === "FREE";
+    case "AT_RISK":
+      return row.health.isAtRisk;
+    case "ALL":
+    default:
+      return true;
+  }
+}
+
+async function loadImpersonationHistory(): Promise<ImpersonationSessionRecord[]> {
+  const setting = await prisma.systemSetting.findUnique({ where: { key: IMPERSONATION_SETTING_KEY } });
+  return normalizeImpersonationHistory(setting?.value);
+}
+
+adminRouter.get("/tenants", async (req, res) => {
+  const { q, take, skip } = pageQuery.parse(req.query);
+  const healthFilter = (typeof req.query.health === "string" ? req.query.health.toUpperCase() : "ALL") as TenantHealthFilter;
+  const planFilter = typeof req.query.plan === "string" && req.query.plan.trim() ? req.query.plan.trim().toUpperCase() : "";
+  const text = q?.trim();
+  const contains = { contains: text, mode: "insensitive" as const };
+  const where: Prisma.BusinessWhereInput = text
+    ? {
+        OR: [
+          { name: contains },
+          { city: contains },
+          { category: contains },
+          { phone: contains },
+          { storeSlug: contains },
+          { owner: { is: { email: contains } } },
+          { owner: { is: { phone: contains } } },
+        ],
+      }
+    : {};
+
+  const allMatching = await prisma.business.findMany({
+    where,
+    select: tenantSummarySelect,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 500,
+  });
+
+  const enriched = allMatching.map(toTenantRow);
+  const filtered = enriched.filter((r) => {
+    if (planFilter && r.planCode !== planFilter) return false;
+    return matchesHealthFilter(r, healthFilter);
+  });
+
+  const summaryStats = {
+    totalTenants: enriched.length,
+    activeTenants: enriched.filter((r) => !r.archivedAt && !r.owner.suspended).length,
+    archivedTenants: enriched.filter((r) => Boolean(r.archivedAt)).length,
+    paidTenants: enriched.filter((r) => r.planCode !== "FREE").length,
+    atRiskTenants: enriched.filter((r) => r.health.isAtRisk).length,
+    lowCreditTenants: enriched.filter((r) => r.aiCredits <= 10).length,
+  };
+
+  res.json({ total: filtered.length, summary: summaryStats, rows: filtered.slice(skip, skip + take) });
+});
+
+adminRouter.get("/tenants/export", async (req, res) => {
+  const healthFilter = (typeof req.query.health === "string" ? req.query.health.toUpperCase() : "ALL") as TenantHealthFilter;
+  const planFilter = typeof req.query.plan === "string" && req.query.plan.trim() ? req.query.plan.trim().toUpperCase() : "";
+
+  const rows = await prisma.business.findMany({
+    select: tenantSummarySelect,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 500,
+  });
+
+  const filtered = rows
+    .map(toTenantRow)
+    .filter((r) => (!planFilter || r.planCode === planFilter) && matchesHealthFilter(r, healthFilter));
+
+  const csv = formatTenantDirectoryCsv(
+    filtered.map((r) => ({
+      id: r.id,
+      name: r.name,
+      city: r.city,
+      category: r.category,
+      ownerName: r.owner.name,
+      ownerEmail: r.owner.email,
+      ownerPhone: r.owner.phone,
+      planCode: r.planCode,
+      subscriptionStatus: r.subscriptionStatus,
+      aiCredits: r.aiCredits,
+      healthScore: r.health.score,
+      healthGrade: r.health.grade,
+      flags: r.health.flags,
+      archived: Boolean(r.archivedAt),
+      createdAt: r.createdAt.toISOString(),
+    })),
+  );
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_TENANTS_EXPORTED",
+      targetType: "Business",
+      meta: { count: filtered.length, healthFilter, planFilter },
+    },
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-tenant-directory.csv"');
+  res.send(csv);
+});
+
+adminRouter.post("/tenants/:id/override", async (req, res) => {
+  const id = z.string().max(60).parse(param(req, "id"));
+  const body = z
+    .object({
+      planCode: z.enum(["FREE", "STARTER", "PROFESSIONAL", "BUSINESS"]).optional(),
+      status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE", "CANCELLED"]).optional(),
+      billingCycle: z.enum(["MONTHLY", "ANNUAL"]).optional(),
+      creditDelta: z.number().int().min(-MAX_OVERRIDE_CREDIT_DELTA).max(MAX_OVERRIDE_CREDIT_DELTA).optional(),
+      featureOverrides: z.record(z.string(), z.boolean()).optional(),
+      reason: z.string().trim().min(1).max(300),
+    })
+    .parse(req.body);
+
+  const check = validatePlanOverride(body);
+  if (!check.valid) throw new HttpError(400, check.error ?? "Invalid override request");
+
+  const target = await prisma.business.findUnique({
+    where: { id },
+    include: { subscription: { include: { plan: true } } },
+  });
+  if (!target) throw notFound("Tenant business");
+
+  let nextPlanId: string | undefined;
+  let nextPlanCode: string | undefined;
+  if (body.planCode) {
+    const plan = await prisma.plan.findUnique({ where: { code: body.planCode } });
+    if (!plan) throw notFound("Plan");
+    nextPlanId = plan.id;
+    nextPlanCode = plan.code;
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    let subscription = target.subscription;
+    if (nextPlanId || body.status || body.billingCycle) {
+      const resolvedPlanId = nextPlanId ?? target.subscription?.planId;
+      if (!resolvedPlanId) {
+        const freePlan = await tx.plan.findUnique({ where: { code: "FREE" } });
+        if (!freePlan) throw notFound("FREE plan");
+        subscription = await tx.subscription.create({
+          data: {
+            businessId: id,
+            planId: freePlan.id,
+            status: body.status ?? "ACTIVE",
+            billingCycle: body.billingCycle ?? "MONTHLY",
+            currentPeriodEnd: new Date(Date.now() + 30 * DAY),
+          },
+          include: { plan: true },
+        });
+      } else if (target.subscription) {
+        subscription = await tx.subscription.update({
+          where: { id: target.subscription.id },
+          data: {
+            ...(nextPlanId ? { planId: nextPlanId } : {}),
+            ...(body.status ? { status: body.status } : {}),
+            ...(body.billingCycle ? { billingCycle: body.billingCycle } : {}),
+          },
+          include: { plan: true },
+        });
+      } else {
+        subscription = await tx.subscription.create({
+          data: {
+            businessId: id,
+            planId: resolvedPlanId,
+            status: body.status ?? "ACTIVE",
+            billingCycle: body.billingCycle ?? "MONTHLY",
+            currentPeriodEnd: new Date(Date.now() + 30 * DAY),
+          },
+          include: { plan: true },
+        });
+      }
+    }
+
+    let mergedOverrides = (target.featureOverrides ?? {}) as Record<string, boolean>;
+    if (body.featureOverrides) {
+      mergedOverrides = { ...mergedOverrides, ...body.featureOverrides };
+      await tx.business.update({
+        where: { id },
+        data: { featureOverrides: mergedOverrides },
+      });
+    }
+
+    let creditResult: { balanceAfter: number; delta: number } | null = null;
+    if (body.creditDelta && body.creditDelta !== 0) {
+      const adj = await adjustCreditsInTx(tx, id, body.creditDelta, "ADMIN_ADJUST", {
+        reason: check.normalizedReason,
+        actorId: req.userId,
+      });
+      creditResult = { balanceAfter: adj.balanceAfter, delta: body.creditDelta };
+    }
+
+    await tx.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: id,
+        action: "ADMIN_TENANT_OVERRIDE",
+        targetType: "Business",
+        targetId: id,
+        meta: {
+          planCode: nextPlanCode ?? null,
+          status: body.status ?? null,
+          billingCycle: body.billingCycle ?? null,
+          creditDelta: body.creditDelta ?? 0,
+          featureOverrides: body.featureOverrides ?? null,
+          reason: check.normalizedReason,
+        },
+      },
+    });
+
+    return { subscription, featureOverrides: mergedOverrides, creditResult };
+  });
+
+  res.json({
+    ok: true,
+    businessId: id,
+    planCode: result.subscription?.plan?.code ?? "FREE",
+    status: result.subscription?.status ?? "ACTIVE",
+    featureOverrides: result.featureOverrides,
+    creditResult: result.creditResult,
+    reason: check.normalizedReason,
+  });
+});
+
+adminRouter.post("/tenants/:id/impersonate", async (req, res) => {
+  const id = z.string().max(60).parse(param(req, "id"));
+  const body = z
+    .object({
+      reason: z.string().trim().min(1).max(300),
+      ttlMinutes: z.number().int().min(5).max(IMPERSONATION_MAX_TTL_MINUTES).optional(),
+    })
+    .parse(req.body);
+
+  const target = await prisma.business.findUnique({
+    where: { id },
+    include: { owner: { select: { id: true, name: true, email: true, phone: true, role: true } } },
+  });
+  if (!target) throw notFound("Tenant business");
+
+  const guard = evaluateImpersonationGuard({
+    actorUserId: req.userId!,
+    targetUserId: target.owner.id,
+    targetUserRole: target.owner.role,
+    reason: body.reason,
+    ttlMinutes: body.ttlMinutes,
+  });
+  if (!guard.allowed) {
+    throw new HttpError(guard.code === "PRIVILEGED_TARGET" ? 403 : 400, guard.error ?? "Impersonation blocked");
+  }
+
+  const actor = await prisma.user.findUnique({
+    where: { id: req.userId! },
+    select: { name: true, email: true, phone: true },
+  });
+
+  const issued = issueImpersonationToken({
+    actorUserId: req.userId!,
+    targetUserId: target.owner.id,
+    targetBusinessId: target.id,
+    ttlMinutes: guard.ttlMinutes,
+    secret: config.jwtSecret,
+  });
+
+  const record: ImpersonationSessionRecord = {
+    sessionId: issued.sessionId,
+    actorUserId: req.userId!,
+    actorLabel: actor?.name || actor?.email || actor?.phone || "Super Admin",
+    targetUserId: target.owner.id,
+    targetBusinessId: target.id,
+    targetBusinessName: target.name,
+    reason: guard.normalizedReason,
+    ttlMinutes: guard.ttlMinutes,
+    issuedAt: issued.issuedAt,
+    expiresAt: issued.expiresAt,
+    revokedAt: null,
+    revokedById: null,
+  };
+
+  const history = await loadImpersonationHistory();
+  const nextHistory = [record, ...history].slice(0, IMPERSONATION_MAX_HISTORY);
+
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: IMPERSONATION_SETTING_KEY },
+      update: { value: nextHistory as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: IMPERSONATION_SETTING_KEY, value: nextHistory as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: target.id,
+        action: "ADMIN_IMPERSONATION_STARTED",
+        targetType: "Business",
+        targetId: target.id,
+        meta: {
+          sessionId: issued.sessionId,
+          targetUserId: target.owner.id,
+          ttlMinutes: guard.ttlMinutes,
+          expiresAt: issued.expiresAt,
+          reason: guard.normalizedReason,
+        },
+      },
+    }),
+  ]);
+
+  res.status(201).json({ session: record, token: issued.token });
+});
+
+adminRouter.get("/impersonations", async (_req, res) => {
+  const history = await loadImpersonationHistory();
+  const now = Date.now();
+  const enriched = history.map((s) => ({
+    ...s,
+    active: !s.revokedAt && new Date(s.expiresAt).getTime() > now,
+  }));
+  res.json({
+    total: enriched.length,
+    activeCount: enriched.filter((s) => s.active).length,
+    sessions: enriched,
+  });
+});
+
+adminRouter.post("/impersonations/:sessionId/revoke", async (req, res) => {
+  const sessionId = z.string().max(60).parse(param(req, "sessionId"));
+  const history = await loadImpersonationHistory();
+  const idx = history.findIndex((s) => s.sessionId === sessionId);
+  if (idx === -1) throw notFound("Impersonation session");
+
+  const revokedAt = new Date().toISOString();
+  const updatedRecord: ImpersonationSessionRecord = {
+    ...history[idx],
+    revokedAt: history[idx].revokedAt ?? revokedAt,
+    revokedById: history[idx].revokedById ?? req.userId ?? null,
+  };
+  const nextHistory = [...history];
+  nextHistory[idx] = updatedRecord;
+
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: IMPERSONATION_SETTING_KEY },
+      update: { value: nextHistory as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: IMPERSONATION_SETTING_KEY, value: nextHistory as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        businessId: updatedRecord.targetBusinessId,
+        action: "ADMIN_IMPERSONATION_REVOKED",
+        targetType: "Business",
+        targetId: updatedRecord.targetBusinessId,
+        meta: { sessionId },
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, session: { ...updatedRecord, active: false } });
 });
