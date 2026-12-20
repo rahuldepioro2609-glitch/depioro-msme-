@@ -19,6 +19,7 @@ import {
   Search,
   Settings2,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   Users,
@@ -31,6 +32,7 @@ import { AdminAiMonitorCard } from "../components/AdminAiMonitorCard";
 import { AdminFeatureFlagsCard } from "../components/AdminFeatureFlagsCard";
 import { AdminKnowledgeBaseCard } from "../components/AdminKnowledgeBaseCard";
 import { AdminOpsHealthCard } from "../components/AdminOpsHealthCard";
+import { AdminPostureQaCard } from "../components/AdminPostureQaCard";
 import { AdminRevenueMetricsCard } from "../components/AdminRevenueMetricsCard";
 import { AdminSupportDeskCard } from "../components/AdminSupportDeskCard";
 import { Logo } from "../components/Logo";
@@ -74,7 +76,8 @@ type Section =
   | "ai-usage"
   | "integrations"
   | "settings"
-  | "audit-logs";
+  | "audit-logs"
+  | "posture-qa";
 
 const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -97,6 +100,7 @@ const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "integrations", label: "Integrations", icon: Plug },
   { id: "settings", label: "System Settings", icon: Settings2 },
   { id: "audit-logs", label: "Audit Logs", icon: FileClock },
+  { id: "posture-qa", label: "Posture & SLA QA", icon: ShieldCheck },
 ];
 
 interface Overview {
@@ -224,6 +228,7 @@ export function AdminPage() {
           {section === "integrations" && <IntegrationsSection />}
           {section === "settings" && <SettingsAdminSection />}
           {section === "audit-logs" && <AuditLogsSection />}
+          {section === "posture-qa" && <AdminPostureQaCard />}
         </main>
       </div>
     </div>

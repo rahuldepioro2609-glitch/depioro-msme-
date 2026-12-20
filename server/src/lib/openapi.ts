@@ -2694,6 +2694,22 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV download" } },
         },
       },
+      "/admin/posture": {
+        get: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Get Stage 16 Super Admin & Support posture score (10 controls) and live QA verification checks",
+          responses: { "200": { description: "Admin support posture and QA verification results" } },
+        },
+      },
+      "/admin/posture/export": {
+        get: {
+          tags: ["Admin"],
+          security: [{ bearerAuth: [] }],
+          summary: "Export Stage 16 posture matrix and QA verification checks as OWASP formula-safe CSV",
+          responses: { "200": { description: "CSV download" } },
+        },
+      },
       "/whatsapp/status": {
         get: {
           tags: ["WhatsApp Cloud API"],

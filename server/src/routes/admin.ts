@@ -87,6 +87,11 @@ import {
   type ChangelogEntry,
   type PlatformAnnouncement,
 } from "../lib/platformAnnouncements.js";
+import {
+  formatAdminPostureCsv,
+  getAdminSupportPosture,
+  runAdminSupportVerificationSuite,
+} from "../lib/adminSupportPosture.js";
 import { jobQueue } from "../lib/jobQueue.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
@@ -2155,5 +2160,33 @@ adminRouter.get("/announcements/export", async (req, res) => {
   });
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="depioro-announcements-changelog.csv"');
+  res.send(csv);
+});
+
+// 19. P160 — Super Admin RBAC, Audit Export & Support SLA Verification
+adminRouter.get("/posture", async (_req, res) => {
+  const posture = getAdminSupportPosture();
+  const qa = runAdminSupportVerificationSuite();
+  res.json({
+    posture,
+    qa,
+    checkedAt: new Date().toISOString(),
+  });
+});
+
+adminRouter.get("/posture/export", async (req, res) => {
+  const posture = getAdminSupportPosture();
+  const qa = runAdminSupportVerificationSuite();
+  const csv = formatAdminPostureCsv({ posture, qa });
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_POSTURE_EXPORTED",
+      targetType: "AdminSupportPosture",
+      meta: { score: posture.score, qaPassed: qa.passed, qaTotal: qa.total },
+    },
+  });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depioro-admin-support-posture-qa.csv"');
   res.send(csv);
 });

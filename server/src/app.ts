@@ -15,6 +15,7 @@ import { getAutomationPosture } from "./lib/automationPosture.js";
 import { getAgentsBiPosture } from "./lib/aiEvaluationHarness.js";
 import { getBillingPosture } from "./lib/billingPosture.js";
 import { getAgencyPosture } from "./lib/agencyPosture.js";
+import { getAdminSupportPosture } from "./lib/adminSupportPosture.js";
 import { getCrmPosture } from "./lib/crmPosture.js";
 import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
@@ -185,6 +186,7 @@ export function createApp() {
         agentsBiPosture: getAgentsBiPosture(),
         billingPosture: getBillingPosture(),
         agencyPosture: getAgencyPosture(),
+        adminSupportPosture: getAdminSupportPosture(),
         cacheBackend: cacheStore.backend,
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
         workerEnabled: config.workerEnabled,
