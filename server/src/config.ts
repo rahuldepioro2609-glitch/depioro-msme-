@@ -117,6 +117,12 @@ export const config = {
     secretAccessKey: env("S3_SECRET_ACCESS_KEY", ""),
     publicBaseUrl: env("S3_PUBLIC_BASE_URL", "").replace(/\/$/, ""),
   },
+  observability: {
+    serviceName: env("OTEL_SERVICE_NAME", "depioro-api"),
+    otlpEndpoint: env("OTEL_EXPORTER_OTLP_ENDPOINT", "").replace(/\/$/, ""),
+    sentryDsn: env("SENTRY_DSN", ""),
+    metricsToken: env("METRICS_TOKEN", ""),
+  },
 };
 
 export function activeAiProvider(): "gemini" | "claude" | "mock" {

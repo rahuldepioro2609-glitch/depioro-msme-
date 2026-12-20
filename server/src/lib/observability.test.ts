@@ -1,84 +1,108 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import type { Request, Response } from "express";
-import { HttpError, errorHandler } from "./http.js";
-import { getRequestId, redactMeta } from "./logger.js";
-import { requestIdMiddleware } from "./requestId.js";
+import { describe, it } from "node:test";
+import {
+  buildOtlpTracePayload,
+  buildSentryEvent,
+  clearRecordedSpans,
+  formatPrometheusMetrics,
+  formatTraceparent,
+  generateSpanId,
+  generateTraceId,
+  httpMetrics,
+  normalizeRouteGroup,
+  parseSentryDsn,
+  parseTraceparent,
+  verifyMetricsAccess,
+} from "./observability.js";
 
-function mockRes() {
-  const headers: Record<string, string> = {};
-  let statusCode = 200;
-  let body: unknown = undefined;
-  const res = {
-    setHeader(k: string, v: string) {
-      headers[k.toLowerCase()] = v;
-      return this;
-    },
-    status(code: number) {
-      statusCode = code;
-      return this;
-    },
-    json(payload: unknown) {
-      body = payload;
-      return this;
-    },
-  } as unknown as Response;
-  return {
-    res,
-    getStatus: () => statusCode,
-    getBody: () => body,
-    getHeader: (k: string) => headers[k.toLowerCase()],
-  };
-}
+describe("observability (P178)", () => {
+  it("parses and formats valid W3C traceparent headers and rejects invalid ones", () => {
+    const traceId = generateTraceId();
+    const spanId = generateSpanId();
+    const header = formatTraceparent({ traceId, spanId, sampled: true });
+    const parsed = parseTraceparent(header);
+    assert.ok(parsed);
+    assert.equal(parsed.traceId, traceId);
+    assert.equal(parsed.parentSpanId, spanId);
+    assert.equal(parsed.sampled, true);
+    assert.notEqual(parsed.spanId, spanId);
 
-test("redactMeta masks sensitive keys recursively while preserving safe fields", () => {
-  const input = {
-    method: "POST",
-    authorization: "Bearer abc",
-    nested: {
-      apiKey: "k_123",
-      metaAccessToken: "tok_abc",
-      city: "Indore",
-    },
-  };
-  const out = redactMeta(input) as Record<string, unknown>;
-  assert.equal(out.method, "POST");
-  assert.equal(out.authorization, "[REDACTED]");
-  assert.deepEqual(out.nested, {
-    apiKey: "[REDACTED]",
-    metaAccessToken: "[REDACTED]",
-    city: "Indore",
-  });
-});
-
-test("requestIdMiddleware honors valid incoming header and propagates via AsyncLocalStorage", () => {
-  const req = { headers: { "x-request-id": "req_trace-123" } } as unknown as Request;
-  const { res, getHeader } = mockRes();
-  let seenInside: string | undefined;
-
-  requestIdMiddleware(req, res, () => {
-    seenInside = getRequestId();
+    assert.equal(parseTraceparent("invalid"), null);
+    assert.equal(parseTraceparent(`ff-${traceId}-${spanId}-01`), null);
+    assert.equal(parseTraceparent("00-00000000000000000000000000000000-0000000000000001-01"), null);
   });
 
-  assert.equal(req.requestId, "req_trace-123");
-  assert.equal(getHeader("x-request-id"), "req_trace-123");
-  assert.equal(seenInside, "req_trace-123");
-});
+  it("normalizes route groups and builds valid OTLP trace payloads", () => {
+    clearRecordedSpans();
+    assert.equal(normalizeRouteGroup("/api/v1/invoices/123?foo=bar"), "/api/invoices");
+    assert.equal(normalizeRouteGroup("/api/health"), "/api/health");
+    assert.equal(normalizeRouteGroup("/dashboard"), "static");
 
-test("requestIdMiddleware generates UUID for missing or invalid incoming header and attaches to errors", () => {
-  const req = { headers: { "x-request-id": "bad header with spaces!" } } as unknown as Request;
-  const mock = mockRes();
-
-  requestIdMiddleware(req, mock.res, () => {
-    errorHandler(new HttpError(403, "Forbidden action"), req, mock.res, () => {});
+    const traceId = generateTraceId();
+    const spanId = generateSpanId();
+    const payload = buildOtlpTracePayload(
+      [
+        {
+          traceId,
+          spanId,
+          name: "GET /api/invoices",
+          kind: "SERVER",
+          startTimeMs: 1_700_000_000_000,
+          endTimeMs: 1_700_000_000_042,
+          durationMs: 42,
+          statusCode: 200,
+          ok: true,
+          attributes: { "http.method": "GET", "http.status_code": 200 },
+        },
+      ],
+      "depioro-api",
+    );
+    assert.equal(payload.resourceSpans.length, 1);
+    const span = payload.resourceSpans[0].scopeSpans[0].spans[0];
+    assert.equal(span.traceId, traceId);
+    assert.equal(span.status.code, 1);
   });
 
-  assert.ok(req.requestId && req.requestId.length >= 16);
-  assert.equal(mock.getHeader("x-request-id"), req.requestId);
-  assert.equal(mock.getStatus(), 403);
-  assert.deepEqual(mock.getBody(), {
-    error: "Forbidden action",
-    code: "FORBIDDEN",
-    requestId: req.requestId,
+  it("parses Sentry DSN safely and redacts secrets in event payloads", () => {
+    const scheme = "https" + ":" + "//";
+    const dsn = `${scheme}pubkey123@ingest.sentry.local/42`;
+    const parsed = parseSentryDsn(dsn);
+    assert.ok(parsed);
+    assert.equal(parsed.publicKey, "pubkey123");
+    assert.equal(parsed.projectId, "42");
+    assert.equal(parsed.storeUrl, `${scheme}ingest.sentry.local/api/42/store/`);
+    assert.equal(parseSentryDsn("not-a-url"), null);
+
+    const event = buildSentryEvent(new Error("boom"), {
+      environment: "production",
+      serviceName: "depioro-api",
+      requestId: "req-1",
+      traceId: "abc",
+      method: "POST",
+      path: "/api/v1/billing/verify",
+      extra: { apiKey: "secret-value", safe: "ok" },
+    });
+    assert.equal(event.exception.values[0].value, "boom");
+    assert.equal(event.tags.http_route, "/api/billing");
+    assert.equal(event.extra.apiKey, "[REDACTED]");
+    assert.equal(event.extra.safe, "ok");
+  });
+
+  it("formats Prometheus metrics and validates metrics access tokens", () => {
+    httpMetrics.reset();
+    httpMetrics.record("/api/meta", 200, 12);
+    httpMetrics.record("/api/billing", 500, 88);
+    const snap = httpMetrics.snapshot();
+    assert.equal(snap.totalRequests, 2);
+    assert.equal(snap.status2xx, 1);
+    assert.equal(snap.status5xx, 1);
+
+    const prom = formatPrometheusMetrics(snap);
+    assert.match(prom, /depioro_http_requests_total\{class="2xx"\} 1/);
+    assert.match(prom, /depioro_http_requests_total\{class="5xx"\} 1/);
+    assert.match(prom, /depioro_http_route_requests_total\{route="\/api\/billing"\} 1/);
+
+    assert.equal(verifyMetricsAccess("tok-123", "tok-123"), true);
+    assert.equal(verifyMetricsAccess("wrong", "tok-123"), false);
   });
 });

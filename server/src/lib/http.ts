@@ -2,6 +2,7 @@ import { ERROR_CODES, type ApiErrorCode } from "@depioro/shared";
 import type { NextFunction, Request, Response } from "express";
 import { ZodError, type ZodTypeAny, type z } from "zod";
 import { getRequestId, logger } from "./logger.js";
+import { reportErrorToSentry } from "./observability.js";
 
 function defaultCodeForStatus(status: number): ApiErrorCode {
   switch (status) {
@@ -90,6 +91,11 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   logger.error("unhandled_error", {
     message: err instanceof Error ? err.message : String(err),
     stack: err instanceof Error ? err.stack : undefined,
+  });
+  reportErrorToSentry(err, {
+    requestId,
+    method: req.method,
+    path: req.originalUrl || req.path,
   });
   return res.status(500).json(
     withReqId({

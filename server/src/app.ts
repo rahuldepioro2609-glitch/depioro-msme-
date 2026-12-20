@@ -34,6 +34,12 @@ import { objectStorage } from "./lib/objectStorage.js";
 import { buildOpenApiSpec, rewriteApiVersionPath } from "./lib/openapi.js";
 import { createRateLimiter } from "./lib/rateLimit.js";
 import { responseOptimizationMiddleware } from "./lib/httpOptimization.js";
+import {
+  formatPrometheusMetrics,
+  getObservabilityPosture,
+  traceContextMiddleware,
+  verifyMetricsAccess,
+} from "./lib/observability.js";
 import { requestIdMiddleware } from "./lib/requestId.js";
 import { email } from "./providers/email.js";
 import { adminRouter } from "./routes/admin.js";
@@ -87,6 +93,7 @@ export function createApp() {
   const app = express();
   app.set("trust proxy", 1);
   app.use(requestIdMiddleware);
+  app.use(traceContextMiddleware());
   app.use(responseOptimizationMiddleware());
   // posters in /uploads are shown by the web/mobile apps and fetched by Facebook/Instagram
   app.use(
@@ -194,6 +201,7 @@ export function createApp() {
         agencyPosture: getAgencyPosture(),
         adminSupportPosture: getAdminSupportPosture(),
         scalingPosture: getHorizontalScalingPosture(),
+        observability: getObservabilityPosture(),
         cacheBackend: cacheStore.backend,
         cacheStats: multiTierCache.stats(),
         storageBackend: objectStorage.isEnabled ? "s3" : "db",
@@ -207,6 +215,17 @@ export function createApp() {
       logger.error("readiness_check_failed", { error: err instanceof Error ? err.message : "unknown" });
       res.status(503).json({ ready: false, db: "error" });
     }
+  });
+  app.get("/api/metrics", (req, res) => {
+    const authHeader = req.header("authorization");
+    const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined;
+    const token = req.header("x-metrics-token") ?? bearer;
+    if (!verifyMetricsAccess(token, config.observability.metricsToken)) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(formatPrometheusMetrics());
   });
   app.get("/api/meta", async (_req, res) => {
     const payload = await multiTierCache.getOrLoad(
