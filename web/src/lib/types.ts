@@ -244,8 +244,10 @@ export interface Festival {
 }
 
 export interface AiStatus {
-  mode: "gemini" | "claude" | "mock";
+  mode: "hybrid" | "gemini" | "claude" | "mock";
   model: string;
+  creativeModel?: string;
+  fastModel?: string;
   googlePlaces: boolean;
   social: { provider: string; live: boolean; connected: boolean; pageId: string | null; igUserId: string | null };
   language: "hinglish" | "hindi" | "english";

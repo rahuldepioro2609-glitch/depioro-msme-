@@ -50,7 +50,13 @@ export function AiPage() {
           status && (
             <Badge color={status.mode === "mock" ? "amber" : "green"} className="px-3 py-1">
               <Sparkles className="size-3.5" />{" "}
-              {status.mode === "gemini" ? tr("Gemini AI live") : status.mode === "claude" ? tr("Claude AI live") : tr("Test mode")}
+              {status.mode === "hybrid"
+                ? tr("Claude + Gemini live")
+                : status.mode === "gemini"
+                  ? tr("Gemini AI live")
+                  : status.mode === "claude"
+                    ? tr("Claude AI live")
+                    : tr("Test mode")}
             </Badge>
           )
         }

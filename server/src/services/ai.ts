@@ -52,8 +52,18 @@ const LANG_RULE: Record<Lang, string> = {
 let client: Anthropic | null = null;
 const getClient = () => (client ??= new Anthropic());
 
+export type AiTaskTier = "creative" | "fast";
+
 export const aiStatus = () => {
   const mode = activeAiProvider();
+  if (mode === "hybrid") {
+    return {
+      mode,
+      model: `${config.ai.model} + ${config.ai.geminiModel}`,
+      creativeModel: config.ai.model,
+      fastModel: config.ai.geminiModel,
+    };
+  }
   return { mode, model: mode === "gemini" ? config.ai.geminiModel : config.ai.model };
 };
 
@@ -139,18 +149,10 @@ async function structuredGemini<S extends z.ZodType>(
   }
 }
 
-/** One structured AI call (Gemini or Claude). Refusals and truncation become friendly errors. */
-async function structured<S extends z.ZodType>(
-  businessId: string,
+async function structuredClaude<S extends z.ZodType>(
   schema: S,
   opts: { system: string; prompt: string; effort?: "low" | "medium" | "high"; history?: Anthropic.Beta.BetaMessageParam[] },
 ): Promise<z.infer<S>> {
-  checkQuota(businessId);
-  if (activeAiProvider() === "gemini") {
-    const history = (opts.history ?? [])
-      .filter((h): h is { role: "user" | "assistant"; content: string } => typeof h.content === "string");
-    return structuredGemini(schema, { system: opts.system, prompt: opts.prompt, history });
-  }
   try {
     const res = await getClient().beta.messages.parse({
       model: config.ai.model,
@@ -162,9 +164,9 @@ async function structured<S extends z.ZodType>(
       system: opts.system,
       messages: [...(opts.history ?? []), { role: "user", content: opts.prompt }],
     });
-    if (res.stop_reason === "refusal") throw new HttpError(422, "DEPIORO AI Gemini couldn't help with this request. Please rephrase it.");
-    if (res.stop_reason === "max_tokens") throw new HttpError(502, "DEPIORO AI Gemini's answer was too long. Please ask for less at once.");
-    if (!res.parsed_output) throw new HttpError(502, "DEPIORO AI Gemini gave an unexpected answer. Please try again.");
+    if (res.stop_reason === "refusal") throw new HttpError(422, "DEPIORO AI couldn't help with this request. Please rephrase it.");
+    if (res.stop_reason === "max_tokens") throw new HttpError(502, "DEPIORO AI's answer was too long. Please ask for less at once.");
+    if (!res.parsed_output) throw new HttpError(502, "DEPIORO AI gave an unexpected answer. Please try again.");
     return res.parsed_output as z.infer<S>;
   } catch (err) {
     if (err instanceof HttpError) throw err;
@@ -173,9 +175,51 @@ async function structured<S extends z.ZodType>(
     if (err instanceof Anthropic.APIConnectionError) throw new HttpError(503, "Could not reach the AI service. Check the internet connection.");
     if (err instanceof Anthropic.APIError) {
       console.error("[ai]", err.status, err.message);
-      throw new HttpError(502, "DEPIORO AI Gemini had a problem. Please try again.");
+      throw new HttpError(502, "DEPIORO AI had a problem. Please try again.");
     }
     throw err;
+  }
+}
+
+/**
+ * One structured AI call (Hybrid Claude+Gemini, Gemini, or Claude).
+ * In hybrid mode:
+ * - "creative" tasks (posts, copy studio, storyboards, repurposing, GBP posts) run on Claude with Gemini fallback
+ * - "fast" tasks (chat, review replies, audits, competitors, keywords) run on Gemini Flash with Claude fallback
+ */
+async function structured<S extends z.ZodType>(
+  businessId: string,
+  schema: S,
+  opts: { system: string; prompt: string; effort?: "low" | "medium" | "high"; tier?: AiTaskTier; history?: Anthropic.Beta.BetaMessageParam[] },
+): Promise<z.infer<S>> {
+  checkQuota(businessId);
+  const mode = activeAiProvider();
+  const tier: AiTaskTier = opts.tier ?? "fast";
+  const primary: "gemini" | "claude" =
+    mode === "hybrid" ? (tier === "creative" ? "claude" : "gemini") : mode === "claude" ? "claude" : "gemini";
+  const fallback: "gemini" | "claude" | null = mode === "hybrid" ? (primary === "claude" ? "gemini" : "claude") : null;
+
+  const run = (provider: "gemini" | "claude") => {
+    if (provider === "gemini") {
+      const history = (opts.history ?? []).filter(
+        (h): h is { role: "user" | "assistant"; content: string } => typeof h.content === "string",
+      );
+      return structuredGemini(schema, { system: opts.system, prompt: opts.prompt, history });
+    }
+    return structuredClaude(schema, opts);
+  };
+
+  try {
+    return await run(primary);
+  } catch (err) {
+    if (!fallback || (err instanceof HttpError && err.status === 422)) throw err;
+    logger.warn("ai_hybrid_fallback", {
+      tier,
+      primary,
+      fallback,
+      error: err instanceof Error ? err.message : "unknown",
+    });
+    return run(fallback);
   }
 }
 
@@ -214,6 +258,7 @@ export async function generatePosts(b: Business, req: PostRequest): Promise<Post
     ? "Products to feature:\n" + req.products.map((p) => `- ${p.name}: ${rs(p.price)}${p.mrp && p.mrp > p.price ? ` (MRP ${rs(p.mrp)})` : ""}`).join("\n")
     : "";
   const out = await structured(b.id, PostIdeas, {
+    tier: "creative",
     system:
       "You are Depioro AI, a social media marketer for small Indian local businesses (kirana, retail, salons, restaurants, services). " +
       "You write warm, honest, festive posts that bring customers to the shop. Never invent discounts, prices or claims the owner did not give; " +
@@ -421,6 +466,7 @@ export async function rewritePost(
     };
   }
   const out = await structured(b.id, RewrittenPost, {
+    tier: "creative",
     system:
       "You are Depioro AI, a social media editor for small Indian local businesses. Improve the draft post strictly following the owner's instruction without inventing discounts or false claims.",
     prompt: [
@@ -626,6 +672,7 @@ export async function googlePostText(b: Business, keyword: string | null, occasi
     ).slice(0, 1400);
   }
   const out = await structured(b.id, GoogleUpdate, {
+    tier: "creative",
     system:
       "You are Depioro AI. Write short, genuine Google Business Profile updates for small Indian businesses that help local search: " +
       "mention the keyword naturally once or twice, the area, what the shop offers and how to order. No fake offers, no prices unless given, no hashtags, no emojis overload.",
@@ -674,6 +721,7 @@ export async function generateMultiChannelCopy(
   }
 
   const out = await structured(b.id, MultiChannelCopyPack, {
+    tier: "creative",
     system:
       "You are Depioro AI, a senior multi-channel copywriter for Indian local businesses. " +
       "Write authentic, high-converting, channel-native copy following every character limit, hashtag rule, and Brand DNA guardrail. " +
@@ -742,6 +790,7 @@ export async function generateStoryboard(
   }
 
   const out = await structured(b.id, StoryboardOutput, {
+    tier: "creative",
     system:
       "You are Depioro AI, a senior short-form video producer and carousel strategist for Indian local businesses. " +
       "Create scroll-stopping hooks, realistic shoot directions a shop owner can film on a phone, and authentic voiceover timing. " +
@@ -800,6 +849,7 @@ export async function repurposeContent(
   }
 
   const out = await structured(b.id, RepurposeOutput, {
+    tier: "creative",
     system:
       "You are Depioro AI, a senior content repurposing strategist for Indian local businesses. " +
       "Adapt the source content accurately into each target channel, tone, and language while preserving all real prices and discounts without inventing new claims.",

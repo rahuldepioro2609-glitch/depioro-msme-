@@ -58,11 +58,11 @@ export const config = {
   // in production the API and the web app share one address
   publicApiUrl: env("PUBLIC_API_URL", isProd ? webUrl : `http://localhost:${process.env.PORT ?? "4000"}`).replace(/\/$/, ""),
   ai: {
-    // "auto" = use Gemini when GEMINI_API_KEY is set, else Claude when ANTHROPIC_API_KEY is set, else built-in templates
+    // "auto" = hybrid when both GEMINI_API_KEY & ANTHROPIC_API_KEY are set, else Gemini, else Claude, else templates
     provider: env("AI_PROVIDER", "auto"),
     geminiApiKey: env("GEMINI_API_KEY", ""),
     geminiModel: env("GEMINI_MODEL", "gemini-2.5-flash"),
-    model: env("AI_MODEL", "claude-opus-5-5"),
+    model: env("AI_MODEL", "claude-sonnet-4-5"),
     maxCallsPerHour: Number(env("AI_MAX_CALLS_PER_HOUR", "60")),
   },
   googlePlacesKey: env("GOOGLE_PLACES_API_KEY", ""),
@@ -127,13 +127,22 @@ export const config = {
   },
 };
 
-export function activeAiProvider(): "gemini" | "claude" | "mock" {
+export function activeAiProvider(): "hybrid" | "gemini" | "claude" | "mock" {
+  const hasGemini = Boolean(config.ai.geminiApiKey);
+  const hasClaude = Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
   const p = config.ai.provider.toLowerCase();
   if (p === "mock") return "mock";
-  if (p === "gemini") return config.ai.geminiApiKey ? "gemini" : "mock";
-  if (p === "claude") return process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN ? "claude" : "mock";
-  if (config.ai.geminiApiKey) return "gemini";
-  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) return "claude";
+  if (p === "gemini") return hasGemini ? "gemini" : "mock";
+  if (p === "claude") return hasClaude ? "claude" : "mock";
+  if (p === "hybrid") {
+    if (hasGemini && hasClaude) return "hybrid";
+    if (hasClaude) return "claude";
+    if (hasGemini) return "gemini";
+    return "mock";
+  }
+  if (hasGemini && hasClaude) return "hybrid";
+  if (hasGemini) return "gemini";
+  if (hasClaude) return "claude";
   return "mock";
 }
 
