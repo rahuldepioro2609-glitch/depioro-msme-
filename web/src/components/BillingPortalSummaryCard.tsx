@@ -5,6 +5,23 @@ import { useBusiness } from "../lib/auth";
 import { rupees } from "../lib/format";
 import { Badge, Button, Card, Spinner, cx, errorText, useToast } from "./ui";
 
+interface AnnualWebsiteAppPerk {
+  eligible: boolean;
+  freeWebsiteStorefront: boolean;
+  freeCustomDomain: boolean;
+  freeInstallablePwaApp: boolean;
+  websitePath: string | null;
+  reason: string;
+  upgradeCtaPath: string | null;
+}
+
+interface ScaleGuardrails {
+  monthlyAiCredits: number;
+  maxAiRequestsPerMinute: number;
+  maxApiRequestsPerMinute: number;
+  maxConcurrentJobs: number;
+}
+
 interface BillingPortalResponse {
   snapshot: {
     healthScore: number;
@@ -25,6 +42,8 @@ interface BillingPortalResponse {
       invoiceViewerEnabled: boolean;
     };
   };
+  annualWebsiteAppPerk?: AnnualWebsiteAppPerk;
+  scaleGuardrails?: ScaleGuardrails;
 }
 
 export function BillingPortalSummaryCard() {
@@ -67,6 +86,8 @@ export function BillingPortalSummaryCard() {
   }
 
   const s = q.data.snapshot;
+  const perk = q.data.annualWebsiteAppPerk;
+  const guardrails = q.data.scaleGuardrails;
   const tone =
     s.statusLabel === "HEALTHY"
       ? "border-emerald-200 bg-emerald-50/60"
@@ -108,6 +129,32 @@ export function BillingPortalSummaryCard() {
           <Download className="size-3.5" /> Export Portal CSV
         </Button>
       </div>
+
+      {(perk || guardrails) && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/5 bg-white/80 px-3 py-2.5 text-xs">
+          {perk && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge color={perk.eligible ? "green" : "amber"}>
+                {perk.eligible ? "1-Year Bonus Unlocked" : "1-Year Bonus"}
+              </Badge>
+              <span className="text-slate-700">{perk.reason}</span>
+              {perk.eligible && perk.websitePath && (
+                <a
+                  href={perk.websitePath}
+                  className="font-semibold text-emerald-700 underline hover:text-emerald-900"
+                >
+                  Open Website ({perk.websitePath})
+                </a>
+              )}
+            </div>
+          )}
+          {guardrails && (
+            <span className="font-mono text-[11px] text-slate-500">
+              {guardrails.monthlyAiCredits} cr/mo · {guardrails.maxAiRequestsPerMinute} AI rpm · {guardrails.maxApiRequestsPerMinute} API rpm
+            </span>
+          )}
+        </div>
+      )}
 
       {s.attentionReasons.length > 0 ? (
         <ul className="mt-3 space-y-1 border-t border-black/5 pt-2.5 text-xs text-slate-700">

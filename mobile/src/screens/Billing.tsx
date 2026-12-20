@@ -52,6 +52,21 @@ interface PortalSnapResp {
     referralCode: string;
     paidInvoicesCount: number;
   };
+  annualWebsiteAppPerk?: {
+    eligible: boolean;
+    freeWebsiteStorefront: boolean;
+    freeCustomDomain: boolean;
+    freeInstallablePwaApp: boolean;
+    websitePath: string | null;
+    reason: string;
+    upgradeCtaPath: string | null;
+  };
+  scaleGuardrails?: {
+    monthlyAiCredits: number;
+    maxAiRequestsPerMinute: number;
+    maxApiRequestsPerMinute: number;
+    maxConcurrentJobs: number;
+  };
 }
 
 interface TopupPack {
@@ -105,6 +120,8 @@ export function BillingScreen({ initialTab }: { initialTab?: BillingTab }) {
 
   const sub = overview.data.subscription;
   const snap = portal.data?.snapshot;
+  const annualPerk = portal.data?.annualWebsiteAppPerk;
+  const guardrails = portal.data?.scaleGuardrails;
   const fc = forecast.data;
   const payments = overview.data.payments ?? [];
 
@@ -253,6 +270,23 @@ export function BillingScreen({ initialTab }: { initialTab?: BillingTab }) {
             </Text>
           )}
         </View>
+        {annualPerk && (
+          <View style={{ marginTop: 6, backgroundColor: annualPerk.eligible ? "#064e3b" : "#1e293b", borderRadius: 12, padding: 10, gap: 4 }}>
+            <View style={s.between}>
+              <Badge
+                text={annualPerk.eligible ? "1-Yr Bonus Unlocked" : "1-Yr Website + App Bonus"}
+                color="#fff"
+                bg={annualPerk.eligible ? "#059669" : "#d97706"}
+              />
+              {guardrails && (
+                <Text style={{ color: "#cbd5e1", fontSize: 10 }}>
+                  {guardrails.monthlyAiCredits} cr · {guardrails.maxAiRequestsPerMinute} AI rpm
+                </Text>
+              )}
+            </View>
+            <Text style={{ color: "#e2e8f0", fontSize: 11 }}>{annualPerk.reason}</Text>
+          </View>
+        )}
       </View>
 
       <Segmented
