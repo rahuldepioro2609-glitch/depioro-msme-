@@ -32,6 +32,7 @@ import { logger } from "./lib/logger.js";
 import { objectStorage } from "./lib/objectStorage.js";
 import { buildOpenApiSpec, rewriteApiVersionPath } from "./lib/openapi.js";
 import { createRateLimiter } from "./lib/rateLimit.js";
+import { responseOptimizationMiddleware } from "./lib/httpOptimization.js";
 import { requestIdMiddleware } from "./lib/requestId.js";
 import { email } from "./providers/email.js";
 import { adminRouter } from "./routes/admin.js";
@@ -85,6 +86,7 @@ export function createApp() {
   const app = express();
   app.set("trust proxy", 1);
   app.use(requestIdMiddleware);
+  app.use(responseOptimizationMiddleware());
   // posters in /uploads are shown by the web/mobile apps and fetched by Facebook/Instagram
   app.use(
     helmet({
