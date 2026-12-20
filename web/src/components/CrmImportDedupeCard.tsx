@@ -9,7 +9,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
-import { api, post } from "../lib/api";
+import { api, post, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, EmptyState, Field, Input, Select, Textarea, errorText, useToast } from "./ui";
@@ -206,7 +206,7 @@ export function CrmImportDedupeCard() {
 
   const downloadTemplate = async () => {
     try {
-      const res = await fetch("/api/crm/import/template", { credentials: "include" });
+      const res = await apiFetch("/api/crm/import/template", { credentials: "include" });
       if (!res.ok) throw new Error("Download failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

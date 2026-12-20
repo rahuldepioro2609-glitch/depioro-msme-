@@ -142,6 +142,35 @@ export async function api<T = unknown>(
   return data as T;
 }
 
+export async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+  _retried = false,
+): Promise<Response> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const token = tokenStore.get();
+  const csrf = MUTATING_METHODS.has(method) ? csrfStore.get() : null;
+  const headers = new Headers(init.headers);
+  if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
+  if (csrf && !headers.has("X-CSRF-Token")) headers.set("X-CSRF-Token", csrf);
+
+  const normalizedPath = path.startsWith("/api/") ? path : `/api${path.startsWith("/") ? path : `/${path}`}`;
+  const res = await fetch(normalizedPath, {
+    ...init,
+    method,
+    credentials: "include",
+    headers,
+  });
+
+  if (res.status === 401 && !_retried && csrfStore.get()) {
+    const newToken = await tryRotateToken();
+    if (newToken) {
+      return apiFetch(path, init, true);
+    }
+  }
+  return res;
+}
+
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>(path, { method: "POST", body });
 export const put = <T = unknown>(path: string, body: unknown) => api<T>(path, { method: "PUT", body });
 export const patch = <T = unknown>(path: string, body: unknown) => api<T>(path, { method: "PATCH", body });

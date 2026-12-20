@@ -17,7 +17,7 @@ import {
   errorText,
   useToast,
 } from "./ui";
-import { api, del, post } from "../lib/api";
+import { api, del, post, apiFetch } from "../lib/api";
 import { dateIN } from "../lib/format";
 
 type KbCategory =
@@ -161,7 +161,7 @@ export function AdminKnowledgeBaseCard() {
   async function handleExportCsv() {
     setExporting(true);
     try {
-      const res = await fetch("/api/admin/kb/export", { credentials: "include" });
+      const res = await apiFetch("/api/admin/kb/export", { credentials: "include" });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

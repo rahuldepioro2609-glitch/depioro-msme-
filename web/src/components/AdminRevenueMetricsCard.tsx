@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, RefreshCw, SlidersHorizontal, TrendingDown, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Modal, Spinner, StatCard, cx, errorText, useToast } from "./ui";
-import { api, put } from "../lib/api";
+import { api, put, apiFetch } from "../lib/api";
 import { rupees } from "../lib/format";
 
 interface UnitEconomics {
@@ -113,7 +113,7 @@ export function AdminRevenueMetricsCard() {
   async function exportCsv() {
     setExporting(true);
     try {
-      const res = await fetch(`/api/admin/revenue-metrics/export?window=${windowDays}`, {
+      const res = await apiFetch(`/api/admin/revenue-metrics/export?window=${windowDays}`, {
         credentials: "include",
       });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);

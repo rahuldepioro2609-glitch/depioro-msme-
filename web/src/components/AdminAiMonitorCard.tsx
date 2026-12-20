@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Cpu, Download, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
-import { api, put } from "../lib/api";
+import { api, put, apiFetch } from "../lib/api";
 import { rupees } from "../lib/format";
 import { Alert, Badge, Button, Card, Field, Input, Modal, Spinner, StatCard, cx, errorText, useToast } from "./ui";
 
@@ -114,7 +114,7 @@ export function AdminAiMonitorCard() {
   async function exportCsv() {
     setExporting(true);
     try {
-      const res = await fetch(`/api/admin/ai-monitor/export?window=${windowDays}`, { credentials: "include" });
+      const res = await apiFetch(`/api/admin/ai-monitor/export?window=${windowDays}`, { credentials: "include" });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

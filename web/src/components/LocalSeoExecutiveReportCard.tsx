@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Download, FileText, Printer, RefreshCw, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, Toggle, cx, errorText, useToast } from "./ui";
 
@@ -59,7 +59,7 @@ export function LocalSeoExecutiveReportCard() {
 
   const fetchExportPayload = async (format: "html" | "md") => {
     const token = tokenStore.get();
-    const res = await fetch("/api/ai/local-seo/executive-report/export", {
+    const res = await apiFetch("/api/ai/local-seo/executive-report/export", {
       method: "POST",
       credentials: "include",
       headers: {

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Download, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Spinner, StatCard, errorText, useToast } from "./ui";
-import { api } from "../lib/api";
+import { api, apiFetch } from "../lib/api";
 
 interface PostureControl {
   id: string;
@@ -49,7 +49,7 @@ export function AdminPostureQaCard() {
   async function handleExportCsv() {
     setExporting(true);
     try {
-      const res = await fetch("/api/admin/posture/export", { credentials: "include" });
+      const res = await apiFetch("/api/admin/posture/export", { credentials: "include" });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

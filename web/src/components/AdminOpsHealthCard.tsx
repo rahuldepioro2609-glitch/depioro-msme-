@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, CheckCircle2, Download, Plug, RefreshCw, RotateCcw, Trash2, Webhook } from "lucide-react";
 import { useState } from "react";
-import { api, post } from "../lib/api";
+import { api, post, apiFetch } from "../lib/api";
 import { dateIN } from "../lib/format";
 import { Alert, Badge, Button, Card, EmptyState, Spinner, StatCard, cx, errorText, useToast } from "./ui";
 
@@ -124,7 +124,7 @@ export function AdminOpsHealthCard() {
   async function exportCsv() {
     setExporting(true);
     try {
-      const res = await fetch(`/api/admin/ops-health/export?hours=${hours}`, { credentials: "include" });
+      const res = await apiFetch(`/api/admin/ops-health/export?hours=${hours}`, { credentials: "include" });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

@@ -10,7 +10,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { useState } from "react";
-import { api, put } from "../lib/api";
+import { api, put, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, EmptyState, Input, errorText, useToast } from "./ui";
@@ -148,7 +148,7 @@ export function CrmRevenueAttributionCard() {
 
   const exportCsv = async () => {
     try {
-      const res = await fetch(`/api/crm/attribution/export?days=${windowDays}`, { credentials: "include" });
+      const res = await apiFetch(`/api/crm/attribution/export?days=${windowDays}`, { credentials: "include" });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

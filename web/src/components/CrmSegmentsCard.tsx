@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Filter, Phone, Plus, Trash2, Users } from "lucide-react";
 import { useState } from "react";
-import { api, del, post } from "../lib/api";
+import { api, del, post, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Field, Input, Select, errorText, useToast } from "./ui";
@@ -142,7 +142,7 @@ export function CrmSegmentsCard() {
 
   const handleExport = async (segmentId: string, name: string) => {
     try {
-      const res = await fetch(`/api/crm/segments/${segmentId}/export`, { credentials: "include" });
+      const res = await apiFetch(`/api/crm/segments/${segmentId}/export`, { credentials: "include" });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

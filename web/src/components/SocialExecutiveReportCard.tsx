@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Award, Download, FileText, Printer, Sliders } from "lucide-react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { Badge, Button, Card, Input, useToast } from "./ui";
 
 interface SocialPillar {
@@ -57,7 +57,7 @@ export function SocialExecutiveReportCard() {
     setExporting(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/meta-social/executive-report/export", {
+      const res = await apiFetch("/api/meta-social/executive-report/export", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

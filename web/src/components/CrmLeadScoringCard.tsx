@@ -14,7 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, post, put } from "../lib/api";
+import { api, post, put, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Field, Input, Select, errorText, useToast } from "./ui";
@@ -138,7 +138,7 @@ export function CrmLeadScoringCard() {
 
   const handleExportCsv = async () => {
     try {
-      const res = await fetch("/api/crm/scoring/export", { credentials: "include" });
+      const res = await apiFetch("/api/crm/scoring/export", { credentials: "include" });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

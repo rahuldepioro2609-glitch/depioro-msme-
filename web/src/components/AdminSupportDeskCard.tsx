@@ -29,7 +29,7 @@ import {
   errorText,
   useToast,
 } from "./ui";
-import { api, del, patch, post, put } from "../lib/api";
+import { api, del, patch, post, put, apiFetch } from "../lib/api";
 import { dateIN } from "../lib/format";
 import type { SupportTicketT, TicketPriority, TicketStatus } from "../lib/types";
 
@@ -264,7 +264,7 @@ export function AdminSupportDeskCard() {
   async function handleExportCsv() {
     setExporting(true);
     try {
-      const res = await fetch("/api/admin/support/export", { credentials: "include" });
+      const res = await apiFetch("/api/admin/support/export", { credentials: "include" });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

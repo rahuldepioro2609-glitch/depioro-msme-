@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Flag, FlaskConical, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { api, del, patch, post } from "../lib/api";
+import { api, del, patch, post, apiFetch } from "../lib/api";
 import { dateIN } from "../lib/format";
 import {
   Alert,
@@ -93,7 +93,7 @@ export function AdminFeatureFlagsCard() {
   async function exportCsv() {
     setExporting(true);
     try {
-      const res = await fetch("/api/admin/feature-flags/export", { credentials: "include" });
+      const res = await apiFetch("/api/admin/feature-flags/export", { credentials: "include" });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

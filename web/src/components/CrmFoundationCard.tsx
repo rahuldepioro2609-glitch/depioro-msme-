@@ -20,7 +20,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
-import { api, del, patch, post, put } from "../lib/api";
+import { api, del, patch, post, put, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
 import { Contact360Panel } from "./Contact360Panel";
@@ -234,7 +234,7 @@ export function CrmFoundationCard() {
 
   const handleExportCsv = async () => {
     try {
-      const res = await fetch("/api/crm/leads/export", { credentials: "include" });
+      const res = await apiFetch("/api/crm/leads/export", { credentials: "include" });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

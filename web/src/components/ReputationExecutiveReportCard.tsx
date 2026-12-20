@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Award, ChevronDown, ChevronUp, Download, FileText, Printer, ShieldCheck, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, errorText, useToast } from "./ui";
 
@@ -91,7 +91,7 @@ export function ReputationExecutiveReportCard() {
     try {
       const format = mode === "md" ? "md" : "html";
       const token = tokenStore.get();
-      const res = await fetch("/api/ai/reviews/executive-report/export", {
+      const res = await apiFetch("/api/ai/reviews/executive-report/export", {
         method: "POST",
         credentials: "include",
         headers: {

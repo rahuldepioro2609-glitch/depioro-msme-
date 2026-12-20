@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Download, FileText, Palette, Printer, ShieldCheck, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, cx, errorText, useToast } from "./ui";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 
 interface CommPillar {
   key: string;
@@ -84,7 +84,7 @@ export function WhatsAppExecutiveReportCard() {
     mutationFn: async (mode: "print" | "html" | "markdown") => {
       const format = mode === "markdown" ? "markdown" : "html";
       const token = tokenStore.get();
-      const res = await fetch("/api/whatsapp/executive-report/export", {
+      const res = await apiFetch("/api/whatsapp/executive-report/export", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

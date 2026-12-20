@@ -17,7 +17,7 @@ import {
   errorText,
   useToast,
 } from "./ui";
-import { api, del, post, put } from "../lib/api";
+import { api, del, post, put, apiFetch } from "../lib/api";
 import { dateIN } from "../lib/format";
 
 type Severity = "INFO" | "SUCCESS" | "WARNING" | "CRITICAL";
@@ -213,7 +213,7 @@ export function AdminAnnouncementsCard() {
   async function handleExportCsv() {
     setExporting(true);
     try {
-      const res = await fetch("/api/admin/announcements/export", { credentials: "include" });
+      const res = await apiFetch("/api/admin/announcements/export", { credentials: "include" });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

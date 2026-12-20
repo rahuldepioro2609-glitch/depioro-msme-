@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, post } from "../lib/api";
+import { api, post, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Spinner, errorText, useToast } from "./ui";
@@ -115,7 +115,7 @@ export function Contact360Panel({
 
   const handleExport = async () => {
     try {
-      const res = await fetch(`/api/crm/contacts/${contactId}/360/export`, { credentials: "include" });
+      const res = await apiFetch(`/api/crm/contacts/${contactId}/360/export`, { credentials: "include" });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

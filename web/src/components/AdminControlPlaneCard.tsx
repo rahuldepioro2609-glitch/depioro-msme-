@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, ShieldAlert, SlidersHorizontal, UserCog, XCircle } from "lucide-react";
 import { useDeferredValue, useState } from "react";
-import { api, post } from "../lib/api";
+import { api, post, apiFetch } from "../lib/api";
 import { dateIN, prettyPhone } from "../lib/format";
 import type { PlanCode } from "../lib/types";
 import {
@@ -102,8 +102,7 @@ export function AdminControlPlaneCard() {
 
   async function handleExportCsv() {
     try {
-      const res = await fetch(
-        `/api/admin/tenants/export?health=${encodeURIComponent(healthFilter)}&plan=${encodeURIComponent(planFilter)}`,
+      const res = await apiFetch(`/api/admin/tenants/export?health=${encodeURIComponent(healthFilter)}&plan=${encodeURIComponent(planFilter)}`,
         { credentials: "include" },
       );
       if (!res.ok) throw new Error("Failed to export tenant directory CSV");
