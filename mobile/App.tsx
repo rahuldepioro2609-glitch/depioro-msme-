@@ -1,14 +1,16 @@
 import { StatusBar } from "expo-status-bar";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { ActivityIndicator, Animated, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthProvider, NavProvider, useAuth, useNav, type Route, type Tab } from "./src/context";
 import { ErrorBoundary } from "./src/ErrorBoundary";
+import { MOBILE_ROUTE_TITLES } from "./src/linking";
 import { AiChatScreen, AiPostsScreen } from "./src/screens/Ai";
-import { CustomersScreen } from "./src/screens/Customers";
-import { CompetitorsScreen, GoogleAuditScreen, KeywordsScreen, MarketingHome, PostsSection, ReviewsScreen } from "./src/screens/Marketing";
 import { LoginScreen, OnboardingScreen } from "./src/screens/Auth";
 import { BillScreen, BillsScreen, NewBillScreen } from "./src/screens/Bills";
+import { CustomersScreen } from "./src/screens/Customers";
 import { CustomerScreen, KhataScreen } from "./src/screens/Khata";
+import { CompetitorsScreen, GoogleAuditScreen, KeywordsScreen, MarketingHome, PostsSection, ReviewsScreen } from "./src/screens/Marketing";
 import { AutomationScreen, BillingScreen, CampaignScreen, MoreScreen, OrdersScreen, ProductsScreen, SupportScreen } from "./src/screens/More";
 import { SecurityScreen } from "./src/screens/Security";
 import { C, ToastProvider } from "./src/ui";
@@ -21,27 +23,6 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "ai", label: "Gemini AI", icon: "🤖" },
   { key: "more", label: "More", icon: "☰" },
 ];
-
-const TITLES: Record<Route["name"], string> = {
-  customer: "Customer",
-  newBill: "New bill",
-  bill: "Bill",
-  orders: "Online orders",
-  automation: "Automation",
-  campaign: "WhatsApp campaign",
-  products: "Products",
-  aiChat: "DEPIORO AI Gemini",
-  customers: "Customers",
-  khata: "Khata",
-  bills: "Bills",
-  billing: "Billing & Credits",
-  support: "Help & Support",
-  security: "Security & Active Devices",
-  googleAudit: "Google Score Audit",
-  keywords: "SEO Keywords",
-  competitors: "Competitor Analysis",
-  aiPosts: "AI posts",
-};
 
 function renderRoute(r: Route) {
   switch (r.name) {
@@ -85,22 +66,59 @@ function renderRoute(r: Route) {
 }
 
 function Shell() {
-  const { tab, stack, setTab, pop } = useNav();
+  const { tab, stack, setTab, pop, popToTop } = useNav();
   const top = stack[stack.length - 1];
+  const transitionKey = top ? JSON.stringify(top) : `tab:${tab}`;
+  const slideX = useRef(new Animated.Value(0)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    slideX.setValue(top ? 18 : 0);
+    opacity.setValue(0.86);
+    Animated.parallel([
+      Animated.timing(slideX, { toValue: 0, duration: 170, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, duration: 170, useNativeDriver: true }),
+    ]).start();
+  }, [transitionKey, slideX, opacity, top]);
+
   return (
     <View style={{ flex: 1 }}>
       {top && (
-        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#e8ebf2", backgroundColor: "#fff" }}>
-          <Pressable onPress={pop} hitSlop={10} style={{ padding: 8 }}>
-            <Text style={{ fontSize: 16, color: C.brand, fontWeight: "700" }}>‹ Back</Text>
-          </Pressable>
-          <Text style={{ fontSize: 16, fontWeight: "800", color: C.text, marginLeft: 4 }}>{TITLES[top.name]}</Text>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingHorizontal: 8,
+            paddingVertical: 8,
+            borderBottomWidth: 1,
+            borderBottomColor: "#e8ebf2",
+            backgroundColor: "#fff",
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0 }}>
+            <Pressable onPress={pop} hitSlop={10} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Go back">
+              <Text style={{ fontSize: 16, color: C.brand, fontWeight: "700" }}>‹ Back</Text>
+            </Pressable>
+            <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: "800", color: C.text, marginLeft: 4, flexShrink: 1 }}>
+              {MOBILE_ROUTE_TITLES[top.name]}
+            </Text>
+          </View>
+          {stack.length > 1 && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingRight: 4 }}>
+              <View style={{ backgroundColor: "#eef0fb", paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: C.brand }}>{stack.length}</Text>
+              </View>
+              <Pressable onPress={popToTop} hitSlop={10} style={{ padding: 6 }} accessibilityRole="button" accessibilityLabel="Return to tab root">
+                <Text style={{ fontSize: 13, fontWeight: "700", color: C.muted }}>⌂</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       )}
-      <View style={{ flex: 1 }}>
+      <Animated.View style={{ flex: 1, opacity, transform: [{ translateX: slideX }] }}>
         {top ? (
-          // key forces a fresh screen per route
-          <View key={JSON.stringify(top)} style={{ flex: 1 }}>
+          <View key={transitionKey} style={{ flex: 1 }}>
             {renderRoute(top)}
           </View>
         ) : tab === "home" ? (
@@ -118,7 +136,7 @@ function Shell() {
         ) : (
           <MoreScreen />
         )}
-      </View>
+      </Animated.View>
       <View style={{ flexDirection: "row", backgroundColor: C.ink, paddingHorizontal: 4, paddingVertical: 6, borderTopWidth: 1, borderTopColor: "#1e2949" }}>
         {TABS.map((t) => {
           const active = tab === t.key && !top;
@@ -126,6 +144,8 @@ function Shell() {
             <Pressable
               key={t.key}
               onPress={() => setTab(t.key)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
               style={{ flex: 1, alignItems: "center", paddingVertical: 6, borderRadius: 14, backgroundColor: active ? C.brand : "transparent" }}
             >
               <Text style={{ fontSize: 18, opacity: active ? 1 : 0.7 }}>{t.icon}</Text>

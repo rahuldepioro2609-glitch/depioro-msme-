@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { BackHandler } from "react-native";
+import { BackHandler, Linking } from "react-native";
 import {
   api,
   logoutRemote,
@@ -11,6 +11,15 @@ import {
   setUnauthorizedHandler,
   tokenStore,
 } from "./api";
+import {
+  buildInitialNavState,
+  buildMobileDeepLink,
+  getActiveNavTitle,
+  parseMobileDeepLink,
+  pushRouteWithHistory,
+  type MobileRoute,
+  type MobileTab,
+} from "./linking";
 import { hasWorkspacePermission, resolveWorkspaceRole, type WorkspacePermission, type WorkspaceRole } from "./rbac";
 import type { Business, User } from "./types";
 
@@ -126,36 +135,25 @@ export function useAuth() {
   return ctx;
 }
 
-// ---------- Navigation (simple tabs + stack, no native dependencies) ----------
+// ---------- Navigation (Native-Stack semantics + Deep Linking, zero extra dependencies) ----------
 
-export type Tab = "home" | "reviews" | "posts" | "ai" | "more" | "khata" | "bills";
-export type Route =
-  | { name: "customer"; id: string }
-  | { name: "newBill"; customerId?: string }
-  | { name: "bill"; id: string }
-  | { name: "orders" }
-  | { name: "automation" }
-  | { name: "campaign" }
-  | { name: "products" }
-  | { name: "aiChat" }
-  | { name: "customers" }
-  | { name: "khata" }
-  | { name: "bills" }
-  | { name: "billing" }
-  | { name: "support" }
-  | { name: "security" }
-  | { name: "googleAudit" }
-  | { name: "keywords" }
-  | { name: "competitors" }
-  | { name: "aiPosts"; occasion?: string };
+export type Tab = MobileTab;
+export type Route = MobileRoute;
 
 interface NavState {
   tab: Tab;
   stack: Route[];
+  canGoBack: boolean;
+  activeTitle: string;
+  currentLink: string;
+  lastDeepLink: string | null;
   setTab: (t: Tab) => void;
   push: (r: Route) => void;
   pop: () => void;
+  popToTop: () => void;
   replace: (r: Route) => void;
+  reset: (tab: Tab, stack?: Route[]) => void;
+  navigateByUrl: (url: string) => boolean;
   /** bump to make screens refetch after a change elsewhere */
   version: number;
   refresh: () => void;
@@ -163,43 +161,82 @@ interface NavState {
 
 const NavCtx = createContext<NavState | null>(null);
 
-export function NavProvider({ children }: { children: ReactNode }) {
-  const [tab, setTabState] = useState<Tab>("home");
-  const [stack, setStack] = useState<Route[]>([]);
+export function NavProvider({ children, initialUrl }: { children: ReactNode; initialUrl?: string | null }) {
+  const [nav, setNav] = useState(() => buildInitialNavState(initialUrl));
+  const [lastDeepLink, setLastDeepLink] = useState<string | null>(initialUrl ?? null);
   const [version, setVersion] = useState(0);
 
-  const pop = useCallback(() => setStack((st) => st.slice(0, -1)), []);
+  const navigateByUrl = useCallback((rawUrl: string): boolean => {
+    const parsed = parseMobileDeepLink(rawUrl);
+    if (!parsed) return false;
+    setLastDeepLink(rawUrl);
+    setNav(parsed.kind === "tab" || !parsed.route ? { tab: parsed.tab, stack: [] } : { tab: parsed.tab, stack: [parsed.route] });
+    return true;
+  }, []);
+
+  // Cold-start URL resolution + live incoming deep-link listener
+  useEffect(() => {
+    let mounted = true;
+    Linking.getInitialURL()
+      .then((url) => {
+        if (mounted && url) navigateByUrl(url);
+      })
+      .catch(() => {});
+
+    const sub = Linking.addEventListener("url", (event) => {
+      if (event?.url) navigateByUrl(event.url);
+    });
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, [navigateByUrl]);
+
+  const pop = useCallback(() => setNav((prev) => ({ ...prev, stack: prev.stack.slice(0, -1) })), []);
+  const popToTop = useCallback(() => setNav((prev) => ({ ...prev, stack: [] })), []);
+
+  // Android hardware back gesture integration
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (stack.length) {
+      if (nav.stack.length) {
         pop();
         return true;
       }
-      if (tab !== "home") {
-        setTabState("home");
+      if (nav.tab !== "home") {
+        setNav({ tab: "home", stack: [] });
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [stack.length, tab, pop]);
+  }, [nav.stack.length, nav.tab, pop]);
 
-  const value = useMemo<NavState>(
-    () => ({
-      tab,
-      stack,
-      setTab: (t) => {
-        setStack([]);
-        setTabState(t);
-      },
-      push: (r) => setStack((st) => [...st, r]),
+  const value = useMemo<NavState>(() => {
+    const top = nav.stack[nav.stack.length - 1];
+    const currentLink = top ? buildMobileDeepLink({ route: top }, "scheme") : buildMobileDeepLink({ tab: nav.tab }, "scheme");
+    return {
+      tab: nav.tab,
+      stack: nav.stack,
+      canGoBack: nav.stack.length > 0,
+      activeTitle: getActiveNavTitle(nav.tab, nav.stack),
+      currentLink,
+      lastDeepLink,
+      setTab: (t) => setNav({ tab: t, stack: [] }),
+      push: (r) => setNav((prev) => ({ ...prev, stack: pushRouteWithHistory(prev.stack, r) })),
       pop,
-      replace: (r) => setStack((st) => [...st.slice(0, -1), r]),
+      popToTop,
+      replace: (r) =>
+        setNav((prev) => ({
+          ...prev,
+          stack: prev.stack.length ? [...prev.stack.slice(0, -1), r] : [r],
+        })),
+      reset: (tab, stack = []) => setNav({ tab, stack }),
+      navigateByUrl,
       version,
       refresh: () => setVersion((v) => v + 1),
-    }),
-    [tab, stack, pop, version],
-  );
+    };
+  }, [nav, lastDeepLink, pop, popToTop, navigateByUrl, version]);
+
   return <NavCtx.Provider value={value}>{children}</NavCtx.Provider>;
 }
 

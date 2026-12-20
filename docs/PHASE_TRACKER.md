@@ -243,6 +243,12 @@
 | **P159** | Platform Announcements, Maintenance Banners & Changelog | Yes | Yes | Yes | Yes | Built zero-dependency `platformAnnouncements.ts` + 4 unit tests (`PLATFORM_ANNOUNCEMENTS_KEY`, `PLATFORM_CHANGELOG_KEY`, `PLATFORM_MAINTENANCE_KEY`, starter announcements & 4 release notes, `normalizeMaintenanceBanner`, `normalizeAnnouncements`, `validateAnnouncementInput`, `normalizeChangelog`, `validateChangelogInput`, plan/time-window `getActivePublicNotices`, `computeAnnouncementsSummary`, OWASP formula-safe `formatAnnouncementsCsv`); added public `GET /support/announcements` in `routes/support.ts` and 7 admin endpoints in `routes/admin.ts` (`GET /admin/announcements`, `PUT /maintenance`, `POST/DELETE /items`, `POST/DELETE /changelog`, `GET /export` backed by `SystemSetting` + `AuditLog`) + OpenAPI 3.1; built dismissible `PlatformBannerBar.tsx` mounted in `Layout.tsx`, `ChangelogPanel.tsx` mounted as `What's New` tab in `Support.tsx`, and `AdminAnnouncementsCard.tsx` (maintenance banner editor, announcements CRUD, changelog CRUD, KPI strip, cookie-auth CSV export) mounted as `announcements` tab in `Admin.tsx`; verified **554/554 server tests** across 106 suites (0 failures) + full server/web/mobile builds passing (`PHASE159_ALL_BUILDS_OK`). |
 | **P160** | Super Admin RBAC, Audit Export & Support SLA Verification | Yes | Yes | Yes | Yes | Built zero-dependency `adminSupportPosture.ts` (`getAdminSupportPosture`, `runAdminSupportVerificationSuite`, OWASP formula-safe `formatAdminPostureCsv`) + 4 unit tests (`adminSupportPosture.test.ts`); exposed `adminSupportPosture` on `GET /api/ready` (`app.ts`); added `GET /admin/posture` & `GET /admin/posture/export` (`AuditLog` `ADMIN_POSTURE_EXPORTED`) in `routes/admin.ts` + OpenAPI 3.1; added `verify:admin` script (**40/40 Stage 16 tests** across 10 suites passing); built `AdminPostureQaCard.tsx` (posture score, 10-control matrix, live QA checks, cookie-auth CSV export) mounted as `posture-qa` tab in `Admin.tsx`; verified **558/558 tests** across 107 suites (0 failures) + full server/web/mobile builds passing (`PHASE160_STAGE16_VERIFIED_OK`). **Stage 16 Complete.** |
 
+## Stage 17: Mobile Experience & PWA (P161–P170)
+
+| Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **P161** | Mobile Navigation Architecture (Native-Stack Transitions & Deep Linking) | Yes | Yes | Yes | Yes | Built zero-dependency shared linking engine `packages/shared/src/mobileLinking.ts` (`MOBILE_APP_SCHEME`, `MOBILE_UNIVERSAL_HOSTS`, `MOBILE_LINKING_SCREENS`, `parseMobileDeepLink`, `buildMobileDeepLink`, `buildInitialNavState`, `pushRouteWithHistory` dedupe/cap, `getActiveNavTitle`, traversal/untrusted-host/unsafe-scheme rejection) exported from `@depioro/shared` & `mobile/src/linking.ts`, + 4 native unit tests (`server/src/lib/mobileLinking.test.ts`); upgraded `mobile/src/context.tsx` (`Linking.getInitialURL`, `Linking.addEventListener("url")`, `canGoBack`, `popToTop`, `reset`, `navigateByUrl`, `currentLink`), `mobile/App.tsx` (animated native-stack transitions, depth badge, root shortcut, a11y labels), and `mobile/app.json` (`depioro` scheme, iOS `associatedDomains`, Android `intentFilters`); verified **562/562 tests** across 108 suites (0 failures) + full server/web/mobile builds passing (`PHASE161_ALL_BUILDS_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -262,7 +268,7 @@
 | Stage 14 | P131–P140 | Subscription, Billing & Credits | Complete (10/10) |
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Complete (10/10) |
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
-| Stage 17 | P161–P170 | Mobile Experience & PWA | Not Started |
+| Stage 17 | P161–P170 | Mobile Experience & PWA | In Progress (1/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Not Started |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Not Started |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
