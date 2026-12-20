@@ -27,6 +27,7 @@ import { Link } from "react-router-dom";
 import { AdminControlPlaneCard } from "../components/AdminControlPlaneCard";
 import { AdminAiMonitorCard } from "../components/AdminAiMonitorCard";
 import { AdminFeatureFlagsCard } from "../components/AdminFeatureFlagsCard";
+import { AdminOpsHealthCard } from "../components/AdminOpsHealthCard";
 import { AdminRevenueMetricsCard } from "../components/AdminRevenueMetricsCard";
 import { Logo } from "../components/Logo";
 import {
@@ -56,6 +57,7 @@ type Section =
   | "revenue-metrics"
   | "feature-flags"
   | "ai-monitor"
+  | "ops-health"
   | "users"
   | "businesses"
   | "subscriptions"
@@ -75,6 +77,7 @@ const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "revenue-metrics", label: "Revenue & AI Margin", icon: TrendingUp },
   { id: "feature-flags", label: "Feature Flags", icon: Flag },
   { id: "ai-monitor", label: "AI Cost Monitor", icon: Cpu },
+  { id: "ops-health", label: "Ops Health", icon: Activity },
   { id: "users", label: "Users", icon: Users },
   { id: "businesses", label: "Businesses", icon: Building2 },
   { id: "subscriptions", label: "Subscriptions", icon: PackageCheck },
@@ -199,6 +202,7 @@ export function AdminPage() {
           {section === "revenue-metrics" && <AdminRevenueMetricsCard />}
           {section === "feature-flags" && <AdminFeatureFlagsCard />}
           {section === "ai-monitor" && <AdminAiMonitorCard />}
+          {section === "ops-health" && <AdminOpsHealthCard />}
           {section === "users" && <UsersSection />}
           {section === "businesses" && <BusinessesSection />}
           {section === "subscriptions" && <SubscriptionsSection />}

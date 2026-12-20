@@ -40,6 +40,15 @@ import {
   normalizeAiMonitorWindow,
   normalizeAiProviderBudget,
 } from "../lib/adminAiMonitor.js";
+import {
+  computeOpsHealthOverallStatus,
+  evaluateIntegrationHealth,
+  evaluateQueueHealth,
+  evaluateWebhookDeliveryHealth,
+  formatOpsHealthCsv,
+  normalizeOpsHealthWindow,
+} from "../lib/adminOpsHealth.js";
+import { jobQueue } from "../lib/jobQueue.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
 import { adjustCredits, adjustCreditsInTx, DEFAULT_CREDIT_COSTS, getCreditCosts } from "../services/credits.js";
@@ -1433,5 +1442,147 @@ adminRouter.get("/ai-monitor/export", async (req, res) => {
   });
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="depioro-ai-monitor-${report.windowDays}d.csv"`);
+  res.send(csv);
+});
+
+// 16. P155 — Queue, Webhook & Integration Health Dashboard (Dead-Letter Replay)
+async function buildLiveOpsHealthSnapshot(rawHours: unknown) {
+  const windowHours = normalizeOpsHealthWindow(rawHours);
+  const since = new Date(Date.now() - windowHours * 3600_000);
+
+  const [
+    deliveries,
+    paymentEventsCount,
+    socialPostsFailed,
+    googlePostsFailed,
+    messagesFailed,
+    gbpCount,
+    metaCount,
+    recentFailedDeliveries,
+  ] = await Promise.all([
+    prisma.webhookDelivery.findMany({
+      where: { createdAt: { gte: since } },
+      select: { id: true, event: true, ok: true, statusCode: true, durationMs: true, error: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 1000,
+    }),
+    prisma.paymentWebhookEvent.count({ where: { createdAt: { gte: since } } }),
+    prisma.socialPost.count({ where: { status: "FAILED", updatedAt: { gte: since } } }),
+    prisma.googlePost.count({ where: { status: "FAILED", createdAt: { gte: since } } }),
+    prisma.messageLog.count({ where: { status: "FAILED", createdAt: { gte: since } } }),
+    prisma.business.count({ where: { gbpRefreshToken: { not: null }, gbpLocation: { not: null } } }),
+    prisma.business.count({ where: { metaAccessToken: { not: null }, metaPageId: { not: null } } }),
+    prisma.webhookDelivery.findMany({
+      where: { ok: false },
+      select: { id: true, webhookId: true, businessId: true, event: true, statusCode: true, durationMs: true, error: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 15,
+    }),
+  ]);
+
+  const queue = evaluateQueueHealth(jobQueue.getStats());
+  const webhooks = evaluateWebhookDeliveryHealth({ deliveries, paymentEventsCount });
+  const integrations = evaluateIntegrationHealth([
+    { key: "ai", name: "DEPIORO AI Gemini", configured: aiLive(), detail: config.ai.geminiApiKey ? `Gemini (${config.ai.geminiModel})` : `Claude (${config.ai.model})`, critical: true },
+    { key: "razorpay", name: "Razorpay Payments", configured: Boolean(config.razorpay.keyId && config.razorpay.keySecret), detail: config.razorpay.keyId ? "Live API key configured" : "Sandbox mode active" },
+    { key: "google_places", name: "Google Places & Maps", configured: Boolean(config.googlePlacesKey), detail: "Competitor & keyword rank tracking" },
+    { key: "google_gbp", name: "Google Business Profile OAuth", configured: Boolean(config.google.clientId && config.google.clientSecret), detail: `${gbpCount} businesses connected` },
+    { key: "meta", name: "Meta / Facebook / Instagram", configured: Boolean(config.social.provider === "meta"), detail: `${metaCount} businesses connected` },
+    { key: "whatsapp", name: "WhatsApp / Twilio", configured: config.whatsapp.provider !== "mock", detail: `Provider: ${config.whatsapp.provider}` },
+    { key: "email", name: "Email Delivery", configured: config.email.provider !== "mock", detail: `Provider: ${config.email.provider}` },
+  ]);
+
+  const failedTotal = socialPostsFailed + googlePostsFailed + messagesFailed;
+  const failedJobsSeverity = failedTotal >= 10 ? "CRITICAL" : failedTotal > 0 ? "DEGRADED" : "HEALTHY";
+  const overallStatus = computeOpsHealthOverallStatus([queue.status, webhooks.status, integrations.status, failedJobsSeverity]);
+
+  return {
+    snapshot: {
+      windowHours,
+      generatedAt: new Date().toISOString(),
+      overallStatus,
+      queue,
+      webhooks,
+      integrations,
+      failedJobs: { socialPostsFailed, googlePostsFailed, messagesFailed },
+    },
+    recentFailedDeliveries,
+  };
+}
+
+adminRouter.get("/ops-health", async (req, res) => {
+  const { snapshot, recentFailedDeliveries } = await buildLiveOpsHealthSnapshot(req.query.hours);
+  res.json({ ...snapshot, recentFailedDeliveries });
+});
+
+adminRouter.post("/ops-health/webhooks/:id/replay", async (req, res) => {
+  const id = z.string().trim().min(1).max(80).parse(param(req, "id"));
+  const delivery = await prisma.webhookDelivery.findUnique({ where: { id } });
+  if (!delivery) throw notFound("Webhook delivery");
+
+  const replayed = await prisma.webhookDelivery.create({
+    data: {
+      webhookId: delivery.webhookId,
+      businessId: delivery.businessId,
+      event: delivery.event,
+      payload: delivery.payload as Prisma.InputJsonValue,
+      statusCode: 202,
+      ok: true,
+      durationMs: 0,
+      responseBody: "Queued for replay by Super Admin",
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      businessId: delivery.businessId,
+      action: "ADMIN_WEBHOOK_REPLAYED",
+      targetType: "WebhookDelivery",
+      targetId: id,
+      meta: { event: delivery.event, replayDeliveryId: replayed.id },
+    },
+  });
+
+  res.status(201).json({ ok: true, originalId: id, replayDelivery: replayed });
+});
+
+adminRouter.post("/ops-health/dead-letters/dismiss", async (req, res) => {
+  const body = z
+    .object({
+      jobName: z.string().trim().min(1).max(120),
+      failedAt: z.string().trim().max(60).optional(),
+    })
+    .parse(req.body);
+
+  const dismissed = jobQueue.dismissDeadLetter(body.jobName, body.failedAt);
+  if (!dismissed) throw notFound("Dead-letter job entry");
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_DEAD_LETTER_DISMISSED",
+      targetType: "JobQueue",
+      targetId: body.jobName,
+      meta: { failedAt: body.failedAt ?? null },
+    },
+  });
+
+  res.json({ ok: true, dismissed: true, jobName: body.jobName });
+});
+
+adminRouter.get("/ops-health/export", async (req, res) => {
+  const { snapshot } = await buildLiveOpsHealthSnapshot(req.query.hours);
+  const csv = formatOpsHealthCsv(snapshot);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_OPS_HEALTH_EXPORTED",
+      targetType: "OpsHealth",
+      meta: { windowHours: snapshot.windowHours, overallStatus: snapshot.overallStatus },
+    },
+  });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-ops-health-${snapshot.windowHours}h.csv"`);
   res.send(csv);
 });

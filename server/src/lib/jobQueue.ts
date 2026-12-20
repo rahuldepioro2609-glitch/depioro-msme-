@@ -94,6 +94,13 @@ export class JobQueue {
     }
   }
 
+  dismissDeadLetter(jobName: string, failedAt?: string): boolean {
+    const idx = this.deadLetters.findIndex((d) => d.jobName === jobName && (!failedAt || d.failedAt === failedAt));
+    if (idx === -1) return false;
+    this.deadLetters.splice(idx, 1);
+    return true;
+  }
+
   getStats() {
     return {
       backend: this.store.backend,

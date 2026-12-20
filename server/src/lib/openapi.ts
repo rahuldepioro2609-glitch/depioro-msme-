@@ -4293,6 +4293,60 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "OWASP formula-safe CSV download" } },
         },
       },
+      "/admin/ops-health": {
+        get: {
+          tags: ["Admin"],
+          summary: "Get queue, webhook, integration, and failed job health dashboard snapshot",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "hours", in: "query", schema: { type: "integer", enum: [24, 168, 720], default: 24 } },
+          ],
+          responses: { "200": { description: "Operational health snapshot and recent failed webhook deliveries" } },
+        },
+      },
+      "/admin/ops-health/webhooks/{id}/replay": {
+        post: {
+          tags: ["Admin"],
+          summary: "Queue a failed webhook delivery for replay and record an audit trail",
+          security: [{ bearerAuth: [] }],
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "201": { description: "Replay delivery record queued" }, "404": { description: "Webhook delivery not found" } },
+        },
+      },
+      "/admin/ops-health/dead-letters/dismiss": {
+        post: {
+          tags: ["Admin"],
+          summary: "Dismiss a runtime dead-letter queue entry and record an audit trail",
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["jobName"],
+                  properties: {
+                    jobName: { type: "string" },
+                    failedAt: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Dead-letter entry dismissed" }, "404": { description: "Dead-letter entry not found" } },
+        },
+      },
+      "/admin/ops-health/export": {
+        get: {
+          tags: ["Admin"],
+          summary: "Export queue, webhook, integration, and dead-letter health report as CSV",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "hours", in: "query", schema: { type: "integer", enum: [24, 168, 720], default: 24 } },
+          ],
+          responses: { "200": { description: "OWASP formula-safe CSV download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
