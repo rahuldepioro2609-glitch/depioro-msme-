@@ -4,6 +4,7 @@ import { Lock, LogOut } from "lucide-react";
 import { useState } from "react";
 import { AccountSecurityCard } from "../components/AccountSecurityCard";
 import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
+import { PushNotificationsCard } from "../components/PushNotificationsCard";
 import { BrandProfileCard } from "../components/BrandProfileCard";
 import { TeamMembersCard } from "../components/TeamMembersCard";
 import { TwoFactorCard } from "../components/TwoFactorCard";
@@ -155,6 +156,7 @@ export function SettingsPage() {
       <AccountSecurityCard />
       <TwoFactorCard />
       <ActiveSessionsCard />
+      <PushNotificationsCard />
       <WorkspaceLifecycleCard />
     </>
   );

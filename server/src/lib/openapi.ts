@@ -2710,6 +2710,45 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "CSV download" } },
         },
       },
+      "/push/devices": {
+        get: {
+          tags: ["Push Notifications"],
+          security: [{ bearerAuth: [] }],
+          summary: "List registered Expo/FCM/APNs mobile push devices, notification preferences, and Expo dispatch mode",
+          responses: { "200": { description: "Push devices, preferences, and dispatch summary" } },
+        },
+        post: {
+          tags: ["Push Notifications"],
+          security: [{ bearerAuth: [] }],
+          summary: "Register or refresh an Expo/FCM/APNs push notification device token for the signed-in user",
+          responses: { "201": { description: "Device token registered" }, "400": { description: "Invalid push token" } },
+        },
+      },
+      "/push/devices/{deviceId}": {
+        delete: {
+          tags: ["Push Notifications"],
+          security: [{ bearerAuth: [] }],
+          summary: "Unregister a push notification device token belonging to the signed-in user",
+          parameters: [{ name: "deviceId", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Device unregistered" }, "404": { description: "Device not found" } },
+        },
+      },
+      "/push/preferences": {
+        put: {
+          tags: ["Push Notifications"],
+          security: [{ bearerAuth: [] }],
+          summary: "Update push notification master toggle, category toggles, and IST quiet-hours window",
+          responses: { "200": { description: "Updated push notification preferences" } },
+        },
+      },
+      "/push/test": {
+        post: {
+          tags: ["Push Notifications"],
+          security: [{ bearerAuth: [] }],
+          summary: "Send a test push notification with deep-link payload to registered devices (live Expo Push or mock mode)",
+          responses: { "200": { description: "Push dispatch ticket summary and stale-token cleanup result" } },
+        },
+      },
       "/whatsapp/status": {
         get: {
           tags: ["WhatsApp Cloud API"],

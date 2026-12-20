@@ -248,6 +248,7 @@
 | Phase | Title | Implemented | Tested | Verified | Prod-Ready | Evidence / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **P161** | Mobile Navigation Architecture (Native-Stack Transitions & Deep Linking) | Yes | Yes | Yes | Yes | Built zero-dependency shared linking engine `packages/shared/src/mobileLinking.ts` (`MOBILE_APP_SCHEME`, `MOBILE_UNIVERSAL_HOSTS`, `MOBILE_LINKING_SCREENS`, `parseMobileDeepLink`, `buildMobileDeepLink`, `buildInitialNavState`, `pushRouteWithHistory` dedupe/cap, `getActiveNavTitle`, traversal/untrusted-host/unsafe-scheme rejection) exported from `@depioro/shared` & `mobile/src/linking.ts`, + 4 native unit tests (`server/src/lib/mobileLinking.test.ts`); upgraded `mobile/src/context.tsx` (`Linking.getInitialURL`, `Linking.addEventListener("url")`, `canGoBack`, `popToTop`, `reset`, `navigateByUrl`, `currentLink`), `mobile/App.tsx` (animated native-stack transitions, depth badge, root shortcut, a11y labels), and `mobile/app.json` (`depioro` scheme, iOS `associatedDomains`, Android `intentFilters`); verified **562/562 tests** across 108 suites (0 failures) + full server/web/mobile builds passing (`PHASE161_ALL_BUILDS_OK`). |
+| **P162** | Push Notifications Engine (Expo Push + FCM/APNs) | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/pushNotifications.ts` (`PUSH_CATEGORIES`, Expo/FCM/APNs token validation, `isWithinQuietHoursIst`, `shouldDeliverPush`, `normalizePushDevices`, `registerDeviceToken`, P161 deep-link `buildPushPayload`, `chunkPushMessages`, `summarizePushDeliveryTickets`, `maskPushToken`) + 4 native unit tests (`server/src/lib/pushNotifications.test.ts`); added `server/src/routes/push.ts` mounted at `/api/push` (5 endpoints: `GET/POST /devices`, `DELETE /devices/:deviceId`, `PUT /preferences`, `POST /test`, `SystemSetting` persistence, `AuditLog` entries, live Expo Push HTTP dispatch or safe mock mode, automatic `DeviceNotRegistered` pruning) & OpenAPI 3.1; added `mobile/src/push.ts` typed helper and `web/src/components/PushNotificationsCard.tsx` mounted in `Settings.tsx`; verified **566/566 tests** across 109 suites (0 failures) + full server/web/mobile builds passing (`PHASE162_ALL_BUILDS_OK`). |
 
 ## Stage Overview (Stages 02–20)
 
@@ -268,7 +269,7 @@
 | Stage 14 | P131–P140 | Subscription, Billing & Credits | Complete (10/10) |
 | Stage 15 | P141–P150 | Agency & Multi-Branch Management | Complete (10/10) |
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
-| Stage 17 | P161–P170 | Mobile Experience & PWA | In Progress (1/10) |
+| Stage 17 | P161–P170 | Mobile Experience & PWA | In Progress (2/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Not Started |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Not Started |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
