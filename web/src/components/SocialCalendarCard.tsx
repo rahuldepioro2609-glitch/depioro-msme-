@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Calendar, ChevronLeft, ChevronRight, Download, Layers, Save } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Select, errorText, useToast } from "./ui";
-import { api, patch, post } from "../lib/api";
+import { api, patch, post, downloadFromApi } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { tr } from "../lib/i18n";
 
@@ -188,18 +188,12 @@ export function SocialCalendarCard() {
           >
             <Layers className="size-3.5" /> {tr("Bulk Schedule")} ({drafts.length})
           </Button>
-          <a
-            href={`/api/meta-social/calendar/export?month=${encodeURIComponent(month)}&format=ics`}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
+          <button type="button" onClick={() => void downloadFromApi(`/api/meta-social/calendar/export?month=${encodeURIComponent(month)}&format=ics`)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
             <Download className="size-3.5" /> .ICS
-          </a>
-          <a
-            href={`/api/meta-social/calendar/export?month=${encodeURIComponent(month)}&format=csv`}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
+          </button>
+          <button type="button" onClick={() => void downloadFromApi(`/api/meta-social/calendar/export?month=${encodeURIComponent(month)}&format=csv`)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
             <Download className="size-3.5" /> CSV
-          </a>
+          </button>
         </div>
       </div>
 

@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, Card, Spinner, errorText, useToast } from "./ui";
-import { api, post, put } from "../lib/api";
+import { api, post, put, downloadFromApi, openHtmlFromApi } from "../lib/api";
 
 interface ExecReportDeliveryRecord {
   id: string;
@@ -142,14 +142,9 @@ export function ExecutiveReportsCard() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={`/api/agents/reports/pdf-html?days=${windowDays}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
+            <button type="button" onClick={() => void openHtmlFromApi(`/api/agents/reports/pdf-html?days=${windowDays}`)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
               <Printer className="size-3.5" /> Print / Save PDF
-            </a>
+            </button>
             <Button size="sm" variant="secondary" onClick={() => saveConfig.mutate()} loading={saveConfig.isPending}>
               <ShieldCheck className="size-3.5" /> Save Schedule
             </Button>
@@ -291,12 +286,9 @@ export function ExecutiveReportsCard() {
               <h4 className="text-sm font-semibold text-slate-900">Delivery History</h4>
               <p className="text-xs text-slate-500">Recent executive report dispatches</p>
             </div>
-            <a
-              href="/api/agents/reports/export"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
+            <button type="button" onClick={() => void downloadFromApi("/api/agents/reports/export")} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
               <Download className="size-3.5" /> CSV
-            </a>
+            </button>
           </div>
           {data.history.length === 0 ? (
             <p className="mt-3 text-xs text-slate-500">

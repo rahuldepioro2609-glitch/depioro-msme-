@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, post, put } from "../lib/api";
+import { api, post, put, downloadFromApi } from "../lib/api";
 import { timeAgo } from "../lib/format";
 import { Badge, Button, Card, Field, Input, Select, Spinner, Toggle, cx, errorText, useToast } from "./ui";
 
@@ -264,12 +264,9 @@ export function OccasionJourneysCard() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <a
-            href="/api/workflows/occasions/export"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/workflows/occasions/export")} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
             <Download className="size-3.5" /> Export Offers CSV
-          </a>
+          </button>
           <Button size="sm" variant="secondary" onClick={() => runMut.mutate(true)} loading={runMut.isPending}>
             <Sparkles className="size-3.5" /> Preview Due Offers
           </Button>

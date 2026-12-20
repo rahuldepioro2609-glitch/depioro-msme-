@@ -11,7 +11,7 @@ import {
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, Spinner, cx } from "./ui";
-import { api } from "../lib/api";
+import { api, downloadFromApi } from "../lib/api";
 
 interface BiPillarScore {
   key: string;
@@ -140,12 +140,9 @@ export function ExecutiveBiDashboardCard() {
                 </button>
               ))}
             </div>
-            <a
-              href={`/api/agents/bi/export?days=${days}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
+            <button type="button" onClick={() => void downloadFromApi(`/api/agents/bi/export?days=${days}`)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
               <Download className="size-3.5" /> Export CSV
-            </a>
+            </button>
           </div>
         </div>
       </Card>

@@ -12,7 +12,7 @@ import {
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, Card, Spinner, cx, errorText, useToast } from "./ui";
-import { api, del, post } from "../lib/api";
+import { api, del, post, downloadFromApi } from "../lib/api";
 
 type CopilotLanguage = "HINGLISH" | "ENGLISH";
 
@@ -217,12 +217,9 @@ export function GrowthCopilotCard() {
                 </button>
               ))}
             </div>
-            <a
-              href="/api/agents/copilot/export"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
+            <button type="button" onClick={() => void downloadFromApi("/api/agents/copilot/export")} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
               <Download className="size-3.5" /> CSV
-            </a>
+            </button>
             {turns.length > 0 && (
               <button
                 type="button"

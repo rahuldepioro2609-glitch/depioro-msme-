@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, ClipboardCheck, Download, RefreshCw, Sparkles, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Spinner, cx } from "./ui";
-import { api } from "../lib/api";
+import { api, downloadFromApi } from "../lib/api";
 
 interface LocalSeoCheck {
   id: string;
@@ -88,12 +88,9 @@ export function LocalSeoAuditCard() {
           <Button size="sm" variant="secondary" onClick={() => refetch()} loading={isFetching}>
             <RefreshCw className="size-3.5" /> Refresh
           </Button>
-          <a
-            href="/api/ai/local-seo-audit/export"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/ai/local-seo-audit/export")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
             <Download className="size-3.5" /> Export .md
-          </a>
+          </button>
         </div>
       </div>
 

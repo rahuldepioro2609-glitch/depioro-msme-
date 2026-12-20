@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Copy, CreditCard, Download, Globe2, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { api, post } from "../lib/api";
+import { api, post, downloadFromApi } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { dateIN } from "../lib/format";
 import type { BillingCycle, PlanCode } from "../lib/types";
@@ -147,7 +147,7 @@ export function InternationalBillingCard() {
   }
 
   function handleExportCsv() {
-    window.open("/api/billing/international/export", "_blank", "noopener,noreferrer");
+    void downloadFromApi("/api/billing/international/export");
   }
 
   const data = intlQ.data;

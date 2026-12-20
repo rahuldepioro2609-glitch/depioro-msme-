@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Compass, Download, Grid3X3, MapPin, Play, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, Input, Select, Spinner, cx, errorText, useToast } from "./ui";
-import { api, del, post } from "../lib/api";
+import { api, del, post, downloadFromApi } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 
@@ -148,12 +148,9 @@ export function GeoGridCard({ suggestedKeywords }: { suggestedKeywords: string[]
         {activeScan && (
           <div className="flex items-center gap-2">
             <Badge color={solvColor}>SoLV {activeScan.solv}%</Badge>
-            <a
-              href={`/api/ai/geogrid/${activeScan.id}/export`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
+            <button type="button" onClick={() => void downloadFromApi(`/api/ai/geogrid/${activeScan.id}/export`)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
               <Download className="size-3.5" /> CSV
-            </a>
+            </button>
           </div>
         )}
       </div>

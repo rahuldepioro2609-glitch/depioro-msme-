@@ -17,7 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useState } from "react";
-import { api, del, patch, post } from "../lib/api";
+import { api, del, patch, post, downloadFromApi } from "../lib/api";
 import { timeAgo } from "../lib/format";
 import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, cx, errorText, useToast } from "./ui";
 import {
@@ -195,12 +195,9 @@ export function WorkflowEngineCard() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <a
-            href="/api/workflows/runs/export"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/workflows/runs/export")} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
             <Download className="size-3.5" /> Export Runs CSV
-          </a>
+          </button>
           <Button size="sm" variant="secondary" onClick={() => setRecipesOpen(true)}>
             <Sparkles className="size-3.5 text-brand-500" /> Growth Recipes
           </Button>

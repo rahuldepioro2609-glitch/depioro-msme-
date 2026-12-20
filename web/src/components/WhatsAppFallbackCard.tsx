@@ -15,7 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, post, put } from "../lib/api";
+import { api, post, put, downloadFromApi } from "../lib/api";
 import { dateIN } from "../lib/format";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Field, Input, Select, Spinner, Textarea, cx, errorText, useToast } from "./ui";
@@ -461,12 +461,9 @@ export function WhatsAppFallbackCard() {
             <ShieldAlert className="size-4 text-rose-600" />
             <h4 className="text-sm font-semibold text-[#10172D]">{tr("Failed Deliveries Recovery Queue")}</h4>
           </div>
-          <a
-            href="/api/whatsapp/fallback/export"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/whatsapp/fallback/export")} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
             <Download className="size-3.5" /> {tr("Export 30d Logs CSV")}
-          </a>
+          </button>
         </div>
         {data.recentFailed.length === 0 ? (
           <p className="py-6 text-center text-xs text-slate-500">

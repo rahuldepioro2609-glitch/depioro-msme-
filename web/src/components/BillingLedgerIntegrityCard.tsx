@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Download, RefreshCw, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { api, post } from "../lib/api";
+import { api, post, downloadFromApi } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { dateIN, rupees } from "../lib/format";
 import { Badge, Button, Card, Spinner, cx, errorText, useToast } from "./ui";
@@ -69,7 +69,7 @@ export function BillingLedgerIntegrityCard() {
   }
 
   function handleExportCsv() {
-    window.open("/api/billing/reconcile/export", "_blank", "noopener,noreferrer");
+    void downloadFromApi("/api/billing/reconcile/export");
   }
 
   const report = integrityQ.data;

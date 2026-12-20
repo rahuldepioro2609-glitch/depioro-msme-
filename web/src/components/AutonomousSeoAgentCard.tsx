@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, Card, Spinner, cx, errorText, useToast } from "./ui";
-import { api, post, put } from "../lib/api";
+import { api, post, put, downloadFromApi } from "../lib/api";
 
 type SeoAgentCadence = "DAILY" | "WEEKLY" | "BIWEEKLY";
 type SeoAgentFocusArea =
@@ -362,12 +362,9 @@ export function AutonomousSeoAgentCard() {
               Send any recommendation directly to the Agent Orchestrator Approval Gate in 1 tap.
             </p>
           </div>
-          <a
-            href="/api/agents/seo/export"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/agents/seo/export")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
             <Download className="size-3.5" /> Export CSV
-          </a>
+          </button>
         </div>
 
         {actions.length === 0 ? (

@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Download, Package, RefreshCw, UploadCloud } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge, Button, Card, errorText, useToast } from "./ui";
-import { api, post } from "../lib/api";
+import { api, post, downloadFromApi } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 
 interface CatalogItemReadiness {
@@ -59,7 +59,7 @@ export function GbpCatalogCard() {
   });
 
   const exportCsv = () => {
-    window.open("/api/google/catalog/export", "_blank", "noreferrer");
+    void downloadFromApi("/api/google/catalog/export");
   };
 
   if (query.isLoading || !query.data) return null;

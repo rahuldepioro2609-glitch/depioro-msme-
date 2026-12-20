@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Download, IndianRupee, MessageSquare, Sparkles, TrendingUp } from "lucide-react";
 import { useState } from "react";
-import { api } from "../lib/api";
+import { api, downloadFromApi } from "../lib/api";
 import { dateIN } from "../lib/format";
 import { tr } from "../lib/i18n";
 import { Badge, Card, Spinner, cx } from "./ui";
@@ -87,12 +87,9 @@ export function WhatsAppAnalyticsCard() {
             </button>
           ))}
         </div>
-        <a
-          href={`/api/whatsapp/analytics/export?days=${days}`}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
+        <button type="button" onClick={() => void downloadFromApi(`/api/whatsapp/analytics/export?days=${days}`)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
           <Download className="size-3.5" /> {tr("Export Analytics CSV")}
-        </a>
+        </button>
       </div>
 
       {/* KPI Strip */}

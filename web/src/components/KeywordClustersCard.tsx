@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Layers, Plus, Sparkles } from "lucide-react";
 import { Badge, Button, Card, Spinner, cx, errorText, useToast } from "./ui";
-import { api, post } from "../lib/api";
+import { api, post, downloadFromApi } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 type KeywordIntent = "TRANSACTIONAL" | "COMMERCIAL" | "NAVIGATIONAL" | "INFORMATIONAL";
@@ -87,12 +87,9 @@ export function KeywordClustersCard() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <a
-            href="/api/ai/keywords/export"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/ai/keywords/export")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
             <Download className="size-3.5" /> Export CSV
-          </a>
+          </button>
         </div>
       </div>
 

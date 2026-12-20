@@ -11,7 +11,7 @@ import {
   Webhook,
 } from "lucide-react";
 import { useState } from "react";
-import { api, post } from "../lib/api";
+import { api, post, downloadFromApi } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { dateIN, rupees } from "../lib/format";
 import { Badge, Button, Card, Input, Spinner, cx, errorText, useToast } from "./ui";
@@ -127,7 +127,7 @@ export function RazorpaySubscriptionLifecycleCard() {
   }
 
   function handleExportCsv() {
-    window.open("/api/billing/subscriptions/webhooks/export", "_blank", "noopener,noreferrer");
+    void downloadFromApi("/api/billing/subscriptions/webhooks/export");
   }
 
   const data = webhooksQ.data;

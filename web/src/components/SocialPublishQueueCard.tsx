@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Clock, Download, RefreshCw, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, errorText, useToast } from "./ui";
-import { api, post } from "../lib/api";
+import { api, post, downloadFromApi } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { tr } from "../lib/i18n";
 
@@ -107,12 +107,9 @@ export function SocialPublishQueueCard() {
           <Button size="sm" variant="secondary" loading={queueQ.isFetching} onClick={() => queueQ.refetch()}>
             <RefreshCw className="size-3.5" /> {tr("Refresh")}
           </Button>
-          <a
-            href="/api/meta-social/queue/export"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/meta-social/queue/export")} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
             <Download className="size-3.5" /> CSV
-          </a>
+          </button>
         </div>
       </div>
 

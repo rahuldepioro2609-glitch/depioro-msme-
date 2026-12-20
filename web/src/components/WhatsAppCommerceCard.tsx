@@ -14,7 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, post, put } from "../lib/api";
+import { api, post, put, downloadFromApi } from "../lib/api";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, errorText, useToast } from "./ui";
 
@@ -192,12 +192,9 @@ export function WhatsAppCommerceCard() {
               <Store className="size-4 text-[#7657F6]" />
               <h3 className="text-sm font-semibold text-[#10172D]">{tr("WhatsApp Commerce & UPI Settings")}</h3>
             </div>
-            <a
-              href="/api/whatsapp/commerce/export"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
+            <button type="button" onClick={() => void downloadFromApi("/api/whatsapp/commerce/export")} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">
               <Download className="size-3.5" /> {tr("Export Catalog CSV")}
-            </a>
+            </button>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

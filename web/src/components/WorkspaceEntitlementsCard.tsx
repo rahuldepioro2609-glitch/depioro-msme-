@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Check, CheckCircle2, Download, Gauge, Layers, Lock, Minus, Sparkles } from "lucide-react";
-import { api } from "../lib/api";
+import { api, downloadFromApi } from "../lib/api";
 import { useBusiness } from "../lib/auth";
 import { Badge, Button, Card, cx } from "./ui";
 
@@ -122,7 +122,7 @@ export function WorkspaceEntitlementsCard() {
   const enabledCount = snap.features.filter((f) => f.enabled).length;
 
   function handleExportCsv() {
-    window.open("/api/billing/entitlements/export", "_blank", "noopener,noreferrer");
+    void downloadFromApi("/api/billing/entitlements/export");
   }
 
   return (

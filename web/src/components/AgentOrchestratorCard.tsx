@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, Card, Spinner, cx, errorText, useToast } from "./ui";
-import { api, del, post, put } from "../lib/api";
+import { api, del, post, put, downloadFromApi } from "../lib/api";
 
 type RiskLevel = "LOW" | "MEDIUM" | "HIGH";
 type AutonomyMode = "MANUAL_APPROVE_ALL" | "AUTO_LOW_RISK" | "AUTO_LOW_AND_MEDIUM";
@@ -467,12 +467,9 @@ export function AgentOrchestratorCard() {
               </p>
             </div>
           </div>
-          <a
-            href="/api/agents/orchestrator/export"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/agents/orchestrator/export")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
             <Download className="size-3.5" /> Export CSV
-          </a>
+          </button>
         </div>
 
         <div className="mt-3 grid gap-2 rounded-xl bg-slate-50 p-3 md:grid-cols-12">

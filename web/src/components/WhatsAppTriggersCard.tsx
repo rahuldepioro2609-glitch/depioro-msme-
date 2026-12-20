@@ -17,7 +17,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useState } from "react";
-import { api, post, put } from "../lib/api";
+import { api, post, put, downloadFromApi } from "../lib/api";
 import { dateIN } from "../lib/format";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Field, Input, Spinner, Textarea, cx, errorText, useToast } from "./ui";
@@ -259,12 +259,9 @@ export function WhatsAppTriggersCard() {
           >
             <Play className="size-3.5" /> {tr("Run Due Reminders & Stock Alerts")}
           </Button>
-          <a
-            href="/api/whatsapp/triggers/logs/export"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
+          <button type="button" onClick={() => void downloadFromApi("/api/whatsapp/triggers/logs/export")} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
             <Download className="size-3.5" /> {tr("Export Logs CSV")}
-          </a>
+          </button>
         </div>
       </Card>
 

@@ -11,7 +11,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useState } from "react";
-import { api, post, put } from "../lib/api";
+import { api, post, put, downloadFromApi } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { dateIN } from "../lib/format";
 import { Badge, Button, Card, Input, Modal, Spinner, cx, errorText, useToast } from "./ui";
@@ -207,7 +207,7 @@ export function CreditTopupForecastCard() {
   }
 
   function handleExportCsv() {
-    window.open("/api/billing/credits/forecast/export", "_blank", "noopener,noreferrer");
+    void downloadFromApi("/api/billing/credits/forecast/export");
   }
 
   const data = forecastQ.data;
