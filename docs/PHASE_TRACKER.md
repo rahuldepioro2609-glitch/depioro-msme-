@@ -281,6 +281,8 @@
 
 | **P182** | Secrets Encryption Audit & Key Rotation Runbook | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/keyRotation.ts` (`deriveAes256Key`, non-reversible `fingerprintKey`, versioned AES-256-GCM `encryptWithKeyring`/`decryptWithKeyring`, zero-downtime dual-key `reencryptIfNeeded`, non-leaking `auditSecretsConfiguration`) + 5 native `node:test` tests (`server/src/lib/keyRotation.test.ts`); added `tokenKeyPrevious` (`TOKEN_ENCRYPTION_KEY_PREVIOUS`) in `server/src/config.ts`, exposed `secretsAudit` on `GET /api/ready` (`server/src/app.ts`), and authored `docs/KEY_ROTATION.md` runbook. Verified: `npm test` 651/651 server tests (129 suites, 0 failures, `3.54s`), server `tsc`, web `vite build` (`1.80s`), `check-perf-budgets.mjs` passed, mobile `tsc --noEmit` (`PHASE182_ALL_BUILDS_OK`). |
 
+| **P183** | Strict CSP, HSTS, CORS Allowlist & Upload MIME/Size Validation | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/httpSecurityPolicy.ts` (`buildStrictCspDirectives`, `buildHstsHeader` with `preload` in prod, `normalizeCorsAllowlist` rejecting wildcards/malformed URLs, `isOriginAllowed`, `detectImageMimeFromMagicBytes` for PNG/JPEG/WebP/GIF, `validateUploadPayload` enforcing 5 MB limit + magic-byte MIME match, `isSafeUploadPath` traversal guard) + 5 native `node:test` tests (`server/src/lib/httpSecurityPolicy.test.ts`); wired strict CSP/HSTS/CORS into `server/src/app.ts` and upload validation + `nosniff`/`inline` headers into `server/src/services/images.ts`. Verified: `httpSecurityPolicy.test.ts` 5/5 (`94ms`), full `npm test` passed (`exit_code: 0`, 0 failures), server `tsc`, web `vite build` (`1.77s`), `check-perf-budgets.mjs` passed, mobile `tsc --noEmit` (`PHASE183_ALL_BUILDS_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -302,5 +304,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (2/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (3/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |

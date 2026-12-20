@@ -22,6 +22,7 @@ import { getGbpEcosystemPosture } from "./lib/gbpPosture.js";
 import { getLocalSeoPosture } from "./lib/localSeoPosture.js";
 import { getReputationPosture } from "./lib/reputationPosture.js";
 import { getMultiTenancyPosture } from "./lib/tenancyPosture.js";
+import { buildHstsHeader, buildStrictCspDirectives, isOriginAllowed, normalizeCorsAllowlist } from "./lib/httpSecurityPolicy.js";
 import { auditSecretsConfiguration } from "./lib/keyRotation.js";
 import { getOwaspTop10Posture, securityHardeningMiddleware } from "./lib/owaspHardening.js";
 import { cacheStore } from "./lib/cache.js";
@@ -99,26 +100,23 @@ export function createApp() {
   app.use(traceContextMiddleware());
   app.use(responseOptimizationMiddleware());
   // posters in /uploads are shown by the web/mobile apps and fetched by Facebook/Instagram
+  const hstsHeader = buildHstsHeader(config.isProd);
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: "cross-origin" },
+      hsts: hstsHeader ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
       contentSecurityPolicy: {
-        directives: {
-          // product photos can be any https link the owner pastes; posters are drawn on a canvas (data:/blob:)
-          "img-src": ["'self'", "data:", "blob:", "https:"],
-        },
+        directives: buildStrictCspDirectives(config.isProd),
       },
     }),
   );
-  // the app's own addresses are always allowed (browsers send Origin even on same-site POSTs)
-  const allowed = new Set([...config.corsOrigins, ...[config.webUrl, config.platformUrl].filter(Boolean).map((u) => new URL(u).origin)]);
+  const allowed = new Set(normalizeCorsAllowlist([...config.corsOrigins, config.webUrl, config.platformUrl]));
   app.use(
     cors({
       credentials: true,
       exposedHeaders: ["X-API-Version", "X-Request-Id"],
       origin: (origin, cb) => {
-        // allow mobile apps / curl (no origin), configured web origins, and any localhost port in development
-        if (!origin || allowed.has(origin) || (!config.isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+        if (isOriginAllowed(origin, allowed, config.isProd)) {
           return cb(null, true);
         }
         cb(new HttpError(403, "Not allowed by CORS"));

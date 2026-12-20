@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { HttpError } from "../lib/http.js";
+import { isSafeUploadPath, validateUploadPayload } from "../lib/httpSecurityPolicy.js";
 import { logger } from "../lib/logger.js";
 import { objectStorage } from "../lib/objectStorage.js";
 
@@ -29,6 +30,10 @@ function objectKeyFromPath(publicPath: string): string {
 
 /** Saves an image. Offloads binary payload to S3/R2 when configured, keeping a metadata row in StoredImage for quota & cleanup. */
 export async function storeImage(tx: Prisma.TransactionClient, img: NewImage) {
+  const validation = validateUploadPayload({ buffer: img.data, declaredMime: img.mime });
+  if (!validation.ok) {
+    throw new HttpError(400, validation.reason ?? "Invalid uploaded image.");
+  }
   if (img.postId) await tx.storedImage.deleteMany({ where: { postId: img.postId } });
   const used = (await tx.storedImage.aggregate({ where: { businessId: img.businessId }, _sum: { size: true } }))._sum.size ?? 0;
   if (used + img.data.length > MAX_BYTES_PER_BUSINESS) {
@@ -49,11 +54,14 @@ export async function storeImage(tx: Prisma.TransactionClient, img: NewImage) {
 /** GET /uploads/… serves from PostgreSQL for legacy rows or streams/redirects from S3/R2 when offloaded. */
 export async function serveStoredImage(req: Request, res: Response) {
   if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(404, "Not found");
+  if (!isSafeUploadPath(req.path)) throw new HttpError(400, "Invalid image path");
   const publicPath = `/uploads${req.path}`;
   const img = await prisma.storedImage.findUnique({ where: { path: publicPath }, select: { mime: true, data: true } });
   if (!img) throw new HttpError(404, "Not found");
 
   res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Disposition", "inline");
   if (img.data.length > 0) {
     return res.type(img.mime).send(Buffer.from(img.data));
   }
