@@ -3,7 +3,17 @@ import { Pressable, RefreshControl, ScrollView, Share, Switch, Text, TextInput, 
 import { api, post, useApi } from "../api";
 import { useAuth, useNav } from "../context";
 import { initials, prettyPhone, timeAgo } from "../format";
-import { Badge, Button, C, Card, EmptyState, ErrorBox, Input, Loading, T, s, useToast } from "../ui";
+import { Badge, Button, C, Card, EmptyState, ErrorBox, Input, Loading, Segmented, T, s, useToast } from "../ui";
+import {
+  applyReviewTemplate,
+  draftReviewReplies,
+  postReviewReplyToGoogle,
+  requestReviewsOnWhatsApp,
+  saveReviewReply,
+  syncReviewsFromGoogle,
+  type ReviewReplyTone,
+  type ReviewTemplatesResponse,
+} from "../reviews";
 import { AiPostsScreen } from "./Ai";
 
 type Section = "home" | "reviews" | "posts" | "chat";
@@ -504,7 +514,16 @@ export function ReviewsScreen() {
   const toast = useToast();
   const nav = useNav();
   const [filter, setFilter] = useState<"" | "PENDING" | "REPLIED">("");
-  const { data, loading, error, reload } = useApi<{ reviews: Review[]; counts: Record<string, number>; gbpConnected: boolean }>(`/ai/reviews${filter === "REPLIED" ? "?status=REPLIED" : ""}`, nav.version);
+  const [tone, setTone] = useState<ReviewReplyTone>("friendly");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const { data, loading, error, reload } = useApi<{
+    reviews: Review[];
+    counts: Record<string, number>;
+    gbpConnected: boolean;
+    canSync?: boolean;
+  }>(`/ai/reviews${filter === "REPLIED" ? "?status=REPLIED" : ""}`, nav.version);
+  const templatesRes = useApi<ReviewTemplatesResponse>("/ai/reviews/templates", nav.version);
   const [busy, setBusy] = useState<string | null>(null);
 
   async function act(key: string, fn: () => Promise<unknown>, msg: string) {
@@ -524,58 +543,237 @@ export function ReviewsScreen() {
   if (!data) return <Loading />;
   const list = filter === "PENDING" ? data.reviews.filter((r) => r.replyStatus !== "REPLIED") : data.reviews;
   const total = Object.values(data.counts).reduce((a, b) => a + b, 0);
+  const repliedCount = data.counts.REPLIED ?? 0;
+  const pendingCount = Math.max(0, total - repliedCount);
+  const avgRating =
+    data.reviews.length > 0
+      ? (data.reviews.reduce((sum, r) => sum + (r.rating || 0), 0) / data.reviews.length).toFixed(1)
+      : "–";
+  const quickTemplates = (templatesRes.data?.templates ?? []).slice(0, 6);
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+      {/* Phase 165: KPI strip + Sync */}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {[
+          { label: "Total", value: String(total), color: C.text },
+          { label: "Pending", value: String(pendingCount), color: pendingCount > 0 ? C.gave : C.got },
+          { label: "Replied", value: String(repliedCount), color: C.got },
+          { label: "Avg ★", value: avgRating, color: "#d97706" },
+        ].map((kpi) => (
+          <Card key={kpi.label} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 6, alignItems: "center", gap: 2 }}>
+            <Text style={{ fontSize: 18, fontWeight: "900", color: kpi.color }}>{kpi.value}</Text>
+            <T muted size={10} bold>{kpi.label}</T>
+          </Card>
+        ))}
+      </View>
+
+      {/* Phase 165: 1-Tap QR Standee Sharing Card */}
+      <Pressable onPress={() => nav.push({ name: "reviewQrStandee" })}>
+        <Card style={{ backgroundColor: C.ink, borderColor: C.ink, flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: "#14b8a626", alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ fontSize: 22 }}>📲</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 15 }}>1-Tap QR Review Standee</Text>
+            <Text style={{ color: "#ffffffb3", fontSize: 12 }}>Preview standee & share review link on WhatsApp</Text>
+          </View>
+          <Text style={{ color: C.teal, fontSize: 20, fontWeight: "800" }}>›</Text>
+        </Card>
+      </Pressable>
+
       <View style={{ flexDirection: "row", gap: 8 }}>
         {(
           [
             ["", `All (${total})`],
-            ["PENDING", "Pending"],
-            ["REPLIED", `Replied (${data.counts.REPLIED ?? 0})`],
+            ["PENDING", `Pending (${pendingCount})`],
+            ["REPLIED", `Replied (${repliedCount})`],
           ] as const
         ).map(([k, label]) => (
           <Pressable key={k} onPress={() => setFilter(k)} style={{ flex: 1, paddingVertical: 10, borderRadius: 999, alignItems: "center", backgroundColor: filter === k ? C.ink : "#fff", borderWidth: 1, borderColor: filter === k ? C.ink : C.border }}>
-            <Text style={{ fontWeight: "700", fontSize: 13, color: filter === k ? "#fff" : C.muted }}>{label}</Text>
+            <Text style={{ fontWeight: "700", fontSize: 12, color: filter === k ? "#fff" : C.muted }}>{label}</Text>
           </Pressable>
         ))}
       </View>
-      <Button title="✨ Reply all with AI" onPress={() => act("all", () => post("/ai/reviews/draft"), "AI replies ready")} loading={busy === "all"} />
-      <Button title="🙏 Ask 5 customers for a review" variant="whatsapp" onPress={() => act("ask", () => post("/ai/reviews/request", { limit: 5 }), "Review requests sent on WhatsApp")} loading={busy === "ask"} />
+
+      <Card style={{ gap: 8 }}>
+        <T muted size={11} bold>AI REPLY TONE</T>
+        <Segmented
+          value={tone}
+          onChange={setTone}
+          options={[
+            ["friendly", "Friendly"],
+            ["professional", "Professional"],
+            ["concise", "Concise"],
+          ]}
+        />
+        <View style={{ flexDirection: "row", gap: 8, marginTop: 2 }}>
+          <Button
+            small
+            title="✨ Reply all with AI"
+            onPress={() => act("all", () => draftReviewReplies({ tone }), `AI ${tone} replies ready`)}
+            loading={busy === "all"}
+            style={{ flex: 1 }}
+          />
+          {data.canSync && (
+            <Button
+              small
+              variant="secondary"
+              title="↻ Sync"
+              loading={busy === "sync"}
+              onPress={() => act("sync", () => syncReviewsFromGoogle(), "Reviews synced from Google")}
+            />
+          )}
+        </View>
+        <Button
+          small
+          title="🙏 Ask 5 customers for a review"
+          variant="whatsapp"
+          onPress={() => act("ask", () => requestReviewsOnWhatsApp(5), "Review requests sent on WhatsApp")}
+          loading={busy === "ask"}
+        />
+      </Card>
+
       {list.length === 0 && (
         <EmptyState icon="💬" title="No reviews in this view" subtitle="Ask recent customers for a Google review on WhatsApp to build trust." />
       )}
-      {list.map((r) => (
-        <Card key={r.id}>
-          <View style={s.between}>
-            <T bold>{r.author}</T>
-            <Text style={{ color: "#f59e0b" }}>{"★".repeat(r.rating)}</Text>
-          </View>
-          {!!r.text && <T style={{ marginTop: 4 }}>{r.text}</T>}
-          {r.reply ? (
-            <View style={{ marginTop: 10, backgroundColor: C.brandSoft, borderRadius: 12, padding: 10 }}>
-              <T size={12} bold style={{ color: C.brandDark }}>
-                {r.replyStatus === "REPLIED" ? "Your reply" : "AI reply draft"}
-              </T>
-              <T size={13} style={{ marginTop: 2 }}>
-                {r.reply}
-              </T>
+      {list.map((r) => {
+        const isEditing = editingId === r.id;
+        return (
+          <Card key={r.id}>
+            <View style={s.between}>
+              <T bold>{r.author}</T>
+              <Text style={{ color: "#f59e0b" }}>{"★".repeat(r.rating)}</Text>
             </View>
-          ) : null}
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-            {r.replyStatus !== "REPLIED" && (
-              <Button small variant="secondary" title={r.reply ? "Rewrite" : "✨ Reply with AI"} loading={busy === r.id} onPress={() => act(r.id, () => post("/ai/reviews/draft", { ids: [r.id] }), "AI reply ready")} />
+            {!!r.text && <T style={{ marginTop: 4 }}>{r.text}</T>}
+
+            {isEditing ? (
+              <View style={{ marginTop: 10, gap: 8 }}>
+                <TextInput
+                  value={draftText}
+                  onChangeText={setDraftText}
+                  multiline
+                  placeholder="Write your reply..."
+                  placeholderTextColor={C.faint}
+                  style={[s.input, { minHeight: 84, textAlignVertical: "top", marginBottom: 0 }]}
+                />
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Button
+                    small
+                    title="Save draft"
+                    loading={busy === `s${r.id}`}
+                    disabled={!draftText.trim()}
+                    onPress={() =>
+                      act(
+                        `s${r.id}`,
+                        async () => {
+                          await saveReviewReply(r.id, draftText.trim(), "DRAFTED");
+                          setEditingId(null);
+                        },
+                        "Reply draft saved",
+                      )
+                    }
+                    style={{ flex: 1 }}
+                  />
+                  {data.gbpConnected && !!r.googleName && (
+                    <Button
+                      small
+                      variant="success"
+                      title="Post"
+                      loading={busy === `pg${r.id}`}
+                      disabled={!draftText.trim()}
+                      onPress={() =>
+                        act(
+                          `pg${r.id}`,
+                          async () => {
+                            await postReviewReplyToGoogle(r.id, draftText.trim());
+                            setEditingId(null);
+                          },
+                          "Reply posted on Google ✅",
+                        )
+                      }
+                    />
+                  )}
+                  <Button small variant="secondary" title="Cancel" onPress={() => setEditingId(null)} />
+                </View>
+              </View>
+            ) : r.reply ? (
+              <View style={{ marginTop: 10, backgroundColor: C.brandSoft, borderRadius: 12, padding: 10 }}>
+                <T size={12} bold style={{ color: C.brandDark }}>
+                  {r.replyStatus === "REPLIED" ? "Your reply" : "AI reply draft"}
+                </T>
+                <T size={13} style={{ marginTop: 2 }}>
+                  {r.reply}
+                </T>
+              </View>
+            ) : null}
+
+            {quickTemplates.length > 0 && r.replyStatus !== "REPLIED" && !isEditing && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginTop: 10 }}>
+                {quickTemplates.map((tpl) => (
+                  <Pressable
+                    key={tpl.id}
+                    disabled={busy === `tpl${r.id}${tpl.id}`}
+                    onPress={() =>
+                      act(`tpl${r.id}${tpl.id}`, () => applyReviewTemplate(tpl.id, r.id), `Applied "${tpl.name}"`)
+                    }
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: "#dbe2ee",
+                      backgroundColor: "#f8fafc",
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: C.muted }}>⚡ {tpl.name}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
             )}
-            {!!r.reply && data.gbpConnected && !!r.googleName && r.replyStatus !== "REPLIED" && (
-              <Button small title="Post to Google" loading={busy === `g${r.id}`} onPress={() => act(`g${r.id}`, () => post(`/ai/reviews/${r.id}/post-reply`, { reply: r.reply }), "Reply posted on Google ✅")} />
+
+            {!isEditing && (
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                {r.replyStatus !== "REPLIED" && (
+                  <Button
+                    small
+                    variant="secondary"
+                    title={r.reply ? "Rewrite" : "✨ Reply with AI"}
+                    loading={busy === r.id}
+                    onPress={() => act(r.id, () => draftReviewReplies({ ids: [r.id], tone }), "AI reply ready")}
+                  />
+                )}
+                <Button
+                  small
+                  variant="secondary"
+                  title={r.reply ? "Edit" : "Write"}
+                  onPress={() => {
+                    setEditingId(r.id);
+                    setDraftText(r.reply ?? "");
+                  }}
+                />
+                {!!r.reply && data.gbpConnected && !!r.googleName && r.replyStatus !== "REPLIED" && (
+                  <Button
+                    small
+                    title="Post to Google"
+                    loading={busy === `g${r.id}`}
+                    onPress={() => act(`g${r.id}`, () => postReviewReplyToGoogle(r.id, r.reply!), "Reply posted on Google ✅")}
+                  />
+                )}
+                {!!r.reply && <Button small variant="secondary" title="Copy / share" onPress={() => Share.share({ message: r.reply! })} />}
+                {!!r.reply && r.replyStatus !== "REPLIED" && !(data.gbpConnected && r.googleName) && (
+                  <Button
+                    small
+                    title="✓ Mark replied"
+                    loading={busy === `m${r.id}`}
+                    onPress={() => act(`m${r.id}`, () => saveReviewReply(r.id, r.reply!, "REPLIED"), "Marked as replied")}
+                  />
+                )}
+              </View>
             )}
-            {!!r.reply && <Button small variant="secondary" title="Copy / share" onPress={() => Share.share({ message: r.reply! })} />}
-            {!!r.reply && r.replyStatus !== "REPLIED" && !(data.gbpConnected && r.googleName) && (
-              <Button small title="✓ Mark replied" loading={busy === `m${r.id}`} onPress={() => act(`m${r.id}`, () => api(`/ai/reviews/${r.id}`, { method: "PUT", body: { replyStatus: "REPLIED", reply: r.reply } }), "Marked as replied")} />
-            )}
-          </View>
-        </Card>
-      ))}
+          </Card>
+        );
+      })}
     </ScrollView>
   );
 }

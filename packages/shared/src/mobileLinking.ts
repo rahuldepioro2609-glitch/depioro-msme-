@@ -30,7 +30,13 @@ export type MobileRoute =
   | { name: "competitors" }
   | { name: "aiPosts"; occasion?: string }
   | { name: "inbox"; section?: "whatsapp" | "crm"; threadId?: string; leadId?: string }
-  | { name: "posterStudio"; headline?: string; subtext?: string; badge?: string };
+  | { name: "posterStudio"; headline?: string; subtext?: string; badge?: string }
+  | {
+      name: "reviewQrStandee";
+      format?: "A4_POSTER" | "A5_TENT" | "COUNTER_CARD" | "RECEIPT_STICKER";
+      theme?: "emerald" | "midnight" | "royal" | "saffron" | "minimal";
+      language?: "hinglish" | "hindi" | "english";
+    };
 
 export interface MobileNavSnapshot {
   tab: MobileTab;
@@ -66,6 +72,7 @@ export const MOBILE_ROUTE_TITLES: Record<MobileRoute["name"], string> = {
   aiPosts: "AI posts",
   inbox: "Inbox (WhatsApp & CRM)",
   posterStudio: "Poster Studio",
+  reviewQrStandee: "QR Review Standee",
 };
 
 export const MOBILE_TAB_TITLES: Record<MobileTab, string> = {
@@ -112,6 +119,7 @@ export const MOBILE_LINKING_SCREENS = {
   competitors: "competitors",
   inbox: "inbox",
   posterStudio: "poster-studio",
+  reviewQrStandee: "reviews/qr-standee",
 } as const;
 
 function sanitizeSegment(raw: string | undefined): string {
@@ -186,7 +194,25 @@ export function parseMobileDeepLink(rawUrl: string | null | undefined): ParsedMo
     return { kind: "tab", tab: "home", path: "/home", sourceUrl: input };
   }
 
-  if (first === "reviews") {
+  if (first === "reviews" || first === "qr-standee") {
+    const sub = first === "qr-standee" ? "qr-standee" : (secondRaw ?? "").toLowerCase();
+    if (sub === "qr-standee" || sub === "qr" || sub === "standee") {
+      const f = params.get("format");
+      const t = params.get("theme");
+      const l = params.get("language");
+      const format =
+        f === "A4_POSTER" || f === "A5_TENT" || f === "COUNTER_CARD" || f === "RECEIPT_STICKER" ? f : undefined;
+      const theme =
+        t === "emerald" || t === "midnight" || t === "royal" || t === "saffron" || t === "minimal" ? t : undefined;
+      const language = l === "hinglish" || l === "hindi" || l === "english" ? l : undefined;
+      const route: MobileRoute = {
+        name: "reviewQrStandee",
+        ...(format ? { format } : {}),
+        ...(theme ? { theme } : {}),
+        ...(language ? { language } : {}),
+      };
+      return { kind: "route", tab: "reviews", route, path: buildRoutePath({ route }), sourceUrl: input };
+    }
     return { kind: "tab", tab: "reviews", path: "/reviews", sourceUrl: input };
   }
   if (first === "posts" || first === "studio") {
@@ -428,6 +454,13 @@ export function buildRoutePath(target: { tab: MobileTab } | { route: MobileRoute
       if (r.subtext) parts.push(`subtext=${encodeURIComponent(r.subtext)}`);
       if (r.badge) parts.push(`badge=${encodeURIComponent(r.badge)}`);
       return parts.length ? `/poster-studio?${parts.join("&")}` : "/poster-studio";
+    }
+    case "reviewQrStandee": {
+      const parts: string[] = [];
+      if (r.format) parts.push(`format=${encodeURIComponent(r.format)}`);
+      if (r.theme) parts.push(`theme=${encodeURIComponent(r.theme)}`);
+      if (r.language) parts.push(`language=${encodeURIComponent(r.language)}`);
+      return parts.length ? `/reviews/qr-standee?${parts.join("&")}` : "/reviews/qr-standee";
     }
   }
 }

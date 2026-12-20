@@ -14,6 +14,7 @@ import { CompetitorsScreen, GoogleAuditScreen, KeywordsScreen, MarketingHome, Po
 import { AutomationScreen, BillingScreen, CampaignScreen, MoreScreen, OrdersScreen, ProductsScreen, SupportScreen } from "./src/screens/More";
 import { InboxScreen } from "./src/screens/Inbox";
 import { PosterStudioScreen } from "./src/screens/PosterStudio";
+import { ReviewQrStandeeScreen } from "./src/screens/ReviewQrStandee";
 import { SecurityScreen } from "./src/screens/Security";
 import { C, ToastProvider } from "./src/ui";
 
@@ -68,6 +69,8 @@ function renderRoute(r: Route) {
       return <InboxScreen initialSection={r.section} initialThreadId={r.threadId} initialLeadId={r.leadId} />;
     case "posterStudio":
       return <PosterStudioScreen initialHeadline={r.headline} initialSubtext={r.subtext} initialBadge={r.badge} />;
+    case "reviewQrStandee":
+      return <ReviewQrStandeeScreen initialFormat={r.format} initialTheme={r.theme} initialLanguage={r.language} />;
   }
 }
 
