@@ -287,6 +287,8 @@
 
 | **P185** | WCAG 2.1 AA Accessibility Audit | Yes | Yes | Yes | Yes | Added global `@media (prefers-reduced-motion: reduce)` rule in `web/src/index.css`; built zero-dependency `server/src/lib/accessibilityAudit.ts` (exact WCAG 2.1 relative luminance & contrast ratio math, `auditDepioroThemeTokens` verifying all 10 light/dark token pairs pass AA `>= 4.5:1`, `auditHtmlA11y` verifying `lang`, `<title>`, and zoom-safe viewport) + 3 native `node:test` tests (`server/src/lib/accessibilityAudit.test.ts`); documented audit & deferred staging VoiceOver/NVDA + P187 axe checks in `docs/ACCESSIBILITY_AUDIT.md`. Verified: `accessibilityAudit.test.ts` 3/3 (`152ms`), server `tsc`, web `vite build` (`1.97s`), `check-perf-budgets.mjs` passed (`totalCssRawKb: 107.24 / 140`), mobile `tsc --noEmit` (`PHASE185_ALL_BUILDS_OK`). |
 
+| **P186** | Backend Unit & Integration Test Suite (>=80% Critical Path Coverage) | Yes | Yes | Yes | Yes | Added `verify:security` (12 critical-path suites) and native `test:coverage` (`--experimental-test-coverage`) scripts in `server/package.json` (zero new dependencies); measured verified coverage across core security/auth/tenancy/billing modules (`keyRotation.ts` 100%, `rbac.ts` 100%, `cookies.ts` 99.42%, `dataPrivacy.ts` 99.40%, `httpSecurityPolicy.ts` 98.76%, `rateLimit.ts` 97.96%, `owaspHardening.ts` 97.53%, `accessibilityAudit.ts` 97.46%, `tenancyPosture.ts` 92.65%, `atomicBilling.ts` 92.26%, `totp.ts` 92.06%, `apiKeys.ts` 86.87%, `invites.ts` 81.97%); documented report & deferred ephemeral-Postgres integration tests in `docs/TEST_COVERAGE.md`. Verified: `verify:security` passed (`exit_code: 0`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -308,5 +310,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (5/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (6/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
