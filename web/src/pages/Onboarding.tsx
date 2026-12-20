@@ -13,7 +13,7 @@ const CATEGORIES = ["Restaurant / Cafe", "Hotel / Guest House", "Kirana / Genera
 export function OnboardingPage() {
   const { setBusiness, logout, user } = useAuth();
   const { data: meta } = useMeta();
-  const [form, setForm] = useState({ name: "", ownerName: user?.name ?? "", category: CATEGORIES[0], city: "", stateCode: "08", gstin: "", upiId: "" });
+  const [form, setForm] = useState({ name: "", ownerName: user?.name ?? "", phone: user?.phone ?? "", category: CATEGORIES[0], city: "", stateCode: "08", gstin: "", upiId: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
@@ -43,6 +43,9 @@ export function OnboardingPage() {
         <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
           <Field label={tr("Business name *")} className="sm:col-span-2">
             <Input required autoFocus placeholder={tr("e.g. Sharma Kirana Store")} value={form.name} onChange={set("name")} />
+          </Field>
+          <Field label={tr("Business phone / WhatsApp *")} className="sm:col-span-2">
+            <Input required type="tel" inputMode="tel" placeholder="9876543210" value={form.phone} onChange={set("phone")} />
           </Field>
           <Field label={tr("Your name")}>
             <Input placeholder={tr("Owner name")} value={form.ownerName} onChange={set("ownerName")} />
