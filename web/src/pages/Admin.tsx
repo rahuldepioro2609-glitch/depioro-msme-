@@ -25,6 +25,7 @@ import {
 import { useDeferredValue, useState } from "react";
 import { Link } from "react-router-dom";
 import { AdminControlPlaneCard } from "../components/AdminControlPlaneCard";
+import { AdminAiMonitorCard } from "../components/AdminAiMonitorCard";
 import { AdminFeatureFlagsCard } from "../components/AdminFeatureFlagsCard";
 import { AdminRevenueMetricsCard } from "../components/AdminRevenueMetricsCard";
 import { Logo } from "../components/Logo";
@@ -54,6 +55,7 @@ type Section =
   | "control-plane"
   | "revenue-metrics"
   | "feature-flags"
+  | "ai-monitor"
   | "users"
   | "businesses"
   | "subscriptions"
@@ -72,6 +74,7 @@ const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "control-plane", label: "Control Plane", icon: ShieldAlert },
   { id: "revenue-metrics", label: "Revenue & AI Margin", icon: TrendingUp },
   { id: "feature-flags", label: "Feature Flags", icon: Flag },
+  { id: "ai-monitor", label: "AI Cost Monitor", icon: Cpu },
   { id: "users", label: "Users", icon: Users },
   { id: "businesses", label: "Businesses", icon: Building2 },
   { id: "subscriptions", label: "Subscriptions", icon: PackageCheck },
@@ -195,6 +198,7 @@ export function AdminPage() {
           {section === "control-plane" && <AdminControlPlaneCard />}
           {section === "revenue-metrics" && <AdminRevenueMetricsCard />}
           {section === "feature-flags" && <AdminFeatureFlagsCard />}
+          {section === "ai-monitor" && <AdminAiMonitorCard />}
           {section === "users" && <UsersSection />}
           {section === "businesses" && <BusinessesSection />}
           {section === "subscriptions" && <SubscriptionsSection />}

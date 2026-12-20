@@ -33,6 +33,13 @@ import {
   validateFeatureFlagInput,
   type FeatureFlagRecord,
 } from "../lib/adminFeatureFlags.js";
+import {
+  AI_PROVIDER_BUDGET_KEY,
+  computeAiProviderUsageReport,
+  formatAiMonitorCsv,
+  normalizeAiMonitorWindow,
+  normalizeAiProviderBudget,
+} from "../lib/adminAiMonitor.js";
 import { HttpError, notFound, param } from "../lib/http.js";
 import { pageQuery } from "../lib/validate.js";
 import { adjustCredits, adjustCreditsInTx, DEFAULT_CREDIT_COSTS, getCreditCosts } from "../services/credits.js";
@@ -1333,4 +1340,98 @@ adminRouter.post("/feature-flags/:key/evaluate", async (req, res) => {
   }
 
   res.json(evaluateFeatureFlag(flag, { businessId: body.businessId, planCode }));
+});
+
+// 15. P154 — AI Provider Cost & Token Usage Monitor
+async function buildLiveAiMonitorReport(rawWindow: unknown) {
+  const windowDays = normalizeAiMonitorWindow(rawWindow);
+  const now = new Date();
+  const windowStart = new Date(now.getTime() - windowDays * DAY);
+
+  const [ledgerRows, budgetSetting] = await Promise.all([
+    prisma.aiCreditLedger.findMany({
+      where: { createdAt: { gte: windowStart } },
+      select: {
+        businessId: true,
+        delta: true,
+        reason: true,
+        meta: true,
+        createdAt: true,
+        business: { select: { name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5000,
+    }),
+    prisma.systemSetting.findUnique({ where: { key: AI_PROVIDER_BUDGET_KEY } }),
+  ]);
+
+  const activeProvider = config.ai.geminiApiKey ? "gemini" : aiLive() ? "claude" : "mock";
+  const activeModel = config.ai.geminiApiKey ? config.ai.geminiModel : config.ai.model;
+
+  return computeAiProviderUsageReport({
+    now,
+    windowDays,
+    activeProvider,
+    activeModel,
+    budget: normalizeAiProviderBudget(budgetSetting?.value),
+    ledgerRows: ledgerRows.map((r) => ({
+      businessId: r.businessId,
+      businessName: r.business.name,
+      delta: r.delta,
+      reason: r.reason,
+      meta: r.meta,
+      createdAt: r.createdAt,
+    })),
+  });
+}
+
+adminRouter.get("/ai-monitor", async (req, res) => {
+  const report = await buildLiveAiMonitorReport(req.query.window);
+  res.json(report);
+});
+
+adminRouter.put("/ai-monitor/budget", async (req, res) => {
+  const body = z
+    .object({
+      monthlyBudgetPaise: z.number().int().min(10_000).max(1_000_000_000),
+      alertThresholdPct: z.number().int().min(10).max(100),
+      usdToInr: z.number().int().min(50).max(150),
+    })
+    .parse(req.body);
+
+  const normalized = normalizeAiProviderBudget(body);
+  await prisma.$transaction([
+    prisma.systemSetting.upsert({
+      where: { key: AI_PROVIDER_BUDGET_KEY },
+      update: { value: normalized as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+      create: { key: AI_PROVIDER_BUDGET_KEY, value: normalized as unknown as Prisma.InputJsonValue, updatedById: req.userId },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: req.userId,
+        action: "ADMIN_AI_BUDGET_UPDATED",
+        targetType: "SystemSetting",
+        targetId: AI_PROVIDER_BUDGET_KEY,
+        meta: normalized as unknown as Prisma.InputJsonValue,
+      },
+    }),
+  ]);
+
+  res.json({ ok: true, budget: normalized });
+});
+
+adminRouter.get("/ai-monitor/export", async (req, res) => {
+  const report = await buildLiveAiMonitorReport(req.query.window);
+  const csv = formatAiMonitorCsv(report);
+  await prisma.auditLog.create({
+    data: {
+      actorId: req.userId,
+      action: "ADMIN_AI_MONITOR_EXPORTED",
+      targetType: "AiCreditLedger",
+      meta: { windowDays: report.windowDays, totalCalls: report.kpis.totalCalls },
+    },
+  });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="depioro-ai-monitor-${report.windowDays}d.csv"`);
+  res.send(csv);
 });

@@ -4247,6 +4247,52 @@ export function buildOpenApiSpec(serverUrl: string) {
           responses: { "200": { description: "Evaluation decision, bucket, and reason" } },
         },
       },
+      "/admin/ai-monitor": {
+        get: {
+          tags: ["Admin"],
+          summary: "Get AI provider cost, token usage, refund rate, and budget utilization",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "window", in: "query", schema: { type: "integer", enum: [7, 30, 90], default: 30 } },
+          ],
+          responses: { "200": { description: "AI provider usage and cost report" } },
+        },
+      },
+      "/admin/ai-monitor/budget": {
+        put: {
+          tags: ["Admin"],
+          summary: "Update monthly AI budget, alert threshold %, and USD/INR rate",
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["monthlyBudgetPaise", "alertThresholdPct", "usdToInr"],
+                  properties: {
+                    monthlyBudgetPaise: { type: "integer", minimum: 10000, maximum: 1000000000 },
+                    alertThresholdPct: { type: "integer", minimum: 10, maximum: 100 },
+                    usdToInr: { type: "integer", minimum: 50, maximum: 150 },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Budget configuration updated and audited" } },
+        },
+      },
+      "/admin/ai-monitor/export": {
+        get: {
+          tags: ["Admin"],
+          summary: "Export AI provider cost & token usage report as CSV",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "window", in: "query", schema: { type: "integer", enum: [7, 30, 90], default: 30 } },
+          ],
+          responses: { "200": { description: "OWASP formula-safe CSV download" } },
+        },
+      },
       "/webhooks/whatsapp": {
         get: {
           tags: ["Webhooks"],
