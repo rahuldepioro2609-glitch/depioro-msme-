@@ -125,7 +125,7 @@ function ActivateBanner({ onActivate }: { onActivate: () => void }) {
   return (
     <div className="bg-night-gradient relative overflow-hidden rounded-3xl p-5 text-white shadow-lg">
       <div className="bg-brand-gradient pointer-events-none absolute -right-10 -top-10 size-40 rounded-full opacity-20 blur-2xl" />
-      <div className="relative flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+      <div className="relative flex flex-col gap-3 xl:flex-row xl:items-center xl:gap-4">
         <div className="flex min-w-0 flex-1 gap-3">
           <span className="bg-brand-gradient flex size-11 shrink-0 items-center justify-center rounded-2xl text-ink-900">
             <Sparkles className="size-5" />

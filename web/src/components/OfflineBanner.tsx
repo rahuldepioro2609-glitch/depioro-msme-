@@ -34,7 +34,7 @@ export function OfflineBanner() {
       aria-live="polite"
       className={
         online
-          ? "no-print fixed bottom-24 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-lg sm:bottom-6"
+          ? "no-print fixed left-1/2 top-16 z-[70] flex -translate-x-1/2 items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-lg sm:bottom-6 sm:top-auto"
           : "no-print sticky top-0 z-[70] flex items-center justify-center gap-2 bg-amber-500 px-4 py-2 text-xs font-semibold text-amber-950 shadow-sm"
       }
     >

@@ -106,12 +106,11 @@ export function HelpButton({ dark }: { dark?: boolean }) {
         aria-label={tr("Help")}
         className={cx(
           "flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition",
-          // on very narrow phones only the icon shows, so the business name keeps its room
-          dark ? "w-9 bg-white/10 text-white hover:bg-white/20 min-[360px]:w-auto min-[360px]:px-3" : "border border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50",
+          dark ? "w-9 bg-white/10 text-white hover:bg-white/20 sm:w-auto sm:px-3" : "border border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50",
         )}
       >
         <CircleHelp className="size-4" />
-        <span className={cx(dark && "hidden min-[360px]:inline")}>{tr("Help")}</span>
+        <span className={cx(dark && "hidden sm:inline")}>{tr("Help")}</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={tr("Help")}>
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200">

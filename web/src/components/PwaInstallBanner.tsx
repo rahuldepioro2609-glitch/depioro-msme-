@@ -71,10 +71,10 @@ export function PwaInstallBanner() {
     return (
       <div
         role="status"
-        className="no-print fixed bottom-20 right-4 z-[65] flex items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-950 px-4 py-3 text-xs font-medium text-white shadow-xl sm:bottom-6"
+        className="no-print fixed left-3 right-3 top-16 z-[65] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-950 px-4 py-3 text-xs font-medium text-white shadow-xl sm:bottom-6 sm:left-auto sm:right-6 sm:top-auto"
       >
         <RefreshCw className="size-4 shrink-0 text-indigo-300" />
-        <span>A new version of DEPIORO AI is ready.</span>
+        <span className="flex-1">A new version of DEPIORO AI is ready.</span>
         <button
           type="button"
           onClick={handleApplyUpdate}
@@ -92,7 +92,7 @@ export function PwaInstallBanner() {
     <div
       role="region"
       aria-label="Install DEPIORO AI"
-      className="no-print fixed bottom-20 left-4 right-4 z-[64] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:bottom-6 sm:left-auto sm:right-6"
+      className="no-print fixed left-3 right-3 top-16 z-[64] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:bottom-6 sm:left-auto sm:right-6 sm:top-auto"
     >
       <div className="flex min-w-0 items-center gap-3">
         <img src="/brand/pwa-192.png" alt="DEPIORO AI" className="size-9 shrink-0 rounded-xl" />

@@ -65,6 +65,7 @@ import { Button, Field, Input, Kbd, Modal, PageSkeleton, cx, errorText, useToast
 
 interface NavItem {
   label: string;
+  mobileLabel?: string;
   icon: React.ElementType;
   tab?: AiTab;
   to?: string;
@@ -76,14 +77,14 @@ interface NavItem {
 const SIDEBAR_STORAGE_KEY = "depioro.sidebar.collapsed";
 
 const OVERVIEW: NavItem[] = [
-  { label: tr("Home"), icon: House, tab: "overview" },
+  { label: tr("Home"), mobileLabel: tr("Home"), icon: House, tab: "overview" },
   { label: tr("DEPIORO AI Gemini"), icon: Bot, tab: "assistant" },
 ];
 
 const MARKETING: NavItem[] = [
-  { label: tr("Create Post & Poster"), icon: Wand2, tab: "posts", permission: "workspace.marketing.manage", allowViewer: true },
-  { label: tr("WhatsApp Campaigns"), icon: Megaphone, to: "/marketing", permission: "workspace.marketing.manage", allowViewer: true },
-  { label: tr("Google Reviews"), icon: MessageSquareReply, tab: "reviews", badge: "reviews", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Create Post & Poster"), mobileLabel: tr("Posts"), icon: Wand2, tab: "posts", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("WhatsApp Campaigns"), mobileLabel: tr("WhatsApp"), icon: Megaphone, to: "/marketing", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Google Reviews"), mobileLabel: tr("Reviews"), icon: MessageSquareReply, tab: "reviews", badge: "reviews", permission: "workspace.marketing.manage", allowViewer: true },
   { label: tr("Google Profile"), icon: MapPin, tab: "google", permission: "workspace.marketing.manage", allowViewer: true },
   { label: tr("Google Updates"), icon: CalendarPlus, tab: "gposts", permission: "workspace.marketing.manage", allowViewer: true },
 ];
@@ -97,7 +98,7 @@ const ADVANCED_MARKETING: NavItem[] = [
 
 const STORE_CUSTOMERS: NavItem[] = [
   { label: tr("Customers"), icon: Users, to: "/customers", permission: "workspace.operations.write", allowViewer: true },
-  { label: tr("Online Store"), icon: Globe, to: "/store", permission: "workspace.marketing.manage", allowViewer: true },
+  { label: tr("Online Store"), mobileLabel: tr("Store"), icon: Globe, to: "/store", permission: "workspace.marketing.manage", allowViewer: true },
   { label: tr("Products"), icon: Package, to: "/products", permission: "workspace.operations.write", allowViewer: true },
   { label: tr("Orders"), icon: ShoppingBag, to: "/orders", badge: "orders", permission: "workspace.operations.write", allowViewer: true },
 ];
@@ -523,7 +524,7 @@ export function Layout() {
         <button
           type="button"
           onClick={() => setActivityOpen(true)}
-          className="rounded-lg p-1.5 text-white/80 hover:bg-white/10 hover:text-white"
+          className="hidden rounded-lg p-1.5 text-white/80 hover:bg-white/10 hover:text-white sm:inline-flex"
           title="Workspace Activity"
           aria-label="Workspace Activity"
         >
@@ -639,7 +640,7 @@ export function Layout() {
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 px-4 pb-28 pt-5 outline-none sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
+        <main id="main-content" tabIndex={-1} className="flex-1 px-4 pb-32 pt-5 outline-none sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
           <div key={`${business.id}:${location.pathname}`} className="mx-auto max-w-6xl">
             <PlatformBannerBar />
             <EmailVerifyBanner />
@@ -653,16 +654,16 @@ export function Layout() {
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 bg-night pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-white/10 bg-night pb-[env(safe-area-inset-bottom)] lg:hidden">
         {BOTTOM.map((n) => (
           <Link
             key={n.label}
             to={hrefOf(n)}
-            className={cx("relative mx-0.5 my-1.5 flex flex-col items-center gap-1 rounded-2xl px-0.5 py-1.5 text-[10px] font-semibold", isActive(n) ? "bg-white/10 text-white" : "text-white/65")}
+            className={cx("relative mx-0.5 my-1.5 flex h-13 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold", isActive(n) ? "bg-white/12 text-white" : "text-white/65")}
           >
-            <n.icon className="size-5" />
-            <span className="line-clamp-2 w-full px-0.5 text-center leading-[1.15]">{n.label}</span>
-            {n.badge && badges[n.badge] > 0 && <span className="absolute right-[22%] top-1 size-2 rounded-full bg-red-500" />}
+            <n.icon className="size-[19px] shrink-0" />
+            <span className="w-full truncate text-center leading-none">{n.mobileLabel ?? n.label}</span>
+            {n.badge && badges[n.badge] > 0 && <span className="absolute right-[22%] top-1.5 size-2 rounded-full bg-red-500" />}
           </Link>
         ))}
       </nav>

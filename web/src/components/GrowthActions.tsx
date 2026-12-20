@@ -61,17 +61,17 @@ export function GrowthActionsBar() {
   const next = data.actions.find((a) => !a.done);
   return (
     <>
-      <div className="pointer-events-none sticky bottom-20 z-20 mt-6 flex items-center justify-center gap-2 lg:bottom-6">
+      <div className="mt-6 flex items-center justify-center gap-2 lg:pointer-events-none lg:sticky lg:bottom-6 lg:z-20 lg:pr-36">
         <button
           onClick={() => setOpen(true)}
-          className="bg-night-gradient pointer-events-auto flex min-w-0 max-w-md flex-1 items-center gap-2 rounded-full py-2 pl-2 pr-3 text-left text-white shadow-xl ring-1 ring-white/10 transition hover:scale-[1.01] min-[360px]:gap-3 min-[360px]:pr-4"
+          className="bg-night-gradient pointer-events-auto flex min-w-0 max-w-md flex-1 items-center gap-2 rounded-full py-2 pl-2 pr-3 text-left text-white shadow-lg ring-1 ring-white/10 transition hover:scale-[1.01] sm:gap-3 sm:pr-4"
           aria-label={tr("Growth actions: {a} of {b} done this week", { a: data.done, b: total })}
         >
-          <span className="bg-brand-gradient flex size-9 shrink-0 items-center justify-center rounded-full text-ink-900 min-[360px]:size-10">
-            <Zap className="size-5" />
+          <span className="bg-brand-gradient flex size-9 shrink-0 items-center justify-center rounded-full text-ink-900">
+            <Zap className="size-4.5" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="flex items-baseline gap-1 whitespace-nowrap text-sm font-bold">
+            <span className="flex items-baseline gap-1 whitespace-nowrap text-xs font-bold sm:text-sm">
               <span className="truncate">{tr("Growth action")}</span>
               <span className="shrink-0 text-teal-accent">
                 {data.done}/{total}
@@ -79,15 +79,15 @@ export function GrowthActionsBar() {
             </span>
             <span className="block truncate text-[11px] text-white/65">{next ? tr("Next: {t}", { t: tr(next.title) }) : tr("All done this week 🎉")}</span>
           </span>
-          <ChevronRight className="hidden size-4 shrink-0 text-white/60 min-[360px]:block" />
+          <ChevronRight className="size-4 shrink-0 text-white/60" />
         </button>
         <button
           onClick={() => setAsking(true)}
-          className="bg-brand-gradient pointer-events-auto flex size-12 shrink-0 items-center justify-center rounded-full text-ink-900 shadow-xl ring-4 ring-white transition hover:scale-105 min-[360px]:size-14"
+          className="bg-brand-gradient pointer-events-auto flex size-11 shrink-0 items-center justify-center rounded-full text-ink-900 shadow-lg ring-2 ring-white transition hover:scale-105 sm:size-12"
           aria-label={tr("Ask Depioro AI by voice")}
           title={tr("Ask Depioro AI by voice")}
         >
-          <Mic className="size-6" />
+          <Mic className="size-5" />
         </button>
       </div>
       <GrowthActionsModal open={open} onClose={() => setOpen(false)} />

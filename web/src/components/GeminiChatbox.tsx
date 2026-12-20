@@ -227,7 +227,7 @@ export function GeminiChatbox() {
   const mode = statusQ.data?.mode ?? "mock";
 
   return (
-    <div className="no-print fixed bottom-20 right-4 z-40 lg:bottom-6 lg:right-6">
+    <div className="no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-40 lg:bottom-5 lg:right-5">
       {!open ? (
         <button
           type="button"
@@ -235,17 +235,18 @@ export function GeminiChatbox() {
             setOpen(true);
             setMinimized(false);
           }}
-          className="bg-brand-gradient flex items-center gap-2.5 rounded-full px-4 py-3 text-sm font-bold text-white shadow-lg ring-4 ring-brand-500/15 transition hover:brightness-105"
+          className="bg-brand-gradient relative flex size-11 items-center justify-center gap-1.5 rounded-full text-xs font-bold text-white shadow-lg ring-2 ring-white/80 transition hover:brightness-105 sm:h-10 sm:w-auto sm:px-3.5"
           aria-label="Open DEPIORO AI Gemini chatbox"
+          title="DEPIORO AI Gemini"
         >
-          <Sparkles className="size-4" />
-          <span>DEPIORO AI Gemini</span>
-          {soundOn && <Volume2 className="size-3.5 opacity-85" />}
+          <Sparkles className="size-4 shrink-0" />
+          <span className="hidden sm:inline">AI Gemini</span>
+          {soundOn && <Volume2 className="hidden size-3.5 opacity-85 sm:inline" />}
         </button>
       ) : minimized ? (
-        <div className="bg-night-gradient flex items-center gap-2 rounded-full px-3.5 py-2 text-white shadow-xl ring-2 ring-brand-500/30">
-          <Sparkles className="size-4 text-teal-accent" />
-          <span className="text-xs font-bold">DEPIORO AI Gemini</span>
+        <div className="bg-night-gradient flex items-center gap-1.5 rounded-full px-3 py-1.5 text-white shadow-xl ring-2 ring-brand-500/30">
+          <Sparkles className="size-3.5 text-teal-accent" />
+          <span className="text-xs font-bold">AI Gemini</span>
           <button
             type="button"
             onClick={() => setMinimized(false)}
@@ -270,7 +271,7 @@ export function GeminiChatbox() {
           </button>
         </div>
       ) : (
-        <div className="flex h-[520px] max-h-[calc(100vh-7rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl sm:w-[400px]">
+        <div className="flex h-[480px] max-h-[calc(100dvh-10rem)] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl sm:h-[520px] sm:max-h-[calc(100dvh-6rem)] sm:w-[380px]">
           {/* Header */}
           <div className="bg-night-gradient flex items-center gap-2 px-4 py-3 text-white">
             <div className="bg-brand-gradient flex size-9 shrink-0 items-center justify-center rounded-full">

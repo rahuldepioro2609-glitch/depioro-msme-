@@ -162,7 +162,7 @@ export function GooglePostsTab() {
           ))}
         </div>
       )}
-      <div className="sticky bottom-20 z-10 grid grid-cols-2 gap-2 lg:bottom-6">
+      <div className="grid grid-cols-2 gap-2 lg:sticky lg:bottom-6 lg:z-10 lg:pr-36">
         <Button size="lg" variant="secondary" onClick={() => setParams({ tab: "keywords" })}>
           <SlidersHorizontal className="size-4" /> {tr("Optimise keywords")}
         </Button>
@@ -517,7 +517,7 @@ export function GoogleMediaTab() {
         </div>
       )}
       {canManage && (
-        <div className="sticky bottom-20 z-10 flex gap-2 lg:bottom-6">
+        <div className="flex flex-col gap-2 sm:flex-row lg:sticky lg:bottom-6 lg:z-10 lg:pr-36">
           <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-40 rounded-full bg-white" aria-label={tr("Photo type")}>
             {CATEGORIES.map(([k, l]) => (
               <option key={k} value={k}>
