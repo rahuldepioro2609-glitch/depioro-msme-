@@ -60,6 +60,7 @@ import { invoicesRouter } from "./routes/invoices.js";
 import { automationsRouter, campaignsRouter, messagesRouter, storeRouter } from "./routes/marketing.js";
 import { ordersRouter } from "./routes/orders.js";
 import { productsRouter } from "./routes/products.js";
+import { privacyRouter } from "./routes/privacy.js";
 import { publicRouter } from "./routes/public.js";
 import { pushRouter } from "./routes/push.js";
 import { reportsRouter } from "./routes/reports.js";
@@ -263,6 +264,7 @@ export function createApp() {
   app.use("/api/business", requireAuth, businessRouter);
   app.use("/api/support", requireAuth, supportRouter);
   app.use("/api/push", requireAuth, pushRouter);
+  app.use("/api/privacy", requireAuth, privacyRouter);
 
   app.use("/api/admin", requireAuth, requireAdmin, adminRouter);
 

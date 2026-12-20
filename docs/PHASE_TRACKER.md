@@ -283,6 +283,8 @@
 
 | **P183** | Strict CSP, HSTS, CORS Allowlist & Upload MIME/Size Validation | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/httpSecurityPolicy.ts` (`buildStrictCspDirectives`, `buildHstsHeader` with `preload` in prod, `normalizeCorsAllowlist` rejecting wildcards/malformed URLs, `isOriginAllowed`, `detectImageMimeFromMagicBytes` for PNG/JPEG/WebP/GIF, `validateUploadPayload` enforcing 5 MB limit + magic-byte MIME match, `isSafeUploadPath` traversal guard) + 5 native `node:test` tests (`server/src/lib/httpSecurityPolicy.test.ts`); wired strict CSP/HSTS/CORS into `server/src/app.ts` and upload validation + `nosniff`/`inline` headers into `server/src/services/images.ts`. Verified: `httpSecurityPolicy.test.ts` 5/5 (`94ms`), full `npm test` passed (`exit_code: 0`, 0 failures), server `tsc`, web `vite build` (`1.77s`), `check-perf-budgets.mjs` passed, mobile `tsc --noEmit` (`PHASE183_ALL_BUILDS_OK`). |
 
+| **P184** | Data Privacy & Compliance (Data Export, Deletion Cascade, Consent Logs) | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/dataPrivacy.ts` (`redactSensitiveExportFields`, non-reversible `hashClientIp`, `buildConsentLogEntry`, `evaluateDeletionCascadePlan` honoring ownership transfers & 8-FY GST tax invoice retention, SHA-256 `buildPrivacyExportEnvelope`) + 5 native `node:test` tests (`server/src/lib/dataPrivacy.test.ts`); added authenticated `server/src/routes/privacy.ts` mounted at `/api/privacy` (`GET /export`, `GET/POST /consents`, `POST /deletion-plan`) in `server/src/app.ts`; documented DPDP Act 2023 / GDPR controls in `docs/DATA_PRIVACY.md`. Verified: `dataPrivacy.test.ts` passed, full `npm test` passed (`exit_code: 0`, 0 failures), server `tsc`, web `vite build` (`1.84s`), `check-perf-budgets.mjs` passed, mobile `tsc --noEmit` (`PHASE184_ALL_BUILDS_OK`). |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -304,5 +306,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (3/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (4/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |
