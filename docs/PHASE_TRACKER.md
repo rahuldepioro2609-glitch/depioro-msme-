@@ -293,6 +293,8 @@
 
 | **P188** | Mobile Automated Critical-Flow Smoke Tests | Yes | Yes | Yes | Yes | Built zero-dependency native `node:test` smoke suite `server/src/lib/mobileSmokeFlows.test.ts` (4 tests verifying all 15 mobile screens exist, `mobile/app.json` + `mobile/eas.json` store readiness via `validateExpoAppConfig`/`validateEasBuildConfig`, `@depioro/shared` deep linking across Inbox/Poster/QR Standee/Geo-Grid/Billing/Support with traversal & unsafe-scheme rejection, and offline SWR cache + idempotent mutation queue backoff/drop behavior); documented in `docs/MOBILE_SMOKE_TESTS.md`. Verified: `mobileSmokeFlows.test.ts` 4/4 (`118ms`), mobile `tsc --noEmit` (`PHASE188_MOBILE_SMOKE_OK`). |
 
+| **P189** | Dependency Vulnerability Scanning & SBOM Generation | Yes | Yes | Yes | Yes | Built zero-dependency CycloneDX 1.5 SBOM generator `scripts/generate-sbom.mjs` (`--check` & `--out`, lockfile SHA-512 integrity counter & non-HTTPS tarball detector) + native `node:test` test `server/src/lib/sbomAudit.test.ts`; wired `node scripts/generate-sbom.mjs --check` and `npm --prefix server run verify:security` into `.github/workflows/ci.yml`; documented supply-chain policy & deferred online `npm audit --omit=dev` in `docs/SUPPLY_CHAIN_SECURITY.md`. Verified: `generate-sbom.mjs --check` passed (`0` insecure tarballs) and `sbomAudit.test.ts` 1/1 passed. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -314,5 +316,5 @@
 | Stage 16 | P151–P160 | Super Admin & Customer Support | Complete (10/10) |
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
-| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (8/10) |
+| Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | In Progress (9/10) |
 | Stage 20 | P191–P200 | Production Deployment & Launch | Not Started |

@@ -51,6 +51,11 @@ jobs:
           node scripts/check-perf-budgets.mjs
           npm --prefix server run verify:perf
 
+      - name: Security verification & SBOM check (Stage 19)
+        run: |
+          node scripts/generate-sbom.mjs --check
+          npm --prefix server run verify:security
+
       - name: Typecheck mobile
         run: |
           cd mobile
