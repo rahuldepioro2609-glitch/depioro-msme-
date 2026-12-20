@@ -7,11 +7,12 @@ import { PwaInstallBanner } from "./components/PwaInstallBanner";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
 import { BUSINESS_TOOLS } from "./lib/features";
-import { AiPage } from "./pages/ai/AiPage";
-import { CustomersPage } from "./pages/Customers";
-import { LoginPage } from "./pages/Login";
-import { MarketingPage } from "./pages/Marketing";
-import { OnboardingPage } from "./pages/Onboarding";
+
+const AiPage = lazy(() => import("./pages/ai/AiPage").then((m) => ({ default: m.AiPage })));
+const CustomersPage = lazy(() => import("./pages/Customers").then((m) => ({ default: m.CustomersPage })));
+const LoginPage = lazy(() => import("./pages/Login").then((m) => ({ default: m.LoginPage })));
+const MarketingPage = lazy(() => import("./pages/Marketing").then((m) => ({ default: m.MarketingPage })));
+const OnboardingPage = lazy(() => import("./pages/Onboarding").then((m) => ({ default: m.OnboardingPage })));
 
 const AdminPage = lazy(() => import("./pages/Admin").then((m) => ({ default: m.AdminPage })));
 const AgencyPage = lazy(() => import("./pages/Agency").then((m) => ({ default: m.AgencyPage })));

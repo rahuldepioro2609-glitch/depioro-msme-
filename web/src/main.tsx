@@ -7,8 +7,10 @@ import { ToastProvider } from "./components/ui";
 import "./index.css";
 import { AuthProvider } from "./lib/auth";
 import { registerPwaServiceWorker } from "./lib/pwa";
+import { observeWebVitals } from "./lib/webVitals";
 
 registerPwaServiceWorker();
+observeWebVitals();
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false } },
