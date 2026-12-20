@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, FileCheck2, FileText, Printer, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, EmptyState, Spinner, useToast } from "./ui";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useBusiness } from "../lib/auth";
 import { dateIN, rupees } from "../lib/format";
 
@@ -63,7 +63,7 @@ export function GstInvoiceRegisterCard({ onOpenInvoice }: { onOpenInvoice?: (pay
     setExporting(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/billing/invoices/register/export", {
+      const res = await apiFetch("/api/billing/invoices/register/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         credentials: "include",
       });
@@ -87,7 +87,7 @@ export function GstInvoiceRegisterCard({ onOpenInvoice }: { onOpenInvoice?: (pay
     setDownloadingId(paymentId);
     try {
       const token = tokenStore.get();
-      const res = await fetch(`/api/billing/payments/${paymentId}/invoice/pdf-html`, {
+      const res = await apiFetch(`/api/billing/payments/${paymentId}/invoice/pdf-html`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         credentials: "include",
       });

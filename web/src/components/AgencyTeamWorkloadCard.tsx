@@ -11,7 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { Alert, Badge, Button, Card } from "./ui";
 
 type WorkloadStatus = "UNDERUTILIZED" | "BALANCED" | "HIGH" | "OVERLOADED";
@@ -286,7 +286,7 @@ export function AgencyTeamWorkloadCard() {
   async function handleExportCsv() {
     try {
       const token = tokenStore.get();
-      const resp = await fetch("/api/agency/team-workload/export", {
+      const resp = await apiFetch("/api/agency/team-workload/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

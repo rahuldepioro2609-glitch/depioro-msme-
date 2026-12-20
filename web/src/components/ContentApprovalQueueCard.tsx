@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Clock, Download, History, RotateCcw, Send, Settings2, XCircle } from "lucide-react";
 import { useState } from "react";
-import { api, csrfStore, post, put, tokenStore } from "../lib/api";
+import { api, csrfStore, post, put, tokenStore, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { dateIN } from "../lib/format";
 import { tr } from "../lib/i18n";
@@ -149,7 +149,7 @@ export function ContentApprovalQueueCard() {
     try {
       const token = tokenStore.get();
       const csrf = csrfStore.get();
-      const res = await fetch("/api/ai/approval-queue/export", {
+      const res = await apiFetch("/api/ai/approval-queue/export", {
         credentials: "include",
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),

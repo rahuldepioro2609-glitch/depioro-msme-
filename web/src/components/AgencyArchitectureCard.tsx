@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRightLeft, Building2, Download, Plus, Save, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Card, Field, Input, Modal, Spinner, StatCard, cx, errorText, useToast } from "./ui";
-import { api, del, post, put, tokenStore } from "../lib/api";
+import { api, del, post, put, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { rupees } from "../lib/format";
 
@@ -258,7 +258,7 @@ export function AgencyArchitectureCard() {
     setExporting(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/agency/clients/export", {
+      const res = await apiFetch("/api/agency/clients/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

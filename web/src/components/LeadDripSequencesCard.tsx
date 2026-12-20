@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Field, Input, Select, Spinner, cx, errorText, useToast } from "./ui";
-import { api, del, post } from "../lib/api";
+import { api, del, post, apiFetch } from "../lib/api";
 import { timeAgo } from "../lib/format";
 
 type DripLanguage = "HINGLISH" | "ENGLISH" | "HINDI";
@@ -212,7 +212,7 @@ export function LeadDripSequencesCard() {
   const handleExportCsv = async () => {
     try {
       const token = localStorage.getItem("depioro_token") || localStorage.getItem("token") || "";
-      const res = await fetch("/api/workflows/drips/export", {
+      const res = await apiFetch("/api/workflows/drips/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         credentials: "include",
       });

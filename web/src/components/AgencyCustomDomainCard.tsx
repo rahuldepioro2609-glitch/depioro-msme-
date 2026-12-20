@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Copy, Download, Globe, Lock, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, Input, Select, Spinner, StatCard, errorText, useToast } from "./ui";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 
 interface RequiredDnsRecord {
@@ -139,7 +139,7 @@ export function AgencyCustomDomainCard() {
     setExportingCsv(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/agency/domain/export", {
+      const res = await apiFetch("/api/agency/domain/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

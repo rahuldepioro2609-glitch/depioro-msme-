@@ -10,7 +10,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { useState } from "react";
-import { api, patch, post, tokenStore } from "../lib/api";
+import { api, patch, post, tokenStore, apiFetch } from "../lib/api";
 import { Badge, Button, Card, Input, Select, Spinner, Textarea, cx, errorText, useToast } from "./ui";
 
 interface InboxMessage {
@@ -163,7 +163,7 @@ export function WhatsAppInboxCard() {
   const exportCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/whatsapp/inbox/export", {
+      const res = await apiFetch("/api/whatsapp/inbox/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

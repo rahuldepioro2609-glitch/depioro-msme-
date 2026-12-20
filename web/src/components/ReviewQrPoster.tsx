@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, FileCode2, Link2, Printer, Share2 } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
-import { api, csrfStore, put, tokenStore } from "../lib/api";
+import { api, csrfStore, put, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { downloadCanvas } from "../lib/poster";
 import type { Business } from "../lib/types";
@@ -294,7 +294,7 @@ export function ReviewQrPosterModal({ onClose }: { onClose: () => void }) {
       });
       const token = tokenStore.get();
       const csrf = csrfStore.get();
-      const res = await fetch("/api/ai/reviews/qr-kit/export", {
+      const res = await apiFetch("/api/ai/reviews/qr-kit/export", {
         method: "POST",
         credentials: "include",
         headers: {

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Download, ShieldCheck, Sparkles, Star, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Spinner, cx, errorText, useToast } from "./ui";
 
@@ -54,7 +54,7 @@ export function ReputationHealthCard() {
     setExporting(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/ai/reviews/export", {
+      const res = await apiFetch("/api/ai/reviews/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

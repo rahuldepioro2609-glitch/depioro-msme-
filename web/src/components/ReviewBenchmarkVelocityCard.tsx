@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Award, Check, Clock, Download, ExternalLink, Flame, SlidersHorizontal, Sparkles, Target, TrendingDown, TrendingUp } from "lucide-react";
 import { useState } from "react";
-import { api, put, tokenStore } from "../lib/api";
+import { api, put, tokenStore, apiFetch } from "../lib/api";
 import { tr } from "../lib/i18n";
 import { Badge, Button, Card, Field, Input, cx, errorText, useToast } from "./ui";
 
@@ -100,7 +100,7 @@ export function ReviewBenchmarkVelocityCard() {
     setExporting(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/ai/reviews/benchmark/export", {
+      const res = await apiFetch("/api/ai/reviews/benchmark/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

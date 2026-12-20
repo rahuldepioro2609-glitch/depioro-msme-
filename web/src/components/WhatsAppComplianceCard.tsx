@@ -10,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
-import { api, del, post, put, tokenStore } from "../lib/api";
+import { api, del, post, put, tokenStore, apiFetch } from "../lib/api";
 import { Badge, Button, Card, Field, Input, Select, Spinner, errorText, useToast } from "./ui";
 
 interface CompliancePayload {
@@ -135,7 +135,7 @@ export function WhatsAppComplianceCard() {
   const exportCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/whatsapp/compliance/opt-outs/export", {
+      const res = await apiFetch("/api/whatsapp/compliance/opt-outs/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BookMarked, CheckCircle2, Copy, Download, ExternalLink, Pencil, RefreshCw, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Input, cx, errorText, useToast } from "./ui";
-import { api, post, put, tokenStore } from "../lib/api";
+import { api, post, put, tokenStore, apiFetch } from "../lib/api";
 import { tr } from "../lib/i18n";
 
 type CitationStatus = "NOT_LISTED" | "LISTED" | "NEEDS_FIX" | "VERIFIED";
@@ -117,7 +117,7 @@ export function LocalCitationsCard() {
   const downloadCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/ai/citations/export", {
+      const res = await apiFetch("/api/ai/citations/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

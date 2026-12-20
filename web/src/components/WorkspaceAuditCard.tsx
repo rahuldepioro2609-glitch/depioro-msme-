@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileJson, History, Search, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { Button, Card, Input, useToast } from "./ui";
 
@@ -72,7 +72,7 @@ export function WorkspaceAuditCard() {
     try {
       const params = new URLSearchParams({ format, category });
       const token = tokenStore.get();
-      const res = await fetch(`/api/business/audit-logs/export?${params.toString()}`, {
+      const res = await apiFetch(`/api/business/audit-logs/export?${params.toString()}`, {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, Field, Input, Select, Spinner, Toggle, errorText, useToast } from "./ui";
-import { api, del, post, put } from "../lib/api";
+import { api, del, post, put, apiFetch } from "../lib/api";
 import { timeAgo } from "../lib/format";
 
 type GoalExitEvent =
@@ -136,7 +136,7 @@ export function AutomationGuardrailsCard() {
   const handleExportCsv = async () => {
     try {
       const token = localStorage.getItem("depioro_token") || localStorage.getItem("token") || "";
-      const res = await fetch("/api/workflows/guardrails/export", {
+      const res = await apiFetch("/api/workflows/guardrails/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         credentials: "include",
       });

@@ -10,7 +10,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { Badge, Button, Card, Input, cx } from "./ui";
 
 type BulkActionType =
@@ -262,7 +262,7 @@ export function AgencyBulkActionsCard() {
   const exportCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/agency/bulk-actions/export", {
+      const res = await apiFetch("/api/agency/bulk-actions/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

@@ -6,7 +6,7 @@ import { Badge, Button, Card, Input, Select, Spinner, StatCard, cx, errorText, u
 function Label({ children }: { children: ReactNode }) {
   return <label className="mb-1 block text-xs font-medium text-slate-600">{children}</label>;
 }
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 
 interface WhiteLabelConfig {
@@ -95,7 +95,7 @@ export function AgencyWhiteLabelCard() {
     setOpeningPdf(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/agency/white-label/preview-pdf", {
+      const res = await apiFetch("/api/agency/white-label/preview-pdf", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
@@ -116,7 +116,7 @@ export function AgencyWhiteLabelCard() {
     setExportingCsv(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/agency/white-label/export", {
+      const res = await apiFetch("/api/agency/white-label/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

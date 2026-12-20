@@ -11,7 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { Badge, Button, Card, Input, cx } from "./ui";
 
 type SeatTier = "STARTER_SEAT" | "GROWTH_SEAT" | "ENTERPRISE_SEAT";
@@ -228,7 +228,7 @@ export function AgencyCreditSeatsCard() {
   const exportCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/agency/credits-seats/export", {
+      const res = await apiFetch("/api/agency/credits-seats/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

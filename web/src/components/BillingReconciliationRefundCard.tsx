@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, RotateCcw, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Spinner, errorText, useToast } from "./ui";
-import { api, post, tokenStore } from "../lib/api";
+import { api, post, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { dateIN, rupees } from "../lib/format";
 
@@ -101,7 +101,7 @@ export function BillingReconciliationRefundCard() {
     setExporting(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/billing/refunds/export", {
+      const res = await apiFetch("/api/billing/refunds/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

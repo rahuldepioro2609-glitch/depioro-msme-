@@ -9,7 +9,7 @@ import {
   Share2,
   TrendingUp,
 } from "lucide-react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Badge, Button, Card, useToast } from "./ui";
 
@@ -117,7 +117,7 @@ export function SocialAnalyticsCard() {
   const handleExportCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch(`/api/meta-social/analytics/export?days=${days}`, {
+      const res = await apiFetch(`/api/meta-social/analytics/export?days=${days}`, {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, Download, ShieldCheck, Smartphone } from "lucide-react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useBusiness } from "../lib/auth";
 import { rupees } from "../lib/format";
 import { Badge, Button, Card, Spinner, cx, errorText, useToast } from "./ui";
@@ -58,7 +58,7 @@ export function BillingPortalSummaryCard() {
   async function handleExport() {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/billing/portal/export", {
+      const res = await apiFetch("/api/billing/portal/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         credentials: "include",
       });

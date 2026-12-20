@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clapperboard, Copy, Download, Film, Layers, Printer, Save, Sparkles, Volume2 } from "lucide-react";
 import { useState } from "react";
-import { api, csrfStore, post, tokenStore } from "../lib/api";
+import { api, csrfStore, post, tokenStore, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { rupees } from "../lib/format";
 import { tr } from "../lib/i18n";
@@ -177,7 +177,7 @@ export function StoryboardStudioCard() {
       const sb = result.storyboard;
       const token = tokenStore.get();
       const csrf = csrfStore.get();
-      const res = await fetch("/api/ai/storyboard/export", {
+      const res = await apiFetch("/api/ai/storyboard/export", {
         method: "POST",
         credentials: "include",
         headers: {

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, Field, Input, Select, Spinner, Toggle, errorText, useToast } from "./ui";
-import { api, post, put } from "../lib/api";
+import { api, post, put, apiFetch } from "../lib/api";
 import { timeAgo } from "../lib/format";
 
 type RecoveryLanguage = "HINGLISH" | "ENGLISH" | "HINDI";
@@ -131,7 +131,7 @@ export function LowRatingRecoveryCard() {
   const handleExportCsv = async () => {
     try {
       const token = localStorage.getItem("depioro_token") || localStorage.getItem("token") || "";
-      const res = await fetch("/api/workflows/recovery/export", {
+      const res = await apiFetch("/api/workflows/recovery/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         credentials: "include",
       });

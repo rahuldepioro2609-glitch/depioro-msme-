@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Spinner, cx, useToast } from "./ui";
-import { api } from "../lib/api";
+import { api, apiFetch } from "../lib/api";
 import { errorText } from "./ui";
 
 interface FunnelStage {
@@ -84,7 +84,7 @@ export function AutomationAnalyticsCard() {
   const handleExportCsv = async () => {
     try {
       const token = localStorage.getItem("depioro_token") || localStorage.getItem("token") || "";
-      const res = await fetch(`/api/workflows/analytics/export?days=${days}`, {
+      const res = await apiFetch(`/api/workflows/analytics/export?days=${days}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         credentials: "include",
       });

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, Field, Input, Select, Spinner, Toggle, cx, errorText, useToast } from "./ui";
-import { api, post, put } from "../lib/api";
+import { api, post, put, apiFetch } from "../lib/api";
 import { timeAgo } from "../lib/format";
 
 type ResponderLanguage = "HINGLISH" | "ENGLISH" | "HINDI";
@@ -151,7 +151,7 @@ export function MissedCallResponderCard() {
   const handleExportCsv = async () => {
     try {
       const token = localStorage.getItem("depioro_token") || localStorage.getItem("token") || "";
-      const res = await fetch("/api/workflows/responder/export", {
+      const res = await apiFetch("/api/workflows/responder/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         credentials: "include",
       });

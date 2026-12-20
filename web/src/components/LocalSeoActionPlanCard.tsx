@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Circle, Download, Flame, ListChecks, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, cx, errorText, useToast } from "./ui";
-import { api, post, tokenStore } from "../lib/api";
+import { api, post, tokenStore, apiFetch } from "../lib/api";
 import { tr } from "../lib/i18n";
 
 type PriorityQuadrant = "QUICK_WIN" | "MAJOR_PROJECT" | "FILL_IN" | "MONITOR";
@@ -71,7 +71,7 @@ export function LocalSeoActionPlanCard() {
   const downloadSprint = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/ai/local-seo/action-plan/export", {
+      const res = await apiFetch("/api/ai/local-seo/action-plan/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

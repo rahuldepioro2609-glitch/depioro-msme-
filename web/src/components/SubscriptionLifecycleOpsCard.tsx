@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, Clock, Download, Play, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { api, post, tokenStore } from "../lib/api";
+import { api, post, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { dateIN, rupees } from "../lib/format";
 import type { BillingCycle, PlanCode } from "../lib/types";
@@ -187,7 +187,7 @@ export function SubscriptionLifecycleOpsCard() {
   async function handleExportCsv() {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/billing/lifecycle/export", {
+      const res = await apiFetch("/api/billing/lifecycle/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         credentials: "include",
       });

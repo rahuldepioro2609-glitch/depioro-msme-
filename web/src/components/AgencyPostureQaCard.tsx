@@ -1,6 +1,6 @@
 import { CheckCircle2, Download, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { Alert, Badge, Button, Card } from "./ui";
 
 interface AgencyControlCheck {
@@ -72,7 +72,7 @@ export function AgencyPostureQaCard() {
   async function handleExport() {
     try {
       const token = tokenStore.get();
-      const resp = await fetch("/api/agency/posture/export", {
+      const resp = await apiFetch("/api/agency/posture/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

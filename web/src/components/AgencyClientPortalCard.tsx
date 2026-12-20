@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Copy, Download, ExternalLink, KeyRound, Pause, Play, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Input, Select, Spinner, StatCard, errorText, useToast } from "./ui";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 
 interface PortalLink {
@@ -122,7 +122,7 @@ export function AgencyClientPortalCard() {
     setExportingCsv(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/agency/client-portal/export", {
+      const res = await apiFetch("/api/agency/client-portal/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

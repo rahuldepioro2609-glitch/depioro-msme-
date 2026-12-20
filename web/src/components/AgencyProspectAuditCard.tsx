@@ -13,7 +13,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { Badge, Button, Card, Input } from "./ui";
 
 type ProspectAuditStatus = "DRAFT" | "SHARED" | "PROPOSAL_SENT" | "CONVERTED" | "ARCHIVED";
@@ -210,7 +210,7 @@ export function AgencyProspectAuditCard() {
   const handlePrintPdf = async (auditId: string) => {
     try {
       const token = tokenStore.get();
-      const res = await fetch(`/api/agency/prospect-audits/${auditId}/pdf-html`, {
+      const res = await apiFetch(`/api/agency/prospect-audits/${auditId}/pdf-html`, {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
@@ -230,7 +230,7 @@ export function AgencyProspectAuditCard() {
   const exportCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/agency/prospect-audits/export", {
+      const res = await apiFetch("/api/agency/prospect-audits/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, Radar, ShieldAlert, Target, Trophy } from "lucide-react";
 import { Badge, Button, Card, cx, errorText, useToast } from "./ui";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { tr } from "../lib/i18n";
 
 interface CompetitorBenchmarkRow {
@@ -79,7 +79,7 @@ export function CompetitorRadarCard() {
   const downloadCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/ai/competitors/export", {
+      const res = await apiFetch("/api/ai/competitors/export", {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRightLeft, Download, ShieldCheck, Sparkles, Star, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Card, Spinner, StatCard, cx, errorText, useToast } from "./ui";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { rupees } from "../lib/format";
 
@@ -97,7 +97,7 @@ export function AgencyCommandDashboardCard() {
     setExporting(true);
     try {
       const token = tokenStore.get();
-      const res = await fetch(`/api/agency/command-dashboard/export?days=${days}`, {
+      const res = await apiFetch(`/api/agency/command-dashboard/export?days=${days}`, {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });

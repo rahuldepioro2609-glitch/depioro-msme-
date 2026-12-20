@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart3, ChevronDown, ChevronUp, Copy, Download, FileText, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Input, Spinner, cx, errorText, useToast } from "./ui";
-import { api, csrfStore, tokenStore } from "../lib/api";
+import { api, csrfStore, tokenStore, apiFetch } from "../lib/api";
 
 interface StudioHealthPillar {
   key: string;
@@ -108,7 +108,7 @@ export function StudioExecutiveReportCard() {
       if (token) headers.Authorization = `Bearer ${token}`;
       if (csrf) headers["X-CSRF-Token"] = csrf;
 
-      const res = await fetch("/api/ai/studio-report/export", {
+      const res = await apiFetch("/api/ai/studio-report/export", {
         method: "POST",
         credentials: "include",
         headers,

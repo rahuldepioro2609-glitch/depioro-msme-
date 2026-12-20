@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FlaskConical, Hash, Plus, Trash2, Trophy, Users } from "lucide-react";
-import { api, tokenStore } from "../lib/api";
+import { api, tokenStore, apiFetch } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Badge, Button, Card, Input, useToast } from "./ui";
 
@@ -170,7 +170,7 @@ export function SocialBenchmarksCard() {
   const exportCsv = async () => {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/meta-social/benchmarks/export", {
+      const res = await apiFetch("/api/meta-social/benchmarks/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         credentials: "include",
       });

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Download, Gift, Plus, Tag } from "lucide-react";
 import { useState } from "react";
-import { api, post, tokenStore } from "../lib/api";
+import { api, post, tokenStore, apiFetch } from "../lib/api";
 import { useAuth, useBusiness } from "../lib/auth";
 import { dateIN, rupees } from "../lib/format";
 import type { BillingCycle, PlanCode } from "../lib/types";
@@ -183,7 +183,7 @@ export function CouponsReferralsCard() {
   async function handleExportCsv() {
     try {
       const token = tokenStore.get();
-      const res = await fetch("/api/billing/promos/export", {
+      const res = await apiFetch("/api/billing/promos/export", {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         credentials: "include",
       });
