@@ -317,6 +317,8 @@
 
 | **P198** | Closed Beta Launch (10-25 Local Businesses) & Telemetry | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/betaTelemetry.ts` (10–25 business cohort bounds, activation/retention/5xx/CSAT/bug GA gate evaluator) + 2 native `node:test` tests (`server/src/lib/betaTelemetry.test.ts`); authored `docs/CLOSED_BETA_PLAYBOOK.md`. Verified: `betaTelemetry.test.ts` 2/2 (`169ms`) and server `tsc` build passed. Live cohort recruitment and telemetry collection deferred to deployed staging/production. |
 
+| **P199** | Beta Stabilization & Conversion Funnel Tuning | Yes | Yes | Yes | Yes | Built zero-dependency `server/src/lib/conversionFunnel.ts` (4-stage conversion funnel analyzer, drop-off bottleneck identifier, and prioritized tuning recommendations) + 2 native `node:test` tests (`server/src/lib/conversionFunnel.test.ts`). Verified: `conversionFunnel.test.ts` 2/2 (`114ms`) and server `tsc` build passed. Live funnel tuning deferred to post-beta cohort data. |
+
 ## Stage Overview (Stages 02–20)
 
 | Stage | Phases | Focus Area | Status |
@@ -339,4 +341,4 @@
 | Stage 17 | P161–P170 | Mobile Experience & PWA | Complete (10/10) |
 | Stage 18 | P171–P180 | Performance & Scalability | Complete (10/10) |
 | Stage 19 | P181–P190 | Security, Accessibility & Quality Assurance | Complete (10/10) |
-| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (8/10) |
+| Stage 20 | P191–P200 | Production Deployment & Launch | In Progress (9/10) |
