@@ -91,6 +91,7 @@ const aiLimiter = createRateLimiter({
   windowMs: 60 * 60_000,
   maxRequests: Math.max(10, config.ai.maxCallsPerHour),
   keyFn: (req) => req.business?.id ?? req.userId ?? req.ip ?? "unknown",
+  skip: (req) => req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS",
   message: "Hourly AI call limit reached for this business. Please try again shortly.",
 });
 

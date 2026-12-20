@@ -11,6 +11,7 @@ export function createRateLimiter(opts: {
   windowMs: number;
   maxRequests: number;
   keyFn?: (req: Request) => string;
+  skip?: (req: Request) => boolean;
   message?: string;
   store?: CacheStore;
 }) {
@@ -34,6 +35,7 @@ export function createRateLimiter(opts: {
   };
 
   return (req: Request, res: Response, next: NextFunction) => {
+    if (opts.skip?.(req)) return next();
     const key = `${keyPrefix}${opts.keyFn ? opts.keyFn(req) : req.ip || "unknown"}`;
 
     if (store.incrementSync) {

@@ -32,7 +32,12 @@ type TabId = (typeof TABS)[number]["id"];
 export function AiPage() {
   const [params] = useSearchParams();
   const tab = (TABS.find((t) => t.id === params.get("tab"))?.id ?? "overview") as TabId;
-  const { data: status, isError, refetch } = useQuery({ queryKey: ["ai-status"], queryFn: () => api<AiStatus>("/ai/status") });
+  const { data: status, isError, error, refetch } = useQuery({
+    queryKey: ["ai-status"],
+    queryFn: () => api<AiStatus>("/ai/status"),
+    retry: 2,
+  });
+  const errMsg = error instanceof Error && error.message && !/^failed to fetch|load failed|network/i.test(error.message) ? error.message : null;
 
   return (
     <>
@@ -52,7 +57,11 @@ export function AiPage() {
       />
       </div>
       {isError ? (
-        <ErrorState title={tr("Could not connect to server")} text={tr("Check that the API is running and try again.")} onRetry={() => refetch()} />
+        <ErrorState
+          title={errMsg ? tr("Could not load dashboard") : tr("Could not connect to server")}
+          text={errMsg ?? tr("Server may be waking up or restarting. Wait a few seconds and tap Retry.")}
+          onRetry={() => refetch()}
+        />
       ) : !status ? (
         <Spinner />
       ) : tab === "overview" ? (
