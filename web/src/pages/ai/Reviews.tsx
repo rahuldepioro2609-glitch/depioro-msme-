@@ -101,21 +101,86 @@ export function ReviewsTab() {
     onError: (e) => toast(errorText(e), "error"),
   });
 
+  const [section, setSection] = useState<"inbox" | "growth" | "analytics">("inbox");
+  const [analyticsTool, setAnalyticsTool] = useState<"health" | "platforms" | "benchmarks" | "sla" | "report">("health");
   const pending = (data?.counts.PENDING ?? 0) + (data?.counts.DRAFTED ?? 0);
   const total = (data?.counts.PENDING ?? 0) + (data?.counts.DRAFTED ?? 0) + (data?.counts.REPLIED ?? 0);
   const activeSourceEntries = Object.entries(data?.sourceCounts ?? {}).filter(([, count]) => count > 0);
 
   return (
     <div className="space-y-4">
-      <ReputationExecutiveReportCard />
-      <MultiPlatformReviewsCard activePlatform={platformFilter} onSelectPlatform={setPlatformFilter} />
-      <ReviewBenchmarkVelocityCard />
-      <ReputationHealthCard />
-      <ReviewAutomationSlaCard />
-      <ReviewCampaignsCard />
-      <ReviewTemplatesCard />
-      <ReviewWidgetStudioCard />
-      <ReviewsTrend onAsk={() => ask.mutate()} asking={ask.isPending} />
+      {/* Clean 3-tab switcher so Review Inbox opens immediately without scrolling 8 cards */}
+      <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm">
+        {(
+          [
+            ["inbox", tr("Review Inbox"), pending > 0 ? pending : null],
+            ["growth", tr("QR, Campaigns & Templates"), null],
+            ["analytics", tr("Reputation Analytics"), null],
+          ] as const
+        ).map(([id, label, count]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSection(id)}
+            className={cx(
+              "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:flex-1 sm:justify-center sm:text-sm",
+              section === id ? "bg-[#7657F6] text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+            )}
+          >
+            <span>{label}</span>
+            {count !== null && (
+              <span className={cx("rounded-full px-1.5 py-0.5 text-[10px] font-bold", section === id ? "bg-white/20 text-white" : "bg-red-100 text-red-700")}>
+                {count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {section === "growth" && (
+        <div className="space-y-4">
+          <ReviewsTrend onAsk={() => ask.mutate()} asking={ask.isPending} />
+          <ReviewCampaignsCard />
+          <ReviewTemplatesCard />
+          <ReviewWidgetStudioCard />
+        </div>
+      )}
+
+      {section === "analytics" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["health", tr("Health Score")],
+                ["platforms", tr("All Platforms")],
+                ["benchmarks", tr("Benchmarks")],
+                ["sla", tr("Automation SLA")],
+                ["report", tr("Executive Report")],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setAnalyticsTool(id)}
+                className={cx(
+                  "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  analyticsTool === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {analyticsTool === "health" && <ReputationHealthCard />}
+          {analyticsTool === "platforms" && <MultiPlatformReviewsCard activePlatform={platformFilter} onSelectPlatform={(p) => { setPlatformFilter(p); setSection("inbox"); }} />}
+          {analyticsTool === "benchmarks" && <ReviewBenchmarkVelocityCard />}
+          {analyticsTool === "sla" && <ReviewAutomationSlaCard />}
+          {analyticsTool === "report" && <ReputationExecutiveReportCard />}
+        </div>
+      )}
+
+      {section === "inbox" && (
+      <>
       <button onClick={() => setPoster(true)} className="bg-night-gradient flex w-full items-center gap-3 rounded-2xl p-4 text-left text-white shadow-sm">
         <span className="bg-brand-gradient flex size-11 shrink-0 items-center justify-center rounded-2xl text-ink-900">
           <QrCode className="size-6" />
@@ -212,6 +277,8 @@ export function ReviewsTab() {
             <ReviewCard key={`${r.id}:${r.replyStatus}:${r.reply ?? ""}`} review={r} tone={tone} mapsUrl={data.mapsUrl} live={data.gbpConnected && Boolean(r.googleName)} onChange={refresh} />
           ))}
         </div>
+      )}
+      </>
       )}
       {poster && <ReviewQrPosterModal onClose={() => setPoster(false)} />}
       {adding && <AddReviewModal onClose={() => setAdding(false)} onSaved={refresh} />}

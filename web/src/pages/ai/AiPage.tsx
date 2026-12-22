@@ -1,19 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge, ErrorState, PageHeader, Spinner } from "../../components/ui";
 import { api } from "../../lib/api";
-import type { AiStatus } from "../../lib/types";
-import { AiSettingsTab } from "./AiSettings";
-import { AssistantTab } from "./Assistant";
-import { CompetitorsTab } from "./Competitors";
-import { GoogleMediaTab, GooglePostsTab } from "./GoogleProfile";
-import { GoogleTab } from "./GoogleScore";
-import { KeywordsTab } from "./Keywords";
-import { OverviewTab } from "./Overview";
-import { ReviewsTab } from "./Reviews";
 import { tr } from "../../lib/i18n";
-import { StudioTab } from "./Studio";
+import type { AiStatus } from "../../lib/types";
+
+const AiSettingsTab = lazy(() => import("./AiSettings").then((m) => ({ default: m.AiSettingsTab })));
+const AssistantTab = lazy(() => import("./Assistant").then((m) => ({ default: m.AssistantTab })));
+const CompetitorsTab = lazy(() => import("./Competitors").then((m) => ({ default: m.CompetitorsTab })));
+const GooglePostsTab = lazy(() => import("./GoogleProfile").then((m) => ({ default: m.GooglePostsTab })));
+const GoogleMediaTab = lazy(() => import("./GoogleProfile").then((m) => ({ default: m.GoogleMediaTab })));
+const GoogleTab = lazy(() => import("./GoogleScore").then((m) => ({ default: m.GoogleTab })));
+const KeywordsTab = lazy(() => import("./Keywords").then((m) => ({ default: m.KeywordsTab })));
+const OverviewTab = lazy(() => import("./Overview").then((m) => ({ default: m.OverviewTab })));
+const ReviewsTab = lazy(() => import("./Reviews").then((m) => ({ default: m.ReviewsTab })));
+const StudioTab = lazy(() => import("./Studio").then((m) => ({ default: m.StudioTab })));
 
 const TABS = [
   { id: "overview", title: tr("Home"), subtitle: tr("Your Google, social media and reviews in one place") },
@@ -70,26 +73,30 @@ export function AiPage() {
         />
       ) : !status ? (
         <Spinner />
-      ) : tab === "overview" ? (
-        <OverviewTab />
-      ) : tab === "assistant" ? (
-        <AssistantTab status={status} />
-      ) : tab === "posts" ? (
-        <StudioTab key={params.toString()} status={status} preset={params.get("occasion") ? { occasion: params.get("occasion")!, kind: params.get("kind") ?? "FESTIVAL" } : undefined} />
-      ) : tab === "google" ? (
-        <GoogleTab status={status} />
-      ) : tab === "reviews" ? (
-        <ReviewsTab />
-      ) : tab === "gposts" ? (
-        <GooglePostsTab />
-      ) : tab === "gmedia" ? (
-        <GoogleMediaTab />
-      ) : tab === "competitors" ? (
-        <CompetitorsTab />
-      ) : tab === "keywords" ? (
-        <KeywordsTab />
       ) : (
-        <AiSettingsTab status={status} />
+        <Suspense fallback={<Spinner />}>
+          {tab === "overview" ? (
+            <OverviewTab />
+          ) : tab === "assistant" ? (
+            <AssistantTab status={status} />
+          ) : tab === "posts" ? (
+            <StudioTab key={params.toString()} status={status} preset={params.get("occasion") ? { occasion: params.get("occasion")!, kind: params.get("kind") ?? "FESTIVAL" } : undefined} />
+          ) : tab === "google" ? (
+            <GoogleTab status={status} />
+          ) : tab === "reviews" ? (
+            <ReviewsTab />
+          ) : tab === "gposts" ? (
+            <GooglePostsTab />
+          ) : tab === "gmedia" ? (
+            <GoogleMediaTab />
+          ) : tab === "competitors" ? (
+            <CompetitorsTab />
+          ) : tab === "keywords" ? (
+            <KeywordsTab />
+          ) : (
+            <AiSettingsTab status={status} />
+          )}
+        </Suspense>
       )}
     </>
   );

@@ -27,6 +27,8 @@ export function GoogleTab({ status }: { status: AiStatus }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { data, isLoading } = useQuery({ queryKey: ["ai-google"], queryFn: () => api<GoogleData>("/ai/google") });
+  const [section, setSection] = useState<"score" | "seo">("score");
+  const [seoTool, setSeoTool] = useState<"audit" | "plan" | "schema" | "citations" | "report">("audit");
   const [setup, setSetup] = useState(false);
   const audit = useMutation({
     mutationFn: (body: object) => post<GoogleAudit>("/ai/google/audit", body),
@@ -41,15 +43,71 @@ export function GoogleTab({ status }: { status: AiStatus }) {
   if (isLoading || !data) return <Spinner />;
   const a = data.latest;
 
+  const seoToolsPanel = (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+        {(
+          [
+            ["audit", tr("Local SEO Audit")],
+            ["plan", tr("Action Plan")],
+            ["schema", tr("Local Schema")],
+            ["citations", tr("Citations")],
+            ["report", tr("Executive Report")],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSeoTool(id)}
+            className={cx(
+              "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+              seoTool === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {seoTool === "audit" && <LocalSeoAuditCard />}
+      {seoTool === "plan" && <LocalSeoActionPlanCard />}
+      {seoTool === "schema" && <LocalSchemaCard />}
+      {seoTool === "citations" && <LocalCitationsCard />}
+      {seoTool === "report" && <LocalSeoExecutiveReportCard />}
+    </div>
+  );
+
+  const switcher = (
+    <div className="flex gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm">
+      {(
+        [
+          ["score", tr("Google Score")],
+          ["seo", tr("Local SEO Tools")],
+        ] as const
+      ).map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => setSection(id)}
+          className={cx(
+            "flex-1 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm",
+            section === id ? "bg-[#7657F6] text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
   if (!a || setup) {
     return (
       <div className="space-y-4">
-        <AuditSetup placesEnabled={data.placesEnabled} running={audit.isPending} onRun={(body) => audit.mutate(body)} onCancel={a ? () => setSetup(false) : undefined} />
-        <LocalSeoExecutiveReportCard />
-        <LocalSeoAuditCard />
-        <LocalSeoActionPlanCard />
-        <LocalSchemaCard />
-        <LocalCitationsCard />
+        {switcher}
+        {section === "seo" ? (
+          seoToolsPanel
+        ) : (
+          <AuditSetup placesEnabled={data.placesEnabled} running={audit.isPending} onRun={(body) => audit.mutate(body)} onCancel={a ? () => setSetup(false) : undefined} />
+        )}
       </div>
     );
   }
@@ -85,6 +143,11 @@ export function GoogleTab({ status }: { status: AiStatus }) {
 
   return (
     <div className="space-y-4">
+      {switcher}
+      {section === "seo" ? (
+        seoToolsPanel
+      ) : (
+      <>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="flex flex-col items-center p-6 text-center">
           <ScoreGauge score={a.score} />
@@ -190,17 +253,9 @@ export function GoogleTab({ status }: { status: AiStatus }) {
         </Card>
       )}
 
-      <LocalSeoExecutiveReportCard />
-
-      <LocalSeoAuditCard />
-
-      <LocalSeoActionPlanCard />
-
-      <LocalSchemaCard />
-
-      <LocalCitationsCard />
-
       <ReplyHelper aiMode={status.mode} />
+      </>
+      )}
     </div>
   );
 }

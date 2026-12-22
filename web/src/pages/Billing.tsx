@@ -95,6 +95,8 @@ export function BillingPage() {
   const toast = useToast();
 
   const [cycle, setCycle] = useState<BillingCycle>("MONTHLY");
+  const [section, setSection] = useState<"plans" | "credits" | "invoices" | "ops">("plans");
+  const [opsTool, setOpsTool] = useState<"portal" | "entitlements" | "lifecycle" | "razorpay" | "intl" | "reconcile" | "integrity">("portal");
   const [subscribing, setSubscribing] = useState<PlanCode | null>(null);
   const [sandboxOrder, setSandboxOrder] = useState<SubscribeResponse | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -306,17 +308,32 @@ export function BillingPage() {
             />
           </div>
 
-          <BillingPortalSummaryCard />
-          <CreditTopupForecastCard />
-          <CouponsReferralsCard />
-          <SubscriptionLifecycleOpsCard />
-          <GstInvoiceRegisterCard onOpenInvoice={(id) => setInvoiceId(id)} />
-          <WorkspaceEntitlementsCard />
-          <RazorpaySubscriptionLifecycleCard />
-          <InternationalBillingCard />
-          <BillingReconciliationRefundCard />
-          <BillingLedgerIntegrityCard />
+          {/* Clean 4-tab switcher so Plans & Upgrade opens first without 10 ops cards above it */}
+          <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm">
+            {(
+              [
+                ["plans", "Plans & Upgrade"],
+                ["credits", "Credits & Offers"],
+                ["invoices", "Invoices & GST"],
+                ["ops", "Billing Ops"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSection(id)}
+                className={cx(
+                  "shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:flex-1 sm:text-sm",
+                  section === id ? "bg-[#7657F6] text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
+          {section === "plans" && (
+          <>
           {sub && sub.plan.code !== "FREE" && !sub.cancelAtPeriodEnd && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
               <span className="text-slate-600">
@@ -390,7 +407,13 @@ export function BillingPage() {
               );
             })}
           </div>
+          </>
+          )}
 
+          {section === "credits" && (
+          <div className="space-y-5">
+            <CreditTopupForecastCard />
+            <CouponsReferralsCard />
           {/* AI Credit Costs & Ledger */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
             <Card className="p-5">
@@ -440,7 +463,12 @@ export function BillingPage() {
               )}
             </Card>
           </div>
+          </div>
+          )}
 
+          {section === "invoices" && (
+          <div className="space-y-5">
+            <GstInvoiceRegisterCard onOpenInvoice={(id) => setInvoiceId(id)} />
           {/* Payment History */}
           <Card className="p-5">
             <h2 className="mb-3 font-bold text-slate-900">Payment History & Invoices</h2>
@@ -481,6 +509,45 @@ export function BillingPage() {
               </div>
             )}
           </Card>
+          </div>
+          )}
+
+          {section === "ops" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+                {(
+                  [
+                    ["portal", "Portal Summary"],
+                    ["entitlements", "Entitlements"],
+                    ["lifecycle", "Lifecycle Ops"],
+                    ["razorpay", "Razorpay Webhooks"],
+                    ["intl", "International"],
+                    ["reconcile", "Reconciliation"],
+                    ["integrity", "Ledger Integrity"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setOpsTool(id)}
+                    className={cx(
+                      "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                      opsTool === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {opsTool === "portal" && <BillingPortalSummaryCard />}
+              {opsTool === "entitlements" && <WorkspaceEntitlementsCard />}
+              {opsTool === "lifecycle" && <SubscriptionLifecycleOpsCard />}
+              {opsTool === "razorpay" && <RazorpaySubscriptionLifecycleCard />}
+              {opsTool === "intl" && <InternationalBillingCard />}
+              {opsTool === "reconcile" && <BillingReconciliationRefundCard />}
+              {opsTool === "integrity" && <BillingLedgerIntegrityCard />}
+            </div>
+          )}
         </>
       )}
 

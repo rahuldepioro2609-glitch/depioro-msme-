@@ -1,6 +1,6 @@
 import { FacebookIcon, InstagramIcon } from "../../components/BrandIcons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, CalendarClock, Copy, Download, FolderOpen, Layers, MessageCircle, Save, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { BarChart3, CalendarClock, Copy, Download, FolderOpen, ImagePlus, Layers, MessageCircle, Save, Send, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentQueue } from "../../components/AgentPosts";
 import { BrandDnaCard } from "../../components/BrandDnaCard";
@@ -61,9 +61,36 @@ const SOCIAL_TOOLS = [
   ["report", tr("Social Report")],
 ] as const;
 
-function usePoster(idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { badge?: string | null }, aspect: PosterAspect, customColor: string | null) {
+function useLoadedImage(src: string | null) {
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    if (!src) {
+      setImg(null);
+      return;
+    }
+    const el = new Image();
+    el.onload = () => setImg(el);
+    el.onerror = () => setImg(null);
+    el.src = src;
+    return () => {
+      el.onload = null;
+      el.onerror = null;
+    };
+  }, [src]);
+  return img;
+}
+
+function usePoster(
+  idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { badge?: string | null },
+  aspect: PosterAspect,
+  customColor: string | null,
+  photoSrc: string | null,
+  logoSrc: string | null,
+) {
   const business = useBusiness();
   const ref = useRef<HTMLCanvasElement>(null);
+  const photoImg = useLoadedImage(photoSrc);
+  const logoImg = useLoadedImage(logoSrc);
   useEffect(() => {
     if (!ref.current) return;
     drawPoster(ref.current, {
@@ -76,8 +103,10 @@ function usePoster(idea: Pick<PostIdea, "headline" | "subtext" | "theme"> & { ba
       theme: idea.theme,
       aspect,
       customColor,
+      photoImg,
+      logoImg,
     });
-  }, [idea.headline, idea.subtext, idea.badge, idea.theme, aspect, customColor, business]);
+  }, [idea.headline, idea.subtext, idea.badge, idea.theme, aspect, customColor, photoImg, logoImg, business]);
   return ref;
 }
 
@@ -396,11 +425,25 @@ function IdeaCard({ idea: initial, status, kind, occasion, language }: { idea: P
   const [hashtagText, setHashtagText] = useState(initial.hashtags.join(" "));
   const [aspect, setAspect] = useState<PosterAspect>("square");
   const [customColor, setCustomColor] = useState<string | null>(null);
+  const [photoSrc, setPhotoSrc] = useState<string | null>(null);
+  const [logoSrc, setLogoSrc] = useState<string | null>(null);
   const [rewriteNote, setRewriteNote] = useState("");
   const [savedPost, setSavedPost] = useState<SocialPost | null>(null);
   const [dirty, setDirty] = useState(false);
   const [publishing, setPublishing] = useState<SocialPost | null>(null);
-  const canvas = usePoster(idea, aspect, customColor);
+  const canvas = usePoster(idea, aspect, customColor, photoSrc, logoSrc);
+
+  const pickFile = (file: File | undefined, setter: (v: string | null) => void) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setter(reader.result);
+        if (savedPost) setDirty(true);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const rewrite = useMutation({
     mutationFn: (instruction: string) =>
@@ -466,7 +509,19 @@ function IdeaCard({ idea: initial, status, kind, occasion, language }: { idea: P
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center justify-center bg-slate-100">
-        <canvas ref={canvas} className={cx("w-full object-contain", aspect === "square" ? "aspect-square" : aspect === "portrait" ? "aspect-[4/5]" : "aspect-video")} />
+        <canvas
+          ref={canvas}
+          className={cx(
+            "w-full object-contain",
+            aspect === "square"
+              ? "aspect-square"
+              : aspect === "portrait"
+                ? "aspect-[4/5]"
+                : aspect === "story"
+                  ? "aspect-[9/16] max-h-[420px]"
+                  : "aspect-video",
+          )}
+        />
       </div>
       <div className="space-y-2.5 p-4">
         <div className="flex items-center gap-1.5">
@@ -493,6 +548,28 @@ function IdeaCard({ idea: initial, status, kind, occasion, language }: { idea: P
               {a.label}
             </button>
           ))}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-brand-500 hover:text-brand-700">
+            <ImagePlus className="size-3.5" />
+            <span>{photoSrc ? tr("Change Photo") : tr("Add Photo")}</span>
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => pickFile(e.target.files?.[0], setPhotoSrc)} />
+          </label>
+          {photoSrc && (
+            <button type="button" onClick={() => setPhotoSrc(null)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:text-red-600" title={tr("Remove photo")}>
+              <X className="size-3.5" />
+            </button>
+          )}
+          <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-brand-500 hover:text-brand-700">
+            <ImagePlus className="size-3.5" />
+            <span>{logoSrc ? tr("Change Logo") : tr("Add Logo")}</span>
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => pickFile(e.target.files?.[0], setLogoSrc)} />
+          </label>
+          {logoSrc && (
+            <button type="button" onClick={() => setLogoSrc(null)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:text-red-600" title={tr("Remove logo")}>
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
         <Input value={idea.headline} onChange={(e) => patchIdea({ headline: e.target.value })} placeholder={tr("Poster headline")} aria-label={tr("Poster headline")} />
         <Input value={idea.subtext ?? ""} onChange={(e) => patchIdea({ subtext: e.target.value })} placeholder={tr("Poster subtext (optional)")} aria-label={tr("Poster subtext")} />
