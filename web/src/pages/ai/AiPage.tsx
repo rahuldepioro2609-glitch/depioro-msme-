@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Badge, ErrorState, PageHeader, Spinner } from "../../components/ui";
+import { Badge, ErrorState, PageHeader } from "../../components/ui";
 import { api } from "../../lib/api";
 import { tr } from "../../lib/i18n";
 import type { AiStatus } from "../../lib/types";
@@ -72,9 +72,9 @@ export function AiPage() {
           onRetry={() => refetch()}
         />
       ) : !status ? (
-        <Spinner />
+        <TabSkeleton />
       ) : (
-        <Suspense fallback={<Spinner />}>
+        <Suspense fallback={<TabSkeleton />}>
           {tab === "overview" ? (
             <OverviewTab />
           ) : tab === "assistant" ? (
@@ -99,5 +99,18 @@ export function AiPage() {
         </Suspense>
       )}
     </>
+  );
+}
+
+function TabSkeleton() {
+  return (
+    <div className="space-y-4 animate-pulse" aria-busy="true" aria-label={tr("Loading")}>
+      <div className="h-12 rounded-2xl bg-slate-200/70" />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="h-44 rounded-2xl bg-slate-200/60" />
+        <div className="h-44 rounded-2xl bg-slate-200/60" />
+      </div>
+      <div className="h-32 rounded-2xl bg-slate-200/50" />
+    </div>
   );
 }
