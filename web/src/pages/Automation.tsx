@@ -18,7 +18,11 @@ const ICONS = { PAYMENT_REMINDER: BellRing, INVOICE_WHATSAPP: FileText, PAYMENT_
 export function AutomationPage() {
   const qc = useQueryClient();
   const toast = useToast();
-  const [activeTab, setActiveTab] = useState<"workflows" | "occasions" | "responder" | "drips" | "recovery" | "guardrails" | "analytics" | "rules">("workflows");
+  const [section, setSection] = useState<"workflows" | "journeys" | "recovery" | "analytics">("workflows");
+  const [workflowView, setWorkflowView] = useState<"engine" | "rules">("engine");
+  const [journeyView, setJourneyView] = useState<"occasions" | "drips">("occasions");
+  const [recoveryView, setRecoveryView] = useState<"responder" | "lowrating">("responder");
+  const [analyticsView, setAnalyticsView] = useState<"funnel" | "guardrails">("funnel");
   const { data, isLoading } = useQuery({ queryKey: ["automations"], queryFn: () => api<{ rules: AutomationRule[]; providers: { whatsapp: string; voice: string } }>("/automations") });
   const [channel, setChannel] = useState<"" | "WHATSAPP" | "CALL">("");
   const { data: messages } = useQuery({ queryKey: ["messages", channel], queryFn: () => api<MessageLog[]>(`/messages${channel ? `?channel=${channel}` : ""}`) });
@@ -45,105 +49,127 @@ export function AutomationPage() {
     <>
       <PageHeader title="Automation" subtitle="Event-driven marketing workflows, WhatsApp journeys & automated reminders." />
 
-      <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => setActiveTab("workflows")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
-            activeTab === "workflows" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-          )}
-        >
-          <Zap className="size-4" /> Event Workflows
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("occasions")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
-            activeTab === "occasions" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-          )}
-        >
-          <Gift className="size-4" /> Occasion Auto-Offers
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("responder")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
-            activeTab === "responder" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-          )}
-        >
-          <PhoneMissed className="size-4" /> Missed-Call & Recovery
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("drips")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
-            activeTab === "drips" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-          )}
-        >
-          <GitBranch className="size-4" /> Drip Sequences
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("recovery")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
-            activeTab === "recovery" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-          )}
-        >
-          <ShieldAlert className="size-4" /> Low-Rating Recovery
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("guardrails")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
-            activeTab === "guardrails" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-          )}
-        >
-          <ShieldCheck className="size-4" /> Guardrails & Caps
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("analytics")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
-            activeTab === "analytics" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-          )}
-        >
-          <BarChart3 className="size-4" /> Analytics & Funnel
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("rules")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition",
-            activeTab === "rules" ? "bg-brand-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-          )}
-        >
-          <BellRing className="size-4" /> Core Rules & Logs
-        </button>
+      <div className="mb-4 flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm">
+        {(
+          [
+            ["workflows", "Workflows & Rules", Zap],
+            ["journeys", "Customer Journeys", Gift],
+            ["recovery", "Recovery & Alerts", PhoneMissed],
+            ["analytics", "Analytics & Guardrails", BarChart3],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSection(id)}
+            className={cx(
+              "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:flex-1 sm:text-sm",
+              section === id ? "bg-[#7657F6] text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+            )}
+          >
+            <Icon className="size-4" /> {label}
+          </button>
+        ))}
       </div>
 
-      {activeTab === "workflows" ? (
-        <WorkflowEngineCard />
-      ) : activeTab === "occasions" ? (
-        <OccasionJourneysCard />
-      ) : activeTab === "responder" ? (
-        <MissedCallResponderCard />
-      ) : activeTab === "drips" ? (
-        <LeadDripSequencesCard />
-      ) : activeTab === "recovery" ? (
-        <LowRatingRecoveryCard />
-      ) : activeTab === "guardrails" ? (
-        <AutomationGuardrailsCard />
-      ) : activeTab === "analytics" ? (
-        <AutomationAnalyticsCard />
+      {section === "journeys" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["occasions", "Occasion Auto-Offers", Gift],
+                ["drips", "Drip Sequences", GitBranch],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setJourneyView(id)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  journeyView === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {journeyView === "occasions" ? <OccasionJourneysCard /> : <LeadDripSequencesCard />}
+        </div>
+      ) : section === "recovery" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["responder", "Missed-Call & Recovery", PhoneMissed],
+                ["lowrating", "Low-Rating Recovery", ShieldAlert],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setRecoveryView(id)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  recoveryView === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {recoveryView === "responder" ? <MissedCallResponderCard /> : <LowRatingRecoveryCard />}
+        </div>
+      ) : section === "analytics" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["funnel", "Analytics & Funnel", BarChart3],
+                ["guardrails", "Guardrails & Caps", ShieldCheck],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setAnalyticsView(id)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  analyticsView === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {analyticsView === "funnel" ? <AutomationAnalyticsCard /> : <AutomationGuardrailsCard />}
+        </div>
       ) : (
-        <>
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["engine", "Event Workflows", Zap],
+                ["rules", "Core Rules & Logs", BellRing],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setWorkflowView(id)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  workflowView === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {workflowView === "engine" ? (
+            <WorkflowEngineCard />
+          ) : (
+            <>
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <ProviderCard icon={<MessageCircle className="size-5" />} title="WhatsApp" live={live.whatsapp} liveText="Connected to WhatsApp Business Cloud API" mockText="Test mode: messages are logged, not delivered. Add WhatsApp Cloud API keys in server/.env to go live." />
         <ProviderCard icon={<PhoneCall className="size-5" />} title="Automated calls" live={live.voice} liveText="Connected to Twilio voice (Hindi text-to-speech)" mockText="Test mode: calls are logged, not placed. Add Twilio keys in server/.env to go live." />
@@ -223,7 +249,9 @@ export function AutomationPage() {
           </ul>
         )}
       </Card>
-        </>
+            </>
+          )}
+        </div>
       )}
     </>
   );

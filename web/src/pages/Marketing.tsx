@@ -22,7 +22,10 @@ const STATUS_COLOR = { DRAFT: "gray", SCHEDULED: "blue", SENDING: "amber", SENT:
 const AUDIENCE_LABEL = { ALL: tr("All customers"), DUE: tr("Customers with dues"), TAG: tr("Tag"), SELECTED: tr("Selected") };
 
 export function MarketingPage() {
-  const [tab, setTab] = useState<"campaigns" | "inbox" | "chatbot" | "triggers" | "fallback" | "commerce" | "analytics" | "executive" | "compliance" | "cloud" | "poster">("campaigns");
+  const [section, setSection] = useState<"campaigns" | "inbox" | "creative" | "ops">("campaigns");
+  const [inboxTool, setInboxTool] = useState<"inbox" | "chatbot" | "triggers" | "fallback">("inbox");
+  const [creativeTool, setCreativeTool] = useState<"poster" | "commerce">("poster");
+  const [opsTool, setOpsTool] = useState<"analytics" | "executive" | "compliance" | "cloud">("analytics");
   const [creating, setCreating] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
@@ -46,69 +49,119 @@ export function MarketingPage() {
         title={tr("WhatsApp Marketing")}
         subtitle={tr("Offers, festival wishes and announcements to your customers on WhatsApp, plus a poster maker")}
         actions={
-          tab === "campaigns" && (
+          section === "campaigns" && (
             <Button onClick={() => setCreating(true)}>
               <Plus className="size-4" /> {tr("New campaign")}
             </Button>
           )
         }
       />
-      <div className="mb-4 inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
-        <button onClick={() => setTab("campaigns")} className={cx("rounded-lg px-4 py-1.5", tab === "campaigns" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Campaigns")}
-        </button>
-        <button onClick={() => setTab("inbox")} className={cx("rounded-lg px-4 py-1.5", tab === "inbox" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("2-Way Inbox")}
-        </button>
-        <button onClick={() => setTab("chatbot")} className={cx("rounded-lg px-4 py-1.5", tab === "chatbot" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Chatbot & Auto-Replies")}
-        </button>
-        <button onClick={() => setTab("triggers")} className={cx("rounded-lg px-4 py-1.5", tab === "triggers" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Auto-Alerts")}
-        </button>
-        <button onClick={() => setTab("fallback")} className={cx("rounded-lg px-4 py-1.5", tab === "fallback" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Failover & Routing")}
-        </button>
-        <button onClick={() => setTab("commerce")} className={cx("rounded-lg px-4 py-1.5", tab === "commerce" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Catalog & Carts")}
-        </button>
-        <button onClick={() => setTab("analytics")} className={cx("rounded-lg px-4 py-1.5", tab === "analytics" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Analytics & ROI")}
-        </button>
-        <button onClick={() => setTab("executive")} className={cx("rounded-lg px-4 py-1.5", tab === "executive" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Executive Report")}
-        </button>
-        <button onClick={() => setTab("compliance")} className={cx("rounded-lg px-4 py-1.5", tab === "compliance" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Segments & Compliance")}
-        </button>
-        <button onClick={() => setTab("cloud")} className={cx("rounded-lg px-4 py-1.5", tab === "cloud" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Cloud API & Templates")}
-        </button>
-        <button onClick={() => setTab("poster")} className={cx("rounded-lg px-4 py-1.5", tab === "poster" ? "bg-white shadow-sm" : "text-slate-600")}>
-          {tr("Poster maker")}
-        </button>
+
+      <div className="mb-4 flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm">
+        {(
+          [
+            ["campaigns", tr("Campaigns")],
+            ["inbox", tr("Inbox & Chat")],
+            ["creative", tr("Posters & Catalog")],
+            ["ops", tr("Analytics & Setup")],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSection(id)}
+            className={cx(
+              "shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:flex-1 sm:text-sm",
+              section === id ? "bg-[#7657F6] text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+            )}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {tab === "poster" ? (
-        <PosterMaker />
-      ) : tab === "inbox" ? (
-        <WhatsAppInboxCard />
-      ) : tab === "chatbot" ? (
-        <WhatsAppChatbotCard />
-      ) : tab === "triggers" ? (
-        <WhatsAppTriggersCard />
-      ) : tab === "fallback" ? (
-        <WhatsAppFallbackCard />
-      ) : tab === "commerce" ? (
-        <WhatsAppCommerceCard />
-      ) : tab === "analytics" ? (
-        <WhatsAppAnalyticsCard />
-      ) : tab === "executive" ? (
-        <WhatsAppExecutiveReportCard />
-      ) : tab === "compliance" ? (
-        <WhatsAppComplianceCard />
-      ) : tab === "cloud" ? (
-        <WhatsAppCloudCard />
+      {section === "inbox" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["inbox", tr("2-Way Inbox")],
+                ["chatbot", tr("Chatbot & Auto-Replies")],
+                ["triggers", tr("Auto-Alerts")],
+                ["fallback", tr("Failover & Routing")],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setInboxTool(id)}
+                className={cx(
+                  "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  inboxTool === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {inboxTool === "inbox" && <WhatsAppInboxCard />}
+          {inboxTool === "chatbot" && <WhatsAppChatbotCard />}
+          {inboxTool === "triggers" && <WhatsAppTriggersCard />}
+          {inboxTool === "fallback" && <WhatsAppFallbackCard />}
+        </div>
+      ) : section === "creative" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["poster", tr("Poster maker")],
+                ["commerce", tr("Catalog & Carts")],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setCreativeTool(id)}
+                className={cx(
+                  "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  creativeTool === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {creativeTool === "poster" ? <PosterMaker /> : <WhatsAppCommerceCard />}
+        </div>
+      ) : section === "ops" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["analytics", tr("Analytics & ROI")],
+                ["executive", tr("Executive Report")],
+                ["compliance", tr("Segments & Compliance")],
+                ["cloud", tr("Cloud API & Templates")],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setOpsTool(id)}
+                className={cx(
+                  "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  opsTool === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {opsTool === "analytics" && <WhatsAppAnalyticsCard />}
+          {opsTool === "executive" && <WhatsAppExecutiveReportCard />}
+          {opsTool === "compliance" && <WhatsAppComplianceCard />}
+          {opsTool === "cloud" && <WhatsAppCloudCard />}
+        </div>
       ) : isLoading ? (
         <Spinner />
       ) : !data?.length ? (
