@@ -79,28 +79,48 @@ type Section =
   | "audit-logs"
   | "posture-qa";
 
-const NAV: { id: Section; label: string; icon: React.ElementType }[] = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "control-plane", label: "Control Plane", icon: ShieldAlert },
-  { id: "revenue-metrics", label: "Revenue & AI Margin", icon: TrendingUp },
-  { id: "feature-flags", label: "Feature Flags", icon: Flag },
-  { id: "ai-monitor", label: "AI Cost Monitor", icon: Cpu },
-  { id: "ops-health", label: "Ops Health", icon: Activity },
-  { id: "users", label: "Users", icon: Users },
-  { id: "businesses", label: "Businesses", icon: Building2 },
-  { id: "subscriptions", label: "Subscriptions", icon: PackageCheck },
-  { id: "plans", label: "Plans & Pricing", icon: CreditCard },
-  { id: "credits", label: "AI Credits", icon: Sparkles },
-  { id: "payments", label: "Payments", icon: Receipt },
-  { id: "transactions", label: "Transactions", icon: Activity },
-  { id: "support", label: "Support Tickets", icon: LifeBuoy },
-  { id: "knowledge-base", label: "Knowledge Base", icon: BookOpen },
-  { id: "announcements", label: "Announcements", icon: Megaphone },
-  { id: "ai-usage", label: "AI Usage", icon: Cpu },
-  { id: "integrations", label: "Integrations", icon: Plug },
-  { id: "settings", label: "System Settings", icon: Settings2 },
-  { id: "audit-logs", label: "Audit Logs", icon: FileClock },
-  { id: "posture-qa", label: "Posture & SLA QA", icon: ShieldCheck },
+const NAV_GROUPS: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
+  {
+    group: "Platform",
+    items: [
+      { id: "overview", label: "Overview", icon: LayoutDashboard },
+      { id: "control-plane", label: "Control Plane", icon: ShieldAlert },
+      { id: "revenue-metrics", label: "Revenue & AI Margin", icon: TrendingUp },
+      { id: "ops-health", label: "Ops Health", icon: Activity },
+    ],
+  },
+  {
+    group: "Accounts & Billing",
+    items: [
+      { id: "users", label: "Users", icon: Users },
+      { id: "businesses", label: "Businesses", icon: Building2 },
+      { id: "subscriptions", label: "Subscriptions", icon: PackageCheck },
+      { id: "plans", label: "Plans & Pricing", icon: CreditCard },
+      { id: "credits", label: "AI Credits", icon: Sparkles },
+      { id: "payments", label: "Payments", icon: Receipt },
+      { id: "transactions", label: "Transactions", icon: Activity },
+    ],
+  },
+  {
+    group: "Support & Comms",
+    items: [
+      { id: "support", label: "Support Tickets", icon: LifeBuoy },
+      { id: "knowledge-base", label: "Knowledge Base", icon: BookOpen },
+      { id: "announcements", label: "Announcements", icon: Megaphone },
+    ],
+  },
+  {
+    group: "AI & System",
+    items: [
+      { id: "ai-monitor", label: "AI Cost Monitor", icon: Cpu },
+      { id: "ai-usage", label: "AI Usage", icon: Cpu },
+      { id: "feature-flags", label: "Feature Flags", icon: Flag },
+      { id: "integrations", label: "Integrations", icon: Plug },
+      { id: "settings", label: "System Settings", icon: Settings2 },
+      { id: "audit-logs", label: "Audit Logs", icon: FileClock },
+      { id: "posture-qa", label: "Posture & SLA QA", icon: ShieldCheck },
+    ],
+  },
 ];
 
 interface Overview {
@@ -188,21 +208,26 @@ export function AdminPage() {
 
       <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row lg:px-8">
         {/* Sidebar / Mobile Tabs */}
-        <aside className="lg:w-60 lg:shrink-0">
-          <Card className="flex gap-1 overflow-x-auto p-2 lg:flex-col">
-            {NAV.map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => setSection(n.id)}
-                className={cx(
-                  "flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition sm:text-sm",
-                  section === n.id ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
-                )}
-              >
-                <n.icon className="size-4 shrink-0" />
-                <span>{n.label}</span>
-              </button>
+        <aside className="lg:w-64 lg:shrink-0">
+          <Card className="flex gap-2 overflow-x-auto p-2.5 lg:flex-col lg:gap-4">
+            {NAV_GROUPS.map((g) => (
+              <div key={g.group} className="flex shrink-0 items-center gap-1 lg:flex-col lg:items-stretch">
+                <p className="hidden px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 lg:block">{g.group}</p>
+                {g.items.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => setSection(n.id)}
+                    className={cx(
+                      "flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition sm:text-sm",
+                      section === n.id ? "bg-[#7657F6] text-white shadow-sm" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
+                    )}
+                  >
+                    <n.icon className="size-4 shrink-0" />
+                    <span>{n.label}</span>
+                  </button>
+                ))}
+              </div>
             ))}
           </Card>
         </aside>

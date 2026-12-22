@@ -33,7 +33,11 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: history, isLoading } = useQuery({ queryKey: ["ai-chat"], queryFn: () => api<AiChatMessage[]>("/ai/chat") });
-  const [subTab, setSubTab] = useState<"copilot" | "bi" | "reports" | "anomalies" | "evals" | "seo" | "reputation" | "campaigns" | "watchdog" | "orchestrator" | "chat">("copilot");
+  const [section, setSection] = useState<"chat" | "agents" | "bi" | "monitor">("chat");
+  const [chatView, setChatView] = useState<"copilot" | "classic">("copilot");
+  const [agentView, setAgentView] = useState<"orchestrator" | "seo" | "reputation" | "campaigns" | "watchdog">("orchestrator");
+  const [biView, setBiView] = useState<"bi" | "reports">("bi");
+  const [monitorView, setMonitorView] = useState<"anomalies" | "evals">("anomalies");
   const [text, setText] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, Pick<ChatResult, "campaign" | "post">>>({});
@@ -78,7 +82,8 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   useEffect(() => {
     if (!homeAsk || askedFromHome.current || isLoading) return;
     askedFromHome.current = true;
-    setSubTab("chat");
+    setSection("chat");
+    setChatView("classic");
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
     submit(homeAsk);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,140 +92,133 @@ export function AssistantTab({ status }: { status: AiStatus }) {
   const messages = history ?? [];
   return (
     <div className="space-y-4">
-      <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1">
-        <button
-          type="button"
-          onClick={() => setSubTab("copilot")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "copilot" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <Sparkles className="size-3.5" /> Growth Copilot
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("bi")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "bi" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <BarChart3 className="size-3.5" /> Executive BI
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("reports")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "reports" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <FileText className="size-3.5" /> Auto Reports
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("anomalies")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "anomalies" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <Activity className="size-3.5" /> Anomalies
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("evals")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "evals" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <Gauge className="size-3.5" /> AI Evals
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("seo")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "seo" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <Globe2 className="size-3.5" /> SEO Agent
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("reputation")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "reputation" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <Star className="size-3.5" /> Reputation Agent
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("campaigns")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "campaigns" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <Megaphone className="size-3.5" /> Campaign Agent
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("watchdog")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "watchdog" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <Eye className="size-3.5" /> Watchdog Agent
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("orchestrator")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "orchestrator" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <Bot className="size-3.5" /> Agent Orchestrator
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("chat")}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-            subTab === "chat" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-        >
-          <MessageSquare className="size-3.5" /> Classic Chat
-        </button>
+      <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm">
+        {(
+          [
+            ["chat", "Copilot & Chat", Sparkles],
+            ["agents", "AI Agents", Bot],
+            ["bi", "BI & Reports", BarChart3],
+            ["monitor", "Anomalies & Evals", Activity],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSection(id)}
+            className={cx(
+              "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:flex-1 sm:text-sm",
+              section === id ? "bg-[#7657F6] text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+            )}
+          >
+            <Icon className="size-4" /> {label}
+          </button>
+        ))}
       </div>
 
-      {subTab === "copilot" ? (
-        <GrowthCopilotCard />
-      ) : subTab === "bi" ? (
-        <ExecutiveBiDashboardCard />
-      ) : subTab === "reports" ? (
-        <ExecutiveReportsCard />
-      ) : subTab === "anomalies" ? (
-        <AnomalyDetectionCard />
-      ) : subTab === "evals" ? (
-        <AiEvaluationHarnessCard />
-      ) : subTab === "seo" ? (
-        <AutonomousSeoAgentCard />
-      ) : subTab === "reputation" ? (
-        <AutonomousReputationAgentCard />
-      ) : subTab === "campaigns" ? (
-        <AutonomousCampaignAgentCard />
-      ) : subTab === "watchdog" ? (
-        <CompetitorWatchdogAgentCard />
-      ) : subTab === "orchestrator" ? (
-        <AgentOrchestratorCard />
+      {section === "agents" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["orchestrator", "Agent Orchestrator", Bot],
+                ["seo", "SEO Agent", Globe2],
+                ["reputation", "Reputation Agent", Star],
+                ["campaigns", "Campaign Agent", Megaphone],
+                ["watchdog", "Watchdog Agent", Eye],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setAgentView(id)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  agentView === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {agentView === "orchestrator" && <AgentOrchestratorCard />}
+          {agentView === "seo" && <AutonomousSeoAgentCard />}
+          {agentView === "reputation" && <AutonomousReputationAgentCard />}
+          {agentView === "campaigns" && <AutonomousCampaignAgentCard />}
+          {agentView === "watchdog" && <CompetitorWatchdogAgentCard />}
+        </div>
+      ) : section === "bi" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["bi", "Executive BI", BarChart3],
+                ["reports", "Auto Reports", FileText],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setBiView(id)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  biView === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {biView === "bi" ? <ExecutiveBiDashboardCard /> : <ExecutiveReportsCard />}
+        </div>
+      ) : section === "monitor" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["anomalies", "Anomalies", Activity],
+                ["evals", "AI Evals", Gauge],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setMonitorView(id)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  monitorView === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {monitorView === "anomalies" ? <AnomalyDetectionCard /> : <AiEvaluationHarnessCard />}
+        </div>
       ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-2">
+            {(
+              [
+                ["copilot", "Growth Copilot", Sparkles],
+                ["classic", "Classic Chat", MessageSquare],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setChatView(id)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+                  chatView === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/60 hover:text-slate-900",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {chatView === "copilot" ? (
+            <GrowthCopilotCard />
+          ) : (
     <Card className="flex h-[calc(100vh-310px)] min-h-[460px] flex-col">
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
         <div className="flex items-center gap-2">
@@ -319,6 +317,8 @@ export function AssistantTab({ status }: { status: AiStatus }) {
         </form>
       </div>
     </Card>
+          )}
+        </div>
       )}
     </div>
   );
